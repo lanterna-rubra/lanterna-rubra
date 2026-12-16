@@ -6,7 +6,7 @@
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-16 |
 | **Builds on** | [M1](m1-tasks.md) |
-| **Status** | In progress: policies, exemptions, scores, findings, trends, their API and the authorization seam are built and tested; sign-in and the web UI are not started. See §0 |
+| **Status** | In progress: policies, exemptions, scores, findings, trends, their API, the authorization seam, sign-in through GitHub with sessions, and the web UI are built and tested; managed tokens, the badge, back-fill and the measurements at scale are not started. See §0 |
 
 Task and condition IDs in this document do not collide with those of M0 and M1: exit conditions
 are **Z**, decisions are **S**, task groups have their own prefixes, and validations continue
@@ -16,12 +16,17 @@ the numbering of V1–V7.
 
 The half of M2 that decides *what counts* is written: policies, exemptions, effective status,
 findings, scores, daily snapshots, the ownership seam, and the API and `lr` output for all of
-them, and the authorization seam every operation goes through. The half that people *look
-at* — sign-in, sessions, managed tokens, the web UI — is not started. Nothing of M2 has been released, and none of it has run against GitHub itself.
+them, and the authorization seam every operation goes through. Of the half that people *look
+at*, sign-in through GitHub, sessions and the web UI are written; managed tokens and the badge
+are not started. Nothing of M2 has been released. Against GitHub itself it has run once, on the
+owner's machine with a real App: a full run over two connections, 136 repositories in scope,
+none failed, scored under the implicit policy, and every page of the web UI opened over the
+result without an error. The owner signed in to it through GitHub.
 
 A checked box below means what it meant in M1: built, and held by a test. The code passes
-type-check, the formatter's check and 563 tests on the machine it was built on (macOS, arm64);
-it has not been through CI yet. The tests that carry the exit conditions:
+type-check, the formatter's check and 622 tests on the machine it was built on (macOS, arm64);
+it has not been through CI yet — which matters most for the browser tests, whose Linux side has
+never run ([V10](validations/v10-browser-tests.md)). The tests that carry the exit conditions:
 
 | Condition | Held by |
 |---|---|
@@ -30,6 +35,8 @@ it has not been through CI yet. The tests that carry the exit conditions:
 | Z4 | `packages/server/test/parity-policies.test.ts`: `lr run --repo <url>` against the stand-in for GitHub, and the server, agree per repository on the recipes that apply, raw and effective status, enforcement, weight, deciding policy, exemption, score and grade. |
 | Z9 | `governance.test.ts`: every operation is refused with `403` by a policy that denies everything, having asked for exactly its own permission and run no handler; a policy that denies one repository to one subject removes it from every list and makes every operation on it answer "not found", while another subject sees what it saw without any policy. |
 | Z10 | `governance.test.ts`: owners are empty with the default resolver and appear in the API with a test resolver, with no evaluation caused. |
+| Z7 | `packages/server/test/ui.test.ts`, in a real browser over an estate with nine days of history: every view, from the overview to the evidence of a failing recipe in two clicks, and every state a view can be in. `packages/ui/test`: every operation the UI names is in the OpenAPI document, and nothing in the UI reaches the network except through that list. |
+| Z8, as changed by S13 | `packages/server/test/signin.test.ts`, against a stand-in that plays GitHub's side: the whole flow, who may sign in, session lifetimes, sign-out, the refusal of requests from other sites, and token sign-in. Live: the owner signed in through GitHub at a browser, against their own App, on a local server. |
 
 **What is built and not what the task says, or not proven:**
 
@@ -43,13 +50,20 @@ it has not been through CI yet. The tests that carry the exit conditions:
 | Daily figures count enforced findings | Open, opened, fixed, regressions, time to resolve and ages are of enforced findings. Advisory findings are recorded and listed, and counted nowhere per day. |
 | History before M2 (FND4, SNP3, UPG2, Z12) | Not built. The first run after the upgrade derives enforcement, scores and findings for the results as they stand, evaluating nothing, and dates each finding from when its failure began (`packages/server/test/upgrade.test.ts`). No snapshot is reconstructed for earlier days, and a failure that was fixed before the upgrade leaves no finding. The test starts from the state the migration leaves, produced from a run of this version — not from a database that M1's own code wrote. |
 | A full run still writes a row per result (CO6, S16) | Not built. |
-| The tables of sign-in (UPG1) | The migration has the tables of policies, exemptions, findings, scores and snapshots. Sessions and tokens come with AUT. |
+| The tables of sign-in (UPG1) | Sessions have their table (migration `0003_sessions`). Managed tokens come with AUT6. |
+| Sign-in against GitHub itself (AUT9, Z8) | Against github.com with the real App, without a browser: GitHub recognises the client, refuses a wrong secret and a wrong code the way the code expects, and the revocation endpoint authenticates as expected. A whole sign-in by a person was done once, by the owner, on a local server. Membership is decided from the directory the inventory last read, so someone who joined an organization since the last run is refused until the next one. |
+| The UI's states (UI8) | All are shown in a browser test. Two of them — a suspended recipe, an in-scope repository without a score — are set up by writing to the database what the API would report, not reached through a run. |
+| The UI for everyone (UI9) | Held by tests: one heading and one main landmark per page, a name for every control and picture, focus moving with the page, a keyboard path through the charts, no sideways overflow at 375 pixels, and a contrast of at least 4.5:1 for every piece of text in the light appearance. Not held by a test: the dark appearance (its colour pairs are checked by computation, not rendered), any screen reader, and any browser engine but WebKit on macOS. |
+| The UI at scale (UI10) | Lists of repositories, results, findings, exemptions and runs are paged. The recipes list, the groups table and a trend are asked for whole — a catalog, the values of the roll-up dimensions, up to 500 days. Nothing has been measured at the scale target (Z11). |
+| A recipe's health (UI4) | From the most recent 200 evaluation records, not all of them. |
+| A group that is an organization read through several connections (UI2) | Its figures are shown; its list of repositories is not. |
 | What a policy hides (Z9, AUT5) | A repository denied to a subject is absent from every list and "not found" by id. It is still counted: in `/status`, in a recipe's results by status, in roll-ups and trends. An exemption that names it in `repos` still shows the name. "User" in the test is a token: no user exists until sign-in does. |
 | Audit (Z13) | Changes of policies, exemptions and scoring that a catalog version brings are in the audit log, attributed to the commit. Sign-in and tokens do not exist yet. |
 | The guides (GD) | [Policies, exemptions and scores](policies.md) is written and its samples are executed by the documentation tests. The `bash` samples of the [API guide](api.md) are not executed by anything. |
 
-**Not started:** AUT1–AUT3, AUT6–AUT8, HTTP6, HTTP8, UI1–UI11, UPG2–UPG5, GD3–GD5, V8–V11, and the
-measurements RSV4, SNP5 and Z11. Carried over from M1 and unchanged: CO3–CO9, the rest of CO1
+**Not started:** AUT6 and the token half of AUT8 and HTTP6, HTTP8, UPG2–UPG5, GD5, V11, and
+the measurements RSV4, SNP5 and Z11. **Deferred out of M2 by the owner:** AUT1, V9 and the OIDC
+half of Z8. Carried over from M1 and unchanged: CO3–CO9, the rest of CO1
 and CO2.
 
 ## 1. What M2 is
@@ -134,7 +148,7 @@ stand-in for the GitHub API; "live" means a real GitHub organization.
       in which it began to the run in which it ended, with the reason it ended. A failure that
       returns is a regression. Mean time to resolve and the age distribution are derived from
       findings and match a reference computation.
-- [ ] **Z7 — The UI answers the questions it exists for.** A signed-in user gets from the
+- [x] **Z7 — The UI answers the questions it exists for.** A signed-in user gets from the
       organization overview to the message, evidence and "since" date of a failing recipe in
       one repository in at most three clicks. Overview (also scoped to any attribute value),
       repository, recipe, findings, exemptions and runs views exist. Everything the UI shows
@@ -145,6 +159,10 @@ stand-in for the GitHub API; "live" means a real GitHub organization.
       provider (Microsoft Entra ID or Okta). Without a session or a token no request reaches a
       handler. Sessions expire, sign-out ends them, and an action cannot be triggered from
       another site.
+  - *Changed by S13: in M2 the way in is GitHub, verified against the stand-in and live against
+    the owner's App; OIDC is deferred.*
+  - *Live: the owner signed in through GitHub at a browser against their own App, on a local
+    server, on 2026-12-16. Still open: the suite has not been through CI.*
 - [x] **Z9 — The authorization seam is real.** Every API operation asks
       `AccessPolicy.can(subject, action, resource)` with a named permission and the repository,
       recipe or installation concerned. With a test policy that denies one repository to one
@@ -350,14 +368,20 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       configured through the environment: issuer, client id, client secret (also from a
       file), redirect URL, scopes, and the claim that carries groups. Discovery, signature and
       nonce validation by the library chosen in V9.
-- [ ] **AUT2 — Sessions.** A server-side session per sign-in, stored in PostgreSQL, referred to
+  - *Deferred out of M2 by the owner (§6), with V9 and the OIDC half of Z8.*
+- [x] **AUT9 — Sign-in through GitHub (S13).** The web application flow of the installation's
+      own GitHub App, with PKCE and `state`; the user's token is used once, to ask who it is,
+      and revoked. Who may sign in: members of the connected organizations and the logins named
+      in `LR_SIGNIN_USERS`; a member's teams become the subject's groups.
+  - *Held against a stand-in for GitHub. Live, see §0.* [Signing in](sign-in.md).
+- [x] **AUT2 — Sessions.** A server-side session per sign-in, stored in PostgreSQL, referred to
       by a cookie that scripts cannot read and other sites cannot send. An idle and an
       absolute lifetime. Sign-out. The identity token itself is not kept.
-- [ ] **AUT3 — Requests that change something** are refused unless they come from the UI's own
+- [x] **AUT3 — Requests that change something** are refused unless they come from the UI's own
       origin.
 - [ ] **AUT4 — The subject.** What `AccessPolicy` is asked about: a user with subject, name,
       e-mail and groups, or a token with its name and permissions.
-  - *In part: the subject carries name, e-mail, groups and permissions, and a token limited to a set of permissions is held to it. No user is ever produced yet, and such a token cannot be configured — both come with AUT2 and AUT6.*
+  - *In part: a signed-in person is a user with subject, login, name, e-mail and groups; a token limited to a set of permissions is held to it, and cannot be configured yet — that comes with AUT6.*
 - [x] **AUT5 — Permissions.** Every operation has a named permission (`results:read`,
       `scan:trigger`, `tokens:manage`, …) and names its resource. The list is part of the
       OpenAPI document. A test walks every operation and fails for one that does not ask.
@@ -366,9 +390,11 @@ gate M2: a product meant to be looked at by people needs real data behind it.
 - [ ] **AUT6 — Managed API tokens.** Created and revoked by a signed-in user, stored only as a
       hash, with a name, a set of permissions, an expiry and a last-used time. Shown once.
   - Tokens configured at deployment (`LR_API_TOKENS`) keep working (S14).
-- [ ] **AUT7 — Without an identity provider.** The UI accepts an API token as sign-in when
+- [x] **AUT7 — Without an identity provider.** The UI accepts an API token as sign-in when
       OIDC is not configured (S12).
+  - *Always, also where GitHub sign-in is configured.*
 - [ ] **AUT8 — Audit.** Sign-in, sign-out, token creation and revocation are in the audit log.
+  - *In part: sign-in, a refused sign-in and sign-out are. Tokens come with AUT6.*
 
 ### HTTP. API additions
 
@@ -387,36 +413,40 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
 - [x] **HTTP5 — Findings.** Listed across the estate, filterable by severity, age, attribute,
       recipe, enforcement and state.
 - [ ] **HTTP6 — Session and tokens.** Who am I and what may I do; the token operations of AUT6.
+  - *In part: `GET /session` and the sign-in operations. The token operations come with AUT6.*
 - [x] **HTTP7 — CSV.** Every list is also available as CSV, through the same operation.
 - [ ] **HTTP8 — Score badge.** An SVG per repository, embeddable in a README (S15).
 - [x] **HTTP9 — Contract.** The contract test of M1 Y10 covers every new operation.
 
 ### UI. Web UI
 
-- [ ] **UI1 — Skeleton.** A single-page application in React, bundled by Bun, embedded in the
+- [x] **UI1 — Skeleton.** A single-page application in SolidJS (S20), bundled by Bun, embedded in the
       server executable and served by the `api` role (V8). No separate front-end server, no
       request to any other host.
-- [ ] **UI2 — Organization overview.** Score and trend with annotations, grade distribution,
+  - [The web UI](ui.md). `bun run ui:demo` shows it over a made-up estate.
+- [x] **UI2 — Organization overview.** Score and trend with annotations, grade distribution,
       top failing recipes, biggest movers, open findings by severity.
   - The same view scoped to one value of any roll-up dimension is the group page, with the
     ranked list of its repositories.
-- [ ] **UI3 — Repository.** Score, grade and history; every applied recipe with raw and
+- [x] **UI3 — Repository.** Score, grade and history; every applied recipe with raw and
       effective status, enforcement, message, evidence and "since"; active exemptions; which
       policies apply; the **Rescan** action.
-- [ ] **UI4 — Recipe.** Description and documentation link; compliance rate and trend; failing
+- [x] **UI4 — Recipe.** Description and documentation link; compliance rate and trend; failing
       repositories; health — error rate and duration — from the evaluation records.
-- [ ] **UI5 — Findings.** A filterable list across the estate.
-- [ ] **UI6 — Exemptions.** The reports of EXM4.
-- [ ] **UI7 — Runs.** History with stage timings, counts and errors; the run in progress.
-- [ ] **UI8 — Every state has a face.** Nothing evaluated yet, a run in progress, a failed run
+- [x] **UI5 — Findings.** A filterable list across the estate.
+- [x] **UI6 — Exemptions.** The reports of EXM4.
+- [x] **UI7 — Runs.** History with stage timings, counts and errors; the run in progress.
+- [x] **UI8 — Every state has a face.** Nothing evaluated yet, a run in progress, a failed run
       (the last good data, and a notice), an unscored repository, a suspended recipe, a list
       with no rows, a request that failed.
+  - *Two of the states are set up in the test rather than reached (§0).*
 - [ ] **UI9 — Usable by everyone.** Every view works with a keyboard alone and with a screen
       reader, meets WCAG 2.1 AA for contrast, follows the system's light or dark appearance,
       and is readable on a phone.
-- [ ] **UI10 — Fast at scale.** Lists are paged by the API's cursors. No view loads the estate.
+  - *In part: what the tests hold and what they do not is in §0. No one has used it with a screen reader.*
+- [x] **UI10 — Fast at scale.** Lists are paged by the API's cursors. No view loads the estate.
       The size of the bundle is measured and held by a test.
-- [ ] **UI11 — Tested.** View logic by `bun test`; one browser test per view against a server
+- [x] **UI11 — Tested.** View logic by `bun test`; one browser test per view against a server
       with a generated estate (V10); the rule of Z7 that the UI calls only documented
       operations.
 
@@ -456,8 +486,10 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
       example repository; how to change weights and bands.
 - [ ] **GD3 — Signing in.** Setting up OIDC, with the exact steps for Microsoft Entra ID and
       for Okta; tokens for automation.
+  - *In part: [Signing in](sign-in.md) covers GitHub and tokens. OIDC is deferred with AUT1.*
 - [ ] **GD4 — The UI,** by question: how are we doing, what is wrong with my repository, who
       still fails this recipe.
+  - *In part: [The web UI](ui.md) describes it page by page. It is not yet written by question.*
 - [ ] **GD5 — Upgrading from M1.** What `migrate` does, how long it takes, what changes for a
       control repo without policies.
 - [x] **GD6 — Reference and API.** The `Policy` and `Exemption` kinds, `scoring`, the new
@@ -468,10 +500,11 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
 
 Written up under `docs/validations/` like V1–V7.
 
-- [ ] **V8 — A web UI inside the compiled executable.** Bundling React with Bun, embedding the
+- [x] **V8 — A web UI inside the compiled executable.** Bundling SolidJS (S20) with Bun, embedding the
       result in `bun build --compile`, serving it with the right caching — on both Linux
       targets.
   - Outcome: the build step, the size it adds, and whether anything beyond Bun is needed.
+  - *[Passed](validations/v8-ui-in-executable.md): Bun and Solid's compiler as a plugin; about 150 KB on a 100 MB executable. The Linux executables are built on macOS and first run in CI.*
 - [ ] **V9 — OIDC on Bun.** A library for discovery and token validation that runs on Bun
       without a Node-specific HTTP stack, against Microsoft Entra ID and Okta.
   - Outcome: the library, or the decision to write the flow on `fetch` with a JOSE library
@@ -479,6 +512,7 @@ Written up under `docs/validations/` like V1–V7.
 - [ ] **V10 — Browser tests.** Driving a real browser from `bun test` in CI, without a second
       test runner.
   - Outcome: the tool, and what a view's test costs in CI time.
+  - *[On macOS](validations/v10-browser-tests.md): `Bun.WebView`, 20 tests in about 5 seconds. Open until it has run in CI on Linux.*
 - [ ] **V11 — Derivation at scale.** Deriving effective statuses, findings, scores and three
       kinds of snapshots for two million pairs in PostgreSQL, set-based.
   - Outcome: the statements and indexes RSV1 and SNP1 use, or a change to the plan before it
@@ -518,8 +552,9 @@ Made here to make M2 well-defined. Each should be confirmed and then folded into
 | S9 | Roll-up dimensions are `connection`, `organization` and `visibility`, plus the attribute names listed under `rollups.dimensions` in `lanterna-rubra.yml`. A repository with a list-valued attribute counts in each of its values. | "Any attribute" (SPEC §7.2) would snapshot every topic of every repository every day without anyone having asked. |
 | S10 | For back-filling scores, snapshots and findings, results from before M2 are treated as `enforced` with default weights. | It is what S1 would have applied had it existed. |
 | S11 | M2 builds the Findings and Exemptions views and the group page as well as the four views SPEC §10 lists. The fix funnel, campaign status and **Propose fix** wait for M3. | Their data is produced in M2 and has no other surface; the group page is the overview with a filter. |
-| S12 | OIDC is optional. Without it the UI is entered with an API token. | The hour of Z14 should not be spent in an identity provider's console, and a trial has no need for one. |
-| S13 | "OIDC" means the standard. GitHub's own sign-in is OAuth without identity tokens and would need an adapter of its own; it is not part of M2. | SPEC §8.9 lists GitHub among the providers. See §6. |
+| S12 | OIDC is optional. Without it the UI is entered through GitHub (S13) where that is configured, and with an API token always. | The hour of Z14 should not be spent in an identity provider's console, and a trial has no need for one. |
+| S13 | "OIDC" means the standard. GitHub's own sign-in is OAuth without identity tokens and needs an adapter of its own. **Changed by the owner on 2026-12-16: sign-in through GitHub is built in M2, and first** — with the GitHub App the installation already reads through, so that no second registration is needed. Who may sign in: the members of the connected organizations, as the nightly inventory already reads them, and logins named in the settings. OIDC (AUT1) is deferred. | The project's own installation lives on GitHub and has no other identity provider. SPEC §8.9 lists GitHub among the providers. |
+| S20 | The web UI is written with SolidJS, not React (owner, 2026-12-16). | The owner's choice. V8 is about bundling it with Bun and embedding it in the executable. |
 | S14 | There are two kinds of API token: those configured at deployment, as in M1, with every permission; and those created in the UI, with a chosen set of permissions and an expiry. | The first bootstraps an installation and its automation; the second is what SPEC §7.5 calls scoped tokens. |
 | S15 | The score badge is off by default. Switched on, a badge is served without sign-in at an address that contains a key which cannot be guessed, one per repository. | A README is fetched by GitHub's image proxy, which cannot sign in; and a grade is information about a private repository. |
 | S16 | A full run writes an `evaluation` record only for a result that changed, erred, or whose recipe logged something. A result it merely confirms gets its "last verified" time updated on `result_state`. | M1 R27: 700 MB per full run at the scale target, 9 GB with the default retention, for records that say only "still the same". |
@@ -529,12 +564,20 @@ Made here to make M2 well-defined. Each should be confirmed and then folded into
 
 ## 6. Needed from the project owner
 
+Answered on 2026-12-16:
+
+| Item | Answer | Effect |
+|---|---|---|
+| An organization with thousands of repositories to run against | There will be none. What exists is the owner's own: an organization and a personal account, 209 repositories. | CO1 is closed at that size. Nothing in M2 will be measured against a large real organization; Z11 is measured against the stand-in only, and says so. |
+| A tag, to try the release workflow | Will come; not urgent. | CO2 stays open and blocks nothing. |
+| A tenant of Microsoft Entra ID or Okta, and a client registered in it | Not at this stage. | AUT1, V9 and Z8's OIDC half are deferred out of M2. |
+| Whether sign-in with GitHub is needed in M2 (S13) | Yes, now. The App has a callback URL and a client secret. | AUT2, AUT3, AUT7 and AUT8 are built with GitHub as the first way in (AUT9). |
+| A UI framework | SolidJS (S20). | UI1, V8. |
+
+Still open:
+
 | Item | Blocks |
 |---|---|
-| An organization with thousands of repositories to run against, if one can be had. The App exists and is installed on a small one. | CO1 |
-| A tag, to try the release workflow | CO2 |
-| A tenant of Microsoft Entra ID or Okta for testing sign-in, and a client registered in it | AUT1, V9, Z8 |
-| Whether sign-in with GitHub is needed in M2 (S13). It is a separate piece of work, not a setting. | AUT1 |
 | Whether approvers of exemptions must be recorded in M2 (S7). It adds the *Pull requests: read* permission to the App. | EXM3 |
 | Confirmation of S1: that a control repo without policies is scored as "everything enforced" | POL7, Z12 |
 | A name and a mark for the UI's header, if there is to be one beyond the project's name | UI1 |

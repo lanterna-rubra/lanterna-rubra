@@ -3,6 +3,7 @@
 .idea
 **/node_modules
 dist
+**/dist
 coverage
 docs
 deploy

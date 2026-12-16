@@ -23,7 +23,9 @@ const ALLOWED: Record<string, string[]> = {
   "provider-github": ["core"],
   store: ["core"],
   cli: ["core", "declarative", "sdk", "standard-catalog", "provider-github"],
-  server: ["core", "declarative", "standard-catalog", "provider-github", "store"],
+  server: ["core", "declarative", "standard-catalog", "provider-github", "store", "ui"],
+  // The web UI knows the server only by its API.
+  ui: [],
 };
 
 function sources(dir: string): string[] {
@@ -114,14 +116,14 @@ test("what is published to npm can be installed from npm: it is complete, and de
       dependencies?: Record<string, string>;
     };
   // Every package is either on the list or private: nothing is published by accident, and
-  // nothing on the list is held back. The server and its store are not npm packages.
+  // nothing on the list is held back. The server, its store and its web UI are not npm packages.
   const open = Object.keys(ALLOWED).filter((name) => manifest(name).private !== true);
   expect([...published].sort()).toEqual(open.sort());
   expect(
     Object.keys(ALLOWED)
       .filter((name) => !open.includes(name))
       .sort(),
-  ).toEqual(["server", "store"]);
+  ).toEqual(["server", "store", "ui"]);
 
   for (const [index, name] of published.entries()) {
     const pkg = manifest(name);

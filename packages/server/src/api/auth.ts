@@ -1,0 +1,368 @@
+/**
+ * Sign-in, sessions and sign-out.
+ *
+ * A person comes in through a {@link SignInProvider} — GitHub — or by typing an API token into
+ * the sign-in page. Either way the browser ends up with one cookie that scripts cannot read and
+ * that names a row in the `session` table by a value only the browser holds; the table itself
+ * keeps a hash. Nothing of the provider's credentials is kept.
+ */
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+
+import { type AccessPolicy, PERMISSIONS, SignInError, type SignInProvider, type Subject } from "@lanterna-rubra/core";
+import {
+  audit,
+  createSession,
+  type Db,
+  deleteExpiredSessions,
+  endSession,
+  findSession,
+  membershipOf,
+  type SessionRow,
+} from "@lanterna-rubra/store";
+import type { Context, Hono } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
+
+import type { Logger } from "../log.ts";
+import type { ApiToken } from "./app.ts";
+import { actorOf, ApiError } from "./route.ts";
+
+export interface SignInSettings {
+  /** The ways in besides an API token. */
+  providers?: SignInProvider[];
+  /** The address people reach the server at. Decides where a provider sends them back, and which origin may act. */
+  publicUrl?: string;
+  /** Logins that may always sign in. */
+  users?: string[];
+  /** Whether a member of a connected organization may sign in. Default: yes. */
+  organizationMembers?: boolean;
+  /** How long a session lasts without a request. */
+  idleMs?: number;
+  /** How long a session lasts at most. */
+  maxMs?: number;
+  now?: () => Date;
+}
+
+export const DEFAULT_IDLE_MS = 12 * 3_600_000;
+export const DEFAULT_MAX_MS = 7 * 24 * 3_600_000;
+/** How long a person has between leaving for the provider and coming back. */
+const SIGN_IN_MS = 10 * 60_000;
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
+
+/** A place inside this site to go back to: a path, and nothing that a browser could read as another site. */
+export function localPath(value: string | undefined): string {
+  if (value === undefined || !value.startsWith("/") || value.startsWith("//") || value.includes("\\") || /[\u0000-\u001f]/.test(value))
+    return "/";
+  return value;
+}
+
+export interface Session {
+  subject: Subject;
+  row: SessionRow;
+}
+
+export interface Auth {
+  /** The session of the request's cookie, if it has a good one. */
+  session(c: Context): Promise<Session | undefined>;
+  /** `GET /api/v1/session`, to be registered behind the API's authentication. */
+  whoAmI(c: Context): Promise<Response>;
+  /** Whether a request that would change something comes from this site's own pages. */
+  sameOrigin(c: Context): boolean;
+}
+
+const sessionBody = z.object({
+  subject: z.object({
+    kind: z.enum(["user", "token"]),
+    id: z.string(),
+    login: z.string(),
+    name: z.string().nullable(),
+    email: z.string().nullable(),
+    avatarUrl: z.string().nullable(),
+    groups: z.array(z.string()),
+  }),
+  provider: z.string().describe("How the caller came in: `github`, or `token`."),
+  permissions: z.array(z.string()).describe("What the caller may do, of the permissions in `x-permissions`."),
+  session: z
+    .object({ startedAt: z.string(), expiresAt: z.string().describe("The end, whatever the activity."), idleMinutes: z.number().int() })
+    .nullable()
+    .describe("Null for a request that carries a token instead of a session."),
+});
+const methodsBody = z.object({
+  methods: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      kind: z.enum(["redirect", "token"]).describe("`redirect`: send the browser to `url`. `token`: post an API token to `/auth/token`."),
+      url: z.string().optional(),
+    }),
+  ),
+});
+
+/** The operations of this file, for the OpenAPI document: the UI calls nothing that is not described there. */
+export const AUTH_OPERATIONS = [
+  {
+    method: "get",
+    path: "/auth/methods",
+    summary: "The ways to sign in that this installation offers",
+    public: true,
+    response: methodsBody,
+  },
+  {
+    method: "get",
+    path: "/auth/{provider}/start",
+    summary: "Begin signing in: answers with a redirect to the provider. `returnTo` is a path of this site to come back to.",
+    public: true,
+    redirect: true,
+  },
+  {
+    method: "get",
+    path: "/auth/{provider}/callback",
+    summary: "Where the provider sends the browser back; answers with a redirect into the site, signed in or with `?error=`",
+    public: true,
+    redirect: true,
+  },
+  {
+    method: "post",
+    path: "/auth/token",
+    summary: 'Sign in with an API token: `{"token": "…"}`',
+    public: true,
+    body: z.object({ token: z.string() }),
+  },
+  { method: "post", path: "/auth/sign-out", summary: "End the session", public: true },
+  { method: "get", path: "/api/v1/session", summary: "Who the caller is and what it may do", public: false, response: sessionBody },
+] as const;
+
+export function registerAuth(
+  app: Hono<any>,
+  options: {
+    db: Db;
+    log: Logger;
+    tokens: ApiToken[];
+    policy: AccessPolicy;
+    signIn?: SignInSettings;
+    fail: (c: Context, error: ApiError) => Response;
+  },
+): Auth {
+  const { db, log, tokens, policy, fail } = options;
+  const settings = options.signIn ?? {};
+  const providers = new Map((settings.providers ?? []).map((provider) => [provider.id, provider]));
+  const allowed = new Set((settings.users ?? []).map((login) => login.toLowerCase()));
+  const idleMs = settings.idleMs ?? DEFAULT_IDLE_MS;
+  const maxMs = settings.maxMs ?? DEFAULT_MAX_MS;
+  const now = settings.now ?? (() => new Date());
+  const publicOrigin = settings.publicUrl === undefined ? undefined : new URL(settings.publicUrl).origin;
+  // Over HTTPS the cookies are bound to this host and never sent in the clear.
+  const secure = publicOrigin?.startsWith("https://") ?? false;
+  const SESSION = secure ? "__Host-lr_session" : "lr_session";
+  const PENDING = secure ? "__Host-lr_signin" : "lr_signin";
+  const cookie = { httpOnly: true, secure, sameSite: "Lax", path: "/" } as const;
+
+  const originOf = (c: Context) => publicOrigin ?? new URL(c.req.url).origin;
+  const sameOrigin = (c: Context): boolean => {
+    const origin = c.req.header("origin");
+    if (origin !== undefined) return origin === originOf(c);
+    // A browser that sends no Origin still says where the request was made from.
+    return c.req.header("sec-fetch-site") === "same-origin";
+  };
+  const crossSite = () =>
+    new ApiError(
+      403,
+      "forbidden",
+      `This request did not come from the site's own pages${publicOrigin === undefined ? " (if the server is behind a proxy, set LR_PUBLIC_URL to the address people use)" : ""}`,
+    );
+
+  const subjectOf = (row: SessionRow): Subject => {
+    if (row.subject_kind === "token")
+      return { id: row.subject_id, kind: "token", ...(row.permissions ? { permissions: row.permissions } : {}) };
+    return {
+      id: row.subject_id,
+      kind: "user",
+      login: row.login,
+      ...(row.name === null ? {} : { name: row.name }),
+      ...(row.email === null ? {} : { email: row.email }),
+      groups: row.groups,
+    };
+  };
+
+  const session = async (c: Context): Promise<Session | undefined> => {
+    const value = getCookie(c, SESSION);
+    if (value === undefined || value === "") return undefined;
+    const row = await findSession(db, sha256(value), now(), idleMs);
+    if (!row) return undefined;
+    if (row.provider === "token") {
+      // The token it was opened with must still be configured, under the same name.
+      const still = tokens.some((candidate) => candidate.name === row.subject_id && sha256(candidate.token) === row.credential_hash);
+      if (!still) {
+        await endSession(db, row.id_hash);
+        return undefined;
+      }
+    }
+    return { subject: subjectOf(row), row };
+  };
+
+  const open = async (c: Context, values: Omit<Parameters<typeof createSession>[1], "idHash" | "at" | "expiresAt">) => {
+    const at = now();
+    const value = randomBytes(32).toString("base64url");
+    await deleteExpiredSessions(db, at, idleMs);
+    await createSession(db, { ...values, idHash: sha256(value), at, expiresAt: new Date(at.getTime() + maxMs) });
+    setCookie(c, SESSION, value, { ...cookie, maxAge: Math.floor(maxMs / 1000) });
+  };
+
+  app.get("/auth/methods", (c) =>
+    c.json({
+      methods: [
+        ...[...providers.values()].map((provider) => ({
+          id: provider.id,
+          label: provider.label,
+          kind: "redirect" as const,
+          url: `/auth/${provider.id}/start`,
+        })),
+        { id: "token", label: "API token", kind: "token" as const },
+      ],
+    }),
+  );
+
+  app.get("/auth/:provider/start", (c) => {
+    const provider = providers.get(c.req.param("provider"));
+    if (!provider) return fail(c, new ApiError(404, "not_found", `There is no sign-in through "${c.req.param("provider")}" here`));
+    const state = randomBytes(24).toString("base64url");
+    const verifier = randomBytes(32).toString("base64url");
+    const pending = { provider: provider.id, state, verifier, returnTo: localPath(c.req.query("returnTo")) };
+    setCookie(c, PENDING, Buffer.from(JSON.stringify(pending)).toString("base64url"), { ...cookie, maxAge: SIGN_IN_MS / 1000 });
+    return c.redirect(
+      provider.authorizeUrl({
+        redirectUri: `${originOf(c)}/auth/${provider.id}/callback`,
+        state,
+        challenge: createHash("sha256").update(verifier).digest("base64url"),
+      }),
+      302,
+    );
+  });
+
+  app.get("/auth/:provider/callback", async (c) => {
+    const provider = providers.get(c.req.param("provider"));
+    if (!provider) return fail(c, new ApiError(404, "not_found", `There is no sign-in through "${c.req.param("provider")}" here`));
+    // Whatever happens, the person lands on a page of this site that can say what happened.
+    const back = (error: string) => c.redirect(`/sign-in?error=${error}`, 302);
+    const raw = getCookie(c, PENDING);
+    deleteCookie(c, PENDING, cookie);
+    let pending: { provider?: unknown; state?: unknown; verifier?: unknown; returnTo?: unknown } = {};
+    try {
+      if (raw !== undefined) pending = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    } catch {
+      // Treated like no cookie at all.
+    }
+    const state = c.req.query("state");
+    // The answer must belong to a sign-in this browser began: otherwise someone else's
+    // authorization could be planted here.
+    if (
+      typeof pending.state !== "string" ||
+      typeof pending.verifier !== "string" ||
+      pending.provider !== provider.id ||
+      state === undefined ||
+      !same(state, pending.state)
+    ) {
+      return back("expired");
+    }
+    const code = c.req.query("code");
+    if (code === undefined) return back(c.req.query("error") === "access_denied" ? "cancelled" : "provider");
+
+    let identity: Awaited<ReturnType<SignInProvider["identify"]>>;
+    try {
+      identity = await provider.identify({ code, verifier: pending.verifier, redirectUri: `${originOf(c)}/auth/${provider.id}/callback` });
+    } catch (error) {
+      if (!(error instanceof SignInError)) throw error;
+      log.warn("sign-in failed at the provider", { provider: provider.id, error: error.message });
+      return back("provider");
+    }
+    const membership = await membershipOf(db, identity.provider, identity.login);
+    const named = allowed.has(identity.login.toLowerCase());
+    const subjectId = `${identity.provider}:${identity.id}`;
+    const actor = actorOf({ id: subjectId, kind: "user", login: identity.login });
+    if (!named && !((settings.organizationMembers ?? true) && membership.member)) {
+      await audit(db, {
+        actor,
+        action: "signin.refused",
+        detail: { provider: identity.provider, reason: "not a member, and not named in LR_SIGNIN_USERS" },
+      });
+      return back("not_allowed");
+    }
+    await open(c, {
+      provider: identity.provider,
+      subjectKind: "user",
+      subjectId,
+      login: identity.login,
+      ...(identity.name === undefined ? {} : { name: identity.name }),
+      ...(identity.email === undefined ? {} : { email: identity.email }),
+      ...(identity.avatarUrl === undefined ? {} : { avatarUrl: identity.avatarUrl }),
+      groups: membership.groups,
+    });
+    await audit(db, {
+      actor,
+      action: "signin",
+      detail: { provider: identity.provider, organizations: membership.organizations, ...(named ? { named: true } : {}) },
+    });
+    return c.redirect(localPath(typeof pending.returnTo === "string" ? pending.returnTo : undefined), 302);
+  });
+
+  app.post("/auth/token", async (c) => {
+    if (!sameOrigin(c)) return fail(c, crossSite());
+    const body = z.object({ token: z.string().min(1) }).safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) return fail(c, new ApiError(400, "invalid_request", 'Expected {"token": "…"}'));
+    // Every configured token is compared, so that timing says nothing about which one matched.
+    let match: ApiToken | undefined;
+    for (const candidate of tokens) if (same(body.data.token, candidate.token)) match = candidate;
+    if (!match) return fail(c, new ApiError(401, "unauthorized", "This is not a token the installation knows"));
+    await open(c, {
+      provider: "token",
+      subjectKind: "token",
+      subjectId: match.name,
+      login: match.name,
+      credentialHash: sha256(match.token),
+      ...(match.permissions ? { permissions: match.permissions } : {}),
+    });
+    await audit(db, { actor: match.name, action: "signin", detail: { provider: "token" } });
+    return c.body(null, 204);
+  });
+
+  app.post("/auth/sign-out", async (c) => {
+    if (!sameOrigin(c)) return fail(c, crossSite());
+    const value = getCookie(c, SESSION);
+    deleteCookie(c, SESSION, cookie);
+    if (value !== undefined && value !== "") {
+      const ended = await endSession(db, sha256(value));
+      if (ended) await audit(db, { actor: actorOf(subjectOf(ended)), action: "signout", detail: { provider: ended.provider } });
+    }
+    return c.body(null, 204);
+  });
+
+  const whoAmI = async (c: Context): Promise<Response> => {
+    const subject = c.get("subject") as Subject;
+    const current = c.get("session") as Session | undefined;
+    const permissions: string[] = [];
+    for (const permission of Object.keys(PERMISSIONS)) {
+      if (await policy.can(subject, permission, { type: "installation" })) permissions.push(permission);
+    }
+    const row = current?.row;
+    return c.json({
+      subject: {
+        kind: subject.kind === "user" ? "user" : "token",
+        id: subject.id,
+        login: subject.login ?? subject.id,
+        name: subject.name ?? null,
+        email: subject.email ?? null,
+        avatarUrl: row?.avatar_url ?? null,
+        groups: [...(subject.groups ?? [])],
+      },
+      provider: row?.provider ?? "token",
+      permissions,
+      session: row
+        ? { startedAt: row.created_at.toISOString(), expiresAt: row.expires_at.toISOString(), idleMinutes: Math.round(idleMs / 60_000) }
+        : null,
+    } satisfies z.infer<typeof sessionBody>);
+  };
+
+  return { session, sameOrigin, whoAmI };
+}

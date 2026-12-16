@@ -8,9 +8,10 @@ scores the results, tracks them over time and proposes fixes as pull requests.
 > recipe SDK, the declarative (YAML) format, the `lr` command line, the first standard recipes —
 > and a server that evaluates a GitHub organization every night, re-evaluating only what
 > changed, and serves the results through a REST API. In the working tree, not yet released:
-> policies, exemptions, scores, findings and trends, in `lr` and in the API. Read-only: it opens
-> no pull requests. Sign-in, the web UI, fix pull requests and Azure DevOps are designed in
-> [docs/SPEC.md](docs/SPEC.md) and not built yet.
+> policies, exemptions, scores, findings and trends, in `lr` and in the API; sign-in through
+> GitHub; and a web UI over all of it. Read-only: it opens no pull requests. Fix pull requests,
+> OpenID Connect sign-in and Azure DevOps are designed in [docs/SPEC.md](docs/SPEC.md) and not
+> built yet.
 
 ## What it looks like
 
@@ -67,6 +68,7 @@ Running the server, which evaluates a whole GitHub organization every night:
 
 - **[Installation](docs/installation.md)** — from nothing to a first completed run with Docker
   Compose. **[GitHub App](docs/github-app.md)** — the read-only App the server reads through.
+- **[Signing in](docs/sign-in.md)** — through GitHub or with an API token; sessions.
 - **[Configuration](docs/configuration.md)** · **[Operations](docs/operations.md)** ·
   **[API](docs/api.md)**
 

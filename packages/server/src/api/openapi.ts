@@ -2,6 +2,7 @@ import { PERMISSIONS } from "@lanterna-rubra/core";
 import { z } from "zod";
 
 import { ENGINE_VERSION } from "../version.ts";
+import { AUTH_OPERATIONS } from "./auth.ts";
 import { type Route, routes } from "./routes.ts";
 import { errorBody } from "./schemas.ts";
 
@@ -76,7 +77,7 @@ export function openApiDocument(): Record<string, unknown> {
             : {}),
         },
         "400": errorResponse("The request is not valid"),
-        "401": errorResponse("No token, or one that is not known"),
+        "401": errorResponse("No session, and no token or one that is not known"),
         "403": errorResponse(`Not permitted: this needs ${route.permission}`),
         ...(route.params ? { "404": errorResponse("No such resource, or none the caller may see") } : {}),
       },
@@ -85,6 +86,44 @@ export function openApiDocument(): Record<string, unknown> {
       operation.requestBody = { required: false, content: { "application/json": { schema: jsonSchema(route.body, "input") } } };
     const path = `/api/v1${route.path}`;
     paths[path] = { ...paths[path], [route.method]: operation };
+  }
+  // Signing in and out, and who the caller is: what a page needs before it can ask for anything else.
+  for (const operation of AUTH_OPERATIONS) {
+    const names = [...operation.path.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+    const described: Record<string, unknown> = {
+      operationId: `${operation.method}${operation.path
+        .replace(/^\/api\/v1/, "")
+        .replace(/[{}]/g, "")
+        .replace(/[/-]+(\w)/g, (_match, letter: string) => letter.toUpperCase())}`,
+      summary: operation.summary,
+      tags: ["Session"],
+      ...(operation.public ? { security: [] } : {}),
+      parameters: [
+        ...names.map((name) => ({ name, in: "path", required: true, schema: { type: "string" } })),
+        ...(operation.path.endsWith("/start")
+          ? [{ name: "returnTo", in: "query", required: false, description: "A path of this site.", schema: { type: "string" } }]
+          : []),
+      ],
+      responses:
+        "redirect" in operation
+          ? {
+              "302": { description: "Redirect", headers: { location: { schema: { type: "string" } } } },
+              "404": errorResponse("No such way to sign in"),
+            }
+          : "response" in operation
+            ? {
+                "200": { description: "OK", content: { "application/json": { schema: jsonSchema(operation.response) } } },
+                ...(operation.public ? {} : { "401": errorResponse("No session and no token") }),
+              }
+            : {
+                "204": { description: "Done" },
+                "401": errorResponse("Not a token the installation knows"),
+                "403": errorResponse("The request did not come from the site's own pages"),
+              },
+    };
+    if ("body" in operation)
+      described.requestBody = { required: true, content: { "application/json": { schema: jsonSchema(operation.body, "input") } } };
+    paths[operation.path] = { ...paths[operation.path], [operation.method]: described };
   }
   return {
     openapi: "3.1.0",
@@ -96,7 +135,7 @@ export function openApiDocument(): Record<string, unknown> {
       license: { name: "MIT", identifier: "MIT" },
     },
     servers: [{ url: "/" }],
-    security: [{ bearer: [] }],
+    security: [{ bearer: [] }, { session: [] }],
     // What can be granted and asked for; every operation names one of these as `x-permission`.
     "x-permissions": PERMISSIONS,
     tags: [
@@ -106,10 +145,20 @@ export function openApiDocument(): Record<string, unknown> {
       { name: "Results" },
       { name: "Scores" },
       { name: "Operations" },
+      { name: "Session" },
     ],
     paths,
     components: {
-      securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "A token configured at deployment (LR_API_TOKENS)." } },
+      securitySchemes: {
+        bearer: { type: "http", scheme: "bearer", description: "A token configured at deployment (LR_API_TOKENS)." },
+        session: {
+          type: "apiKey",
+          in: "cookie",
+          name: "lr_session",
+          description:
+            "The cookie of someone signed in (`__Host-lr_session` over HTTPS). A request that changes something must also come from the site's own origin.",
+        },
+      },
       schemas: { Error: jsonSchema(errorBody) },
     },
   };

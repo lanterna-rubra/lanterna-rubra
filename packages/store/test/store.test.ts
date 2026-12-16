@@ -103,9 +103,9 @@ describe("migrations", () => {
   test("a fresh database reports what it is missing, and concurrent migrators do not collide", async () => {
     const fresh = await testDatabase({ migrate: false });
     try {
-      expect(await pendingMigrations(fresh.db)).toEqual(["0001_initial", "0002_governance"]);
+      expect(await pendingMigrations(fresh.db)).toEqual(["0001_initial", "0002_governance", "0003_sessions"]);
       const outcomes = await Promise.all([migrate(fresh.db), migrate(fresh.db), migrate(fresh.db)]);
-      expect(outcomes.flatMap((outcome) => outcome.applied)).toEqual(["0001_initial", "0002_governance"]);
+      expect(outcomes.flatMap((outcome) => outcome.applied)).toEqual(["0001_initial", "0002_governance", "0003_sessions"]);
       expect(await pendingMigrations(fresh.db)).toEqual([]);
     } finally {
       await fresh.close();

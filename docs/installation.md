@@ -101,7 +101,11 @@ not one per attempt.
 
 ## 5. Look at the results
 
-With the token you put in `LR_API_TOKENS`:
+Open `http://127.0.0.1:8080/` in a browser and sign in with the token you put in
+`LR_API_TOKENS` ([The web UI](ui.md)). To let people sign in with their GitHub accounts
+instead, see [Signing in](sign-in.md).
+
+From a terminal, with the same token:
 
 ```bash
 export LR_SERVER_URL=http://127.0.0.1:8080

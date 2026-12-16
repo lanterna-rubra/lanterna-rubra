@@ -49,6 +49,10 @@ export interface Route<P = unknown, Q = unknown, B = unknown> {
   handler(context: HandlerContext<P, Q, B>): Promise<unknown>;
 }
 
+/** How a subject is named in the audit log and on a run it asked for: readable, and unambiguous. */
+export const actorOf = (subject: Subject): string =>
+  subject.kind === "user" && subject.login !== undefined ? `${subject.login} (${subject.id})` : subject.id;
+
 /** The repository an item is about, for {@link Route.itemResource}. */
 export const ofRepository = (item: { repositoryId: number }): AccessResource => ({ type: "repository", id: String(item.repositoryId) });
 

@@ -91,7 +91,9 @@ describe("start-up settings", () => {
     ]);
     expect(
       problems("api", { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}`, LR_GITHUB_APP_ID: "1", LR_GITHUB_PRIVATE_KEY: "key" }),
-    ).toEqual(["The api role must not be given provider credentials (LR_GITHUB_*): it never talks to the provider."]);
+    ).toEqual([
+      "The api role must not be given provider credentials (LR_GITHUB_*): it never reads from the provider. Sign-in has its own, LR_SIGNIN_GITHUB_*, which can read nothing.",
+    ]);
     expect(problems("worker", { LR_DATABASE_URL: DB })).toEqual([
       "LR_BROKER_URL: required. Where a scheduler listens, for example http://scheduler:8080.",
       "LR_INTERNAL_TOKEN: required. The secret workers and schedulers share.",
@@ -108,5 +110,57 @@ describe("start-up settings", () => {
     expect(
       readSettings("worker", { ...base, LR_BROKER_URL: "http://scheduler:8080", LR_WORKER_CONCURRENCY: "12", LR_ISOLATION: "process" }),
     ).toMatchObject({ workerConcurrency: 12, isolation: "process", brokerUrl: "http://scheduler:8080" });
+  });
+
+  test("sign-in through GitHub: the App's client id and secret, and the address people use", () => {
+    const base = { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}` };
+    // Nothing set: only tokens, a week at most, half a day idle, members allowed.
+    expect(readSettings("api", base)).toMatchObject({
+      signInUsers: [],
+      signInOrganizationMembers: true,
+      sessionIdleMinutes: 720,
+      sessionMaxHours: 168,
+    });
+    expect(readSettings("api", base).githubSignIn).toBeUndefined();
+
+    const directory = mkdtempSync(join(tmpdir(), "lr-settings-"));
+    writeFileSync(join(directory, "secret"), "the-client-secret\n");
+    // The api role holds these — they read no repository — while it still refuses the App's key.
+    const settings = readSettings("api", {
+      ...base,
+      LR_PUBLIC_URL: "https://lanterna.example.com/",
+      LR_SIGNIN_GITHUB_CLIENT_ID: "Iv23abc",
+      LR_SIGNIN_GITHUB_CLIENT_SECRET_FILE: join(directory, "secret"),
+      LR_SIGNIN_USERS: "octocat, hubot\nmona-lisa",
+      LR_SIGNIN_ORG_MEMBERS: "false",
+      LR_SESSION_IDLE_MINUTES: "30",
+      LR_SESSION_MAX_HOURS: "8",
+    });
+    expect(settings).toMatchObject({
+      publicUrl: "https://lanterna.example.com",
+      githubSignIn: { clientId: "Iv23abc", clientSecret: "the-client-secret" },
+      signInUsers: ["octocat", "hubot", "mona-lisa"],
+      signInOrganizationMembers: false,
+      sessionIdleMinutes: 30,
+      sessionMaxHours: 8,
+    });
+
+    expect(problems("api", { ...base, LR_SIGNIN_GITHUB_CLIENT_ID: "Iv23abc" })).toEqual([
+      "LR_SIGNIN_GITHUB_CLIENT_SECRET (or LR_SIGNIN_GITHUB_CLIENT_SECRET_FILE): required together with LR_SIGNIN_GITHUB_CLIENT_ID.",
+    ]);
+    expect(problems("api", { ...base, LR_SIGNIN_GITHUB_CLIENT_SECRET: "x" })[0]).toStartWith("LR_SIGNIN_GITHUB_CLIENT_ID: required");
+    // GitHub sends people back to an exact address: the server must be told which.
+    expect(problems("api", { ...base, LR_SIGNIN_GITHUB_CLIENT_ID: "Iv23abc", LR_SIGNIN_GITHUB_CLIENT_SECRET: "x" })[0]).toStartWith(
+      "LR_PUBLIC_URL: required for sign-in through GitHub.",
+    );
+    for (const address of ["lanterna.example.com", "https://lanterna.example.com/ui", "ftp://lanterna.example.com", "https://x.test/?a=1"])
+      expect(problems("api", { ...base, LR_PUBLIC_URL: address })[0]).toStartWith("LR_PUBLIC_URL: must be the address");
+    expect(problems("api", { ...base, LR_SIGNIN_USERS: "octocat, not_a_login" })[0]).toStartWith('LR_SIGNIN_USERS: "not_a_login"');
+    expect(problems("api", { ...base, LR_SIGNIN_ORG_MEMBERS: "yes" })[0]).toStartWith(
+      'LR_SIGNIN_ORG_MEMBERS: "yes" is not one of true, false.',
+    );
+    expect(problems("api", { ...base, LR_SESSION_IDLE_MINUTES: "600", LR_SESSION_MAX_HOURS: "2" })).toEqual([
+      "LR_SESSION_IDLE_MINUTES: cannot be longer than LR_SESSION_MAX_HOURS.",
+    ]);
   });
 });

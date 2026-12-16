@@ -1,0 +1,23 @@
+{
+  "name": "@lanterna-rubra/ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Lanterna Rubra web UI: a single-page application served by the server's api role",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./build": "./build.ts",
+    "./embed": "./embed.ts",
+    "./lib/*": "./src/lib/*.ts"
+  },
+  "scripts": {
+    "build": "bun run build.ts"
+  },
+  "dependencies": {
+    "@solidjs/web": "2.0.5",
+    "solid-js": "2.0.5"
+  },
+  "devDependencies": {
+    "@solidjs/compiler": "2.0.4"
+  }
+}

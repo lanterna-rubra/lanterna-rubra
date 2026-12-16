@@ -162,6 +162,18 @@ export const recipe = z.object({
   digest: z.string().nullable(),
   manifest: manifest.nullable(),
   firstSeenAt: timestamp,
+  latest: z
+    .object({
+      day: z.iso.date(),
+      compliance: z
+        .number()
+        .nullable()
+        .describe("Of the repositories it is applied to, the share that pass. Null when it is applied to none."),
+      enforced: counts,
+      advisory: counts,
+    })
+    .nullable()
+    .describe("The recipe's figures on the latest day that has a snapshot. Null before the first one."),
 });
 
 export const recipeDetail = recipe.extend({ results: statusCounts });
@@ -483,6 +495,15 @@ export const findingQuery = z.object({
   minAgeDays: z.coerce.number().int().min(0).optional().describe("Only findings open at least this long."),
   maxAgeDays: z.coerce.number().int().min(0).optional(),
   attribute: many.optional().describe("`name:value`. Only findings of repositories whose attribute has that value."),
+});
+
+export const findingSummaryQuery = findingQuery.omit({ limit: true, cursor: true });
+export const findingSummary = z.object({
+  total: z.number().int(),
+  regressions: z.number().int(),
+  bySeverity: z.object({ critical: z.number().int(), high: z.number().int(), medium: z.number().int(), low: z.number().int() }),
+  byEnforcement: z.object({ enforced: z.number().int(), advisory: z.number().int() }),
+  oldestDays: z.number().int().nullable().describe("The age of the oldest of them, in days."),
 });
 
 export const evaluationQuery = z.object({

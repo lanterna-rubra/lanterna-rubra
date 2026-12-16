@@ -402,6 +402,34 @@ export interface LeaseTable {
   expires_at: Timestamp;
 }
 
+/**
+ * Someone signed in. The row is found by the hash of what the browser's cookie holds: whoever
+ * reads this table cannot use it to become anyone.
+ */
+export interface SessionTable {
+  id_hash: string;
+  /** How they came in: `github`, or `token` for an API token typed into the sign-in page. */
+  provider: string;
+  subject_kind: "user" | "token";
+  subject_id: string;
+  login: string;
+  name: string | null;
+  email: string | null;
+  avatar_url: string | null;
+  groups: GeneratedJson<string[]>;
+  /** Null: whatever the access policy allows. */
+  permissions: Json<string[]> | null;
+  /**
+   * For a session opened with an API token: the hash of that token, so that the session ends
+   * when the token is taken out of the configuration or replaced.
+   */
+  credential_hash: string | null;
+  created_at: GeneratedTimestamp;
+  last_seen_at: GeneratedTimestamp;
+  /** The absolute end, whatever the activity. */
+  expires_at: Timestamp;
+}
+
 export interface Database {
   connection: ConnectionTable;
   repository: RepositoryTable;
@@ -425,6 +453,7 @@ export interface Database {
   rollup_daily: RollupDailyTable;
   recipe_daily: RecipeDailyTable;
   annotation: AnnotationTable;
+  session: SessionTable;
 }
 
 /**
@@ -802,6 +831,31 @@ export const MIGRATIONS: Record<string, Migration> = {
           created_at timestamptz not null default now()
         )`.execute(db);
       await sql`create index annotation_day on annotation (day)`.execute(db);
+    },
+  },
+
+  /** M2: sign-in. One row per signed-in browser; nothing of the provider's credentials. */
+  "0003_sessions": {
+    async up(db: Kysely<unknown>) {
+      await sql`
+        create table session (
+          id_hash text primary key,
+          provider text not null,
+          subject_kind text not null,
+          subject_id text not null,
+          login text not null,
+          name text,
+          email text,
+          avatar_url text,
+          groups jsonb not null default '[]',
+          permissions jsonb,
+          credential_hash text,
+          created_at timestamptz not null default now(),
+          last_seen_at timestamptz not null default now(),
+          expires_at timestamptz not null
+        )`.execute(db);
+      await sql`create index session_expires on session (expires_at)`.execute(db);
+      await sql`create index session_subject on session (subject_id)`.execute(db);
     },
   },
 };

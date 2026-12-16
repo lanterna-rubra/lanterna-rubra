@@ -1,4 +1,4 @@
-import { createVerify } from "node:crypto";
+import { createHash, createVerify } from "node:crypto";
 
 import { type TarEntry, tarGz } from "./tar.ts";
 
@@ -99,6 +99,31 @@ export class FakeGitHub {
   readonly tokens = new Map<string, { repositories?: string[]; expiresAt: number }>();
   /** Tokens accepted without having been issued here: personal tokens. */
   readonly personalTokens = new Set<string>(["fake-personal-token"]);
+  /**
+   * Sign-in with the App: its client credentials and registered callback URLs, and the account
+   * that "is at the keyboard" — the stand-in approves at once, as a person who clicks Authorize.
+   * `approves: false` plays a person who clicks Cancel.
+   */
+  oauth: {
+    clientId: string;
+    clientSecret: string;
+    callbackUrls: string[];
+    user: { id: number; login: string; name?: string | null; email?: string | null; avatar_url?: string };
+    approves: boolean;
+  } = {
+    clientId: "Iv1.fakeclientid",
+    clientSecret: "fake-client-secret-0123456789",
+    callbackUrls: [],
+    user: { id: 1001, login: "alice", name: "Alice Example", email: null, avatar_url: "https://avatars.example/u/1001" },
+    approves: true,
+  };
+  /** User access tokens that exist now; a revoked one is gone from here and listed in `revokedUserTokens`. */
+  readonly userTokens = new Map<string, { id: number; login: string; name?: string | null; email?: string | null; avatar_url?: string }>();
+  readonly revokedUserTokens: string[] = [];
+  private readonly codes = new Map<
+    string,
+    { challenge: string | null; redirectUri: string; user: FakeGitHub["oauth"]["user"]; expiresAt: number }
+  >();
 
   private readonly repositories = new Map<string, FakeRepository>();
   private readonly options: FakeGitHubOptions;
@@ -302,6 +327,83 @@ export class FakeGitHub {
     return undefined;
   }
 
+  /**
+   * The web application flow of a GitHub App, as docs.github.com describes it: authorize,
+   * exchange the code (with PKCE), ask who the user is, revoke the token.
+   */
+  private async signIn(request: Request, url: URL): Promise<Response | undefined> {
+    const path = url.pathname;
+    if (request.method === "GET" && path === "/login/oauth/authorize") {
+      this.count("oauth.authorize");
+      const redirectUri = url.searchParams.get("redirect_uri") ?? this.oauth.callbackUrls[0];
+      // GitHub shows an error page of its own, and sends nobody anywhere, for a client or a callback it does not know.
+      if (url.searchParams.get("client_id") !== this.oauth.clientId) return new Response("Not Found", { status: 404 });
+      if (redirectUri === undefined || !this.oauth.callbackUrls.includes(redirectUri))
+        return new Response("The redirect_uri is not associated with this application.", { status: 400 });
+      const method = url.searchParams.get("code_challenge_method");
+      if (method !== null && method !== "S256") return new Response("Only S256 is supported.", { status: 400 });
+      const back = new URL(redirectUri);
+      const state = url.searchParams.get("state");
+      if (state !== null) back.searchParams.set("state", state);
+      if (!this.oauth.approves) {
+        back.searchParams.set("error", "access_denied");
+        back.searchParams.set("error_description", "The user has denied your application access.");
+      } else {
+        const code = hex(`code:${this.nextToken++}:${Math.random()}`).slice(0, 20);
+        this.codes.set(code, {
+          challenge: url.searchParams.get("code_challenge"),
+          redirectUri,
+          user: { ...this.oauth.user },
+          expiresAt: Date.now() + 600_000,
+        });
+        back.searchParams.set("code", code);
+      }
+      return new Response(null, { status: 302, headers: { location: back.toString() } });
+    }
+    if (request.method === "POST" && path === "/login/oauth/access_token") {
+      this.count("oauth.token");
+      const body = (await request.json().catch(() => ({}))) as Record<string, string | undefined>;
+      // As GitHub does: a refusal is a 200 with an `error` in it.
+      const refuse = (error: string, description: string) => this.json({ error, error_description: description }, 200);
+      if (body.client_id !== this.oauth.clientId || body.client_secret !== this.oauth.clientSecret)
+        return refuse("incorrect_client_credentials", "The client_id and/or client_secret passed are incorrect.");
+      const issued = body.code === undefined ? undefined : this.codes.get(body.code);
+      // A code works once.
+      if (body.code !== undefined) this.codes.delete(body.code);
+      if (!issued || issued.expiresAt < Date.now()) return refuse("bad_verification_code", "The code passed is incorrect or expired.");
+      if (body.redirect_uri !== undefined && body.redirect_uri !== issued.redirectUri)
+        return refuse("redirect_uri_mismatch", "The redirect_uri MUST match the registered callback URL for this application.");
+      if (issued.challenge !== null) {
+        const verifier = body.code_verifier ?? "";
+        if (createHash("sha256").update(verifier).digest("base64url") !== issued.challenge)
+          return refuse("bad_verification_code", "The code_verifier does not match the code_challenge.");
+      }
+      const token = `ghu_fake${String(this.nextToken++).padStart(6, "0")}`;
+      this.userTokens.set(token, issued.user);
+      return this.json({ access_token: token, expires_in: 28_800, scope: "", token_type: "bearer" }, 200);
+    }
+    const bearer = (request.headers.get("authorization") ?? "").replace(/^(Bearer|token)\s+/i, "");
+    if (request.method === "GET" && path === "/user" && bearer.startsWith("ghu_")) {
+      this.count("oauth.user");
+      const user = this.userTokens.get(bearer);
+      if (!user) return this.json({ message: "Bad credentials" }, 401);
+      return this.json({ node_id: `U_${user.id}`, name: null, email: null, avatar_url: "", ...user }, 200);
+    }
+    const revoke = /^\/applications\/([^/]+)\/token$/.exec(path);
+    if (request.method === "DELETE" && revoke) {
+      this.count("oauth.revoke");
+      const expected = `Basic ${Buffer.from(`${this.oauth.clientId}:${this.oauth.clientSecret}`).toString("base64")}`;
+      if (revoke[1] !== this.oauth.clientId || request.headers.get("authorization") !== expected)
+        return this.json({ message: "Bad credentials" }, 401);
+      const body = (await request.json().catch(() => ({}))) as { access_token?: string };
+      if (body.access_token === undefined || !this.userTokens.delete(body.access_token))
+        return this.json({ message: "Validation Failed" }, 422);
+      this.revokedUserTokens.push(body.access_token);
+      return new Response(null, { status: 204 });
+    }
+    return undefined;
+  }
+
   private authorize(request: Request): { kind: "jwt" } | { kind: "token"; repositories?: string[] } | undefined {
     const value = request.headers.get("authorization") ?? "";
     const token = value.replace(/^(Bearer|token)\s+/i, "");
@@ -405,6 +507,9 @@ export class FakeGitHub {
       this.count("injected_failure");
       return this.json({ message: "injected failure" }, failure.status, failure.headers);
     }
+
+    const signIn = await this.signIn(request, url);
+    if (signIn) return signIn;
 
     const who = this.authorize(request);
     if (!who) {

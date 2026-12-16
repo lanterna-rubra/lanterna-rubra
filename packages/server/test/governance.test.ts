@@ -661,6 +661,38 @@ describe("policies, exemptions and scores through whole runs", () => {
       ]);
       expect(new Set([...first.items, ...second.items].map((item) => item.id)).size).toBe(6);
 
+      // The same filters, counted: what an overview shows without reading the list.
+      type Summary = {
+        total: number;
+        regressions: number;
+        bySeverity: Record<string, number>;
+        byEnforcement: Record<string, number>;
+        oldestDays: number | null;
+      };
+      expect(await get<Summary>("/findings/summary", "/findings/summary")).toEqual({
+        total: 2,
+        regressions: 0,
+        bySeverity: { critical: 0, high: 1, medium: 0, low: 1 },
+        byEnforcement: { enforced: 2, advisory: 0 },
+        oldestDays: 0,
+      });
+      const all = await get<Summary>("/findings/summary", "/findings/summary?state=all");
+      expect([all.total, all.regressions]).toEqual([6, 1]);
+      expect(Object.values(all.bySeverity).reduce((sum, value) => sum + value, 0)).toBe(6);
+      expect((await get<Summary>("/findings/summary", "/findings/summary?attribute=tier:1")).total).toBe(1);
+      expect(await get<Summary>("/findings/summary", "/findings/summary?minAgeDays=1000")).toMatchObject({ total: 0, oldestDays: null });
+      // The list of recipes carries each one's latest figures, so that "what fails most" is one request.
+      const recipes = await get<{
+        items: Array<{ id: string; latest: { day: string; compliance: number | null; enforced: Record<string, number> } | null }>;
+      }>("/recipes", "/recipes");
+      const latest = Object.fromEntries(recipes.items.map((item) => [item.id, item.latest]));
+      const trend = await get<{ items: Array<{ day: string; compliance: number | null; enforced: Record<string, number> }> }>(
+        "/recipes/{id}/trend",
+        "/recipes/has-ci/trend",
+      );
+      expect(latest["has-ci"]).toMatchObject({ day: trend.items.at(-1)?.day, compliance: trend.items.at(-1)?.compliance });
+      expect(latest["has-ci"]?.enforced).toEqual(trend.items.at(-1)?.enforced as Record<string, number>);
+
       await updateControlRepo(control, {
         "exemptions/docs.yml": exemption(
           "docs-title",
@@ -772,6 +804,7 @@ describe("policies, exemptions and scores through whole runs", () => {
         "get /movers": "/movers",
         "get /attributes": "/attributes",
         "get /findings": "/findings?state=all&limit=500",
+        "get /findings/summary": "/findings/summary?state=all",
       };
       // A new operation without a sample fails here, and so cannot go unasked.
       expect(Object.keys(samples).sort()).toEqual(routes.map((candidate) => `${candidate.method} ${candidate.path}`).sort());

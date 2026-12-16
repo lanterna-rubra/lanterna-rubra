@@ -232,6 +232,8 @@ export interface Subject {
   /** Stable identifier: the name of a token, the subject claim of a user. */
   id: string;
   kind: "token" | "user" | "system";
+  /** The handle a user is known by at the identity provider. It can change; `id` does not. */
+  login?: string;
   /** A user's name and e-mail, as the identity provider gave them. */
   name?: string;
   email?: string;
@@ -283,3 +285,49 @@ export const allowAuthenticated: AccessPolicy = { can: () => true };
 export const byPermissions: AccessPolicy = {
   can: (subject, action) => subject.permissions === undefined || subject.permissions.includes(action),
 };
+
+// ---------------------------------------------------------------------------------------------
+// Sign-in seam
+// ---------------------------------------------------------------------------------------------
+
+/** Who a person turned out to be, as the place they signed in at says. */
+export interface Identity {
+  /** Which provider vouches for it, e.g. `github`. */
+  provider: string;
+  /** The provider's durable id of the account: it survives a rename. */
+  id: string;
+  /** The handle people know the account by. It can change. */
+  login: string;
+  name?: string;
+  email?: string;
+  avatarUrl?: string;
+}
+
+/** What goes out with the person and must come back with them. */
+export interface SignInRequest {
+  /** Where the provider sends the person back to. */
+  redirectUri: string;
+  /** An unguessable value the provider returns untouched. */
+  state: string;
+  /** PKCE: the SHA-256 of `verifier`, base64url. */
+  challenge: string;
+}
+
+/**
+ * A place people can sign in at with an authorization-code flow: GitHub now, any OpenID Connect
+ * provider later. The server knows nothing about the provider beyond this.
+ */
+export interface SignInProvider {
+  readonly id: string;
+  /** What the sign-in button says. */
+  readonly label: string;
+  /** Where to send the browser. */
+  authorizeUrl(request: SignInRequest): string;
+  /** Turn what came back into an identity. Whatever credential the provider issued on the way is not kept. */
+  identify(answer: { code: string; verifier: string; redirectUri: string }): Promise<Identity>;
+}
+
+/** Signing in did not work, for a reason that can be shown to the person. */
+export class SignInError extends Error {
+  override readonly name = "SignInError";
+}

@@ -8,8 +8,10 @@ import { z } from "zod";
 import { BrokerRefusedError, issueToken, type Pacer } from "../broker.ts";
 import type { ProviderKit } from "../deps.ts";
 import type { Logger } from "../log.ts";
+import { registerAuth, type Session, type SignInSettings } from "./auth.ts";
 import { openApiDocument } from "./openapi.ts";
 import { ApiError, routes } from "./routes.ts";
+import { createUi, type UiFiles } from "./ui.ts";
 
 export interface ApiToken {
   /** Who the token belongs to. Appears in the audit log; the token itself never does. */
@@ -23,7 +25,9 @@ export interface AppOptions {
   db: Db;
   log: Logger;
   /** Serve `/api/v1`. */
-  api?: { tokens: ApiToken[]; policy?: AccessPolicy };
+  api?: { tokens: ApiToken[]; policy?: AccessPolicy; signIn?: SignInSettings };
+  /** Serve the web UI: its built files, by served path. Without an `index.html` among them, none is served. */
+  ui?: UiFiles;
   /** Serve the token broker under `/internal/v1`, for workers. Only where provider credentials live. */
   broker?: { kit: ProviderKit; internalToken: string; pacer?: Pacer };
   /** Extra readiness conditions of the role this process plays. */
@@ -46,7 +50,10 @@ function issuesOf(error: z.ZodError, prefix: string): Array<{ path: string; mess
   return error.issues.map((issue) => ({ path: [prefix, ...issue.path.map(String)].filter(Boolean).join("."), message: issue.message }));
 }
 
-type Env = { Variables: { subject: Subject } };
+type Env = { Variables: { subject: Subject; session?: Session } };
+
+/** Methods that change nothing, and so need no proof of where they come from. */
+const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** Whether a list was asked for as CSV: `?format=csv`, or an `Accept` header that prefers it. */
 export function wantsCsv(format: string | undefined, accept: string | undefined): boolean {
@@ -82,7 +89,10 @@ export function createApp(options: AppOptions): Hono<Env> {
     options.log.error("request failed", { method: c.req.method, path: c.req.path, error: (error as Error).message });
     return fail(c, new ApiError(500, "internal", "The server could not answer this request"));
   });
-  app.notFound((c) => fail(c, new ApiError(404, "not_found", `${c.req.method} ${c.req.path} is not part of this API`)));
+  const ui = options.ui ? createUi(options.ui) : undefined;
+  // The UI finds its own way among its pages: every address that is not the server's is its page.
+  app.notFound((c) => ui?.page(c) ?? fail(c, new ApiError(404, "not_found", `${c.req.method} ${c.req.path} is not part of this API`)));
+  if (ui) app.on(["GET", "HEAD"], "/assets/*", (c) => ui.asset(c) ?? c.notFound());
 
   // Liveness: the process is up. Readiness: it can do its work.
   app.get("/healthz", (c) => c.json({ status: "ok" }));
@@ -109,23 +119,47 @@ export function createApp(options: AppOptions): Hono<Env> {
     const document = openApiDocument();
     app.get("/api/v1/openapi.json", (c) => c.json(document));
 
-    // Nothing below this line is reached without a known token.
+    const auth = registerAuth(app, {
+      db: options.db,
+      log: options.log,
+      tokens,
+      policy,
+      fail,
+      ...(options.api.signIn ? { signIn: options.api.signIn } : {}),
+    });
+
+    // Nothing below this line is reached without a known token or a session.
     app.use("/api/v1/*", async (c, next) => {
       if (c.req.path === "/api/v1/openapi.json") return next();
       const presented = bearer(c);
       let subject: Subject | undefined;
-      // Every configured token is compared, so that timing says nothing about which one matched.
-      for (const candidate of tokens)
-        if (presented !== undefined && sameSecret(presented, candidate.token)) {
-          subject = { id: candidate.name, kind: "token", ...(candidate.permissions ? { permissions: candidate.permissions } : {}) };
+      if (presented !== undefined) {
+        // Every configured token is compared, so that timing says nothing about which one matched.
+        for (const candidate of tokens) {
+          if (sameSecret(presented, candidate.token)) {
+            subject = { id: candidate.name, kind: "token", ...(candidate.permissions ? { permissions: candidate.permissions } : {}) };
+          }
         }
+      } else {
+        const session = await auth.session(c);
+        if (session) {
+          // A browser sends its cookie along with whatever a page of another site makes it
+          // request. What changes something must come from this site's own pages.
+          if (!SAFE.has(c.req.method) && !auth.sameOrigin(c)) {
+            return fail(c, new ApiError(403, "forbidden", "This request did not come from the site's own pages"));
+          }
+          subject = session.subject;
+          c.set("session", session);
+        }
+      }
       if (!subject) {
         c.header("www-authenticate", 'Bearer realm="lanterna-rubra"');
-        return fail(c, new ApiError(401, "unauthorized", "Send a valid token as Authorization: Bearer <token>"));
+        return fail(c, new ApiError(401, "unauthorized", "Sign in, or send a valid token as Authorization: Bearer <token>"));
       }
       c.set("subject", subject);
       await next();
     });
+    app.get("/api/v1/session", auth.whoAmI);
 
     for (const route of routes) {
       app.on(route.method.toUpperCase(), `/api/v1${route.path.replace(/\{(\w+)\}/g, ":$1")}`, async (c) => {

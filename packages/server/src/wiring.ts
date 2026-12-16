@@ -2,13 +2,14 @@
  * Where the server meets the GitHub provider. This is the only module of the server that
  * imports one: everything else is written against `ProviderKit`.
  */
-import { ProviderError, type RateLimit, type ScmProvider } from "@lanterna-rubra/core";
+import { ProviderError, type RateLimit, type ScmProvider, type SignInProvider } from "@lanterna-rubra/core";
 import {
   apiUrlForHost,
   contentClient,
   downloadRepository,
   type GitHubClient,
   GitHubProvider,
+  githubSignIn,
   parseRepositoryReference,
 } from "@lanterna-rubra/provider-github";
 import { type Db, reportRateLimit } from "@lanterna-rubra/store";
@@ -123,4 +124,10 @@ export function controlSourceFor(
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
   return providerControlSource(provider, reference.fullName, settings.controlRef);
+}
+
+/** The ways to sign in that the settings ask for. */
+export function signInProvidersFor(settings: ServerSettings): SignInProvider[] {
+  if (!settings.githubSignIn) return [];
+  return [githubSignIn({ ...settings.githubSignIn, ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }) })];
 }

@@ -17,6 +17,7 @@ import {
   NO_METRICS,
 } from "@lanterna-rubra/store";
 import { type RawBuilder, type Selectable, sql } from "kysely";
+import type { z } from "zod";
 
 import { type PlanCatalog, planCatalog, repoInfoFromRow } from "../plan.ts";
 import { ApiError, attributeConditions, decodeCursor, ofRepository, paged, type Route, route } from "./route.ts";
@@ -81,11 +82,18 @@ export function toScore(row: Partial<ScoreColumns>) {
 }
 
 // The active catalog version, prepared once: policies are resolved from it, never from the control repo.
-const plans = new Map<number, Promise<{ plan: PlanCatalog; config: Configuration }>>();
+// Kept per database: a version's number says which version only within the database that numbered it.
+const plansOf = new WeakMap<Db, Map<number, Promise<{ plan: PlanCatalog; config: Configuration }>>>();
 
 async function activePlan(db: Db): Promise<{ plan: PlanCatalog; config: Configuration } | undefined> {
   const id = await activeCatalogVersionId(db);
   if (id === undefined) return undefined;
+  let plans = plansOf.get(db);
+  if (!plans) {
+    plans = new Map();
+    plansOf.set(db, plans);
+  }
+  const kept = plans;
   let loaded = plans.get(id);
   if (!loaded) {
     loaded = (async () => {
@@ -93,9 +101,9 @@ async function activePlan(db: Db): Promise<{ plan: PlanCatalog; config: Configur
       if (!version) throw new ApiError(404, "not_found", `Catalog version ${id} does not exist`);
       return { plan: planCatalog(version), config: configurationDocument.parse(version.config) };
     })();
-    plans.set(id, loaded);
-    loaded.catch(() => plans.delete(id));
-    for (const key of [...plans.keys()].slice(0, -2)) plans.delete(key);
+    kept.set(id, loaded);
+    loaded.catch(() => kept.delete(id));
+    for (const key of [...kept.keys()].slice(0, -2)) kept.delete(key);
   }
   return loaded;
 }
@@ -509,18 +517,8 @@ export const governanceRoutes: Route[] = [
     query: s.findingQuery,
     response: s.page(s.finding),
     async handler({ db, query }) {
-      const age = sql`greatest(0, floor(extract(epoch from coalesce(finding.closed_at, now()) - finding.opened_at) / 86400))::int`;
-      const conditions: RawBuilder<unknown>[] = [];
-      if (query.state === "open") conditions.push(sql`finding.closed_at is null`);
-      if (query.state === "closed") conditions.push(sql`finding.closed_at is not null`);
-      if (query.recipe !== undefined) conditions.push(sql`finding.recipe_id = ${query.recipe}`);
-      if (query.repositoryId !== undefined) conditions.push(sql`finding.repository_id = ${query.repositoryId}`);
-      if (query.enforcement !== undefined) conditions.push(sql`finding.enforcement = ${query.enforcement}`);
-      if (query.regression !== undefined) conditions.push(sql`finding.regression = ${query.regression === "true"}`);
-      if (query.severity !== undefined) conditions.push(sql`recipe.severity in (${sql.join(query.severity)})`);
-      if (query.minAgeDays !== undefined) conditions.push(sql`${age} >= ${query.minAgeDays}`);
-      if (query.maxAgeDays !== undefined) conditions.push(sql`${age} <= ${query.maxAgeDays}`);
-      conditions.push(...(attributeConditions(query.attribute) as unknown as RawBuilder<unknown>[]));
+      const age = FINDING_AGE;
+      const conditions = findingConditions(query);
       const after = decodeCursor<[string, number]>(query.cursor);
       if (after !== undefined) conditions.push(sql`(finding.opened_at, finding.id) > (${after[0]}::timestamptz, ${after[1]})`);
       const rows = await sql<{
@@ -573,7 +571,68 @@ export const governanceRoutes: Route[] = [
       );
     },
   }),
+
+  route({
+    method: "get",
+    path: "/findings/summary",
+    summary: "How many findings the same filters select, by severity and by enforcement",
+    tag: "Results",
+    permission: "results:read",
+    resource: "finding",
+    query: s.findingSummaryQuery,
+    response: s.findingSummary,
+    async handler({ db, query }) {
+      const rows = await sql<{
+        severity: string | null;
+        enforcement: "advisory" | "enforced";
+        n: number;
+        regressions: number;
+        oldest: number | null;
+      }>`
+        select recipe.severity, finding.enforcement, count(*)::int as n,
+          (count(*) filter (where finding.regression))::int as regressions, max(${FINDING_AGE}) as oldest
+        from finding
+        join repository on repository.id = finding.repository_id
+        left join recipe on recipe.id = finding.recipe_id
+        where ${and(findingConditions(query))}
+        group by recipe.severity, finding.enforcement`.execute(db);
+      const summary = {
+        total: 0,
+        regressions: 0,
+        bySeverity: { critical: 0, high: 0, medium: 0, low: 0 },
+        byEnforcement: { enforced: 0, advisory: 0 },
+        oldestDays: null as number | null,
+      };
+      for (const row of rows.rows) {
+        const severity = (row.severity ?? "medium") as keyof typeof summary.bySeverity;
+        summary.total += row.n;
+        summary.regressions += row.regressions;
+        if (severity in summary.bySeverity) summary.bySeverity[severity] += row.n;
+        summary.byEnforcement[row.enforcement] += row.n;
+        if (row.oldest !== null) summary.oldestDays = Math.max(summary.oldestDays ?? 0, row.oldest);
+      }
+      return summary;
+    },
+  }),
 ];
+
+const FINDING_AGE = sql`greatest(0, floor(extract(epoch from coalesce(finding.closed_at, now()) - finding.opened_at) / 86400))::int`;
+
+/** The filters of the findings list, for a query that joins `finding`, `repository` and `recipe`. */
+function findingConditions(query: z.infer<typeof s.findingSummaryQuery>): RawBuilder<unknown>[] {
+  const conditions: RawBuilder<unknown>[] = [];
+  if (query.state === "open") conditions.push(sql`finding.closed_at is null`);
+  if (query.state === "closed") conditions.push(sql`finding.closed_at is not null`);
+  if (query.recipe !== undefined) conditions.push(sql`finding.recipe_id = ${query.recipe}`);
+  if (query.repositoryId !== undefined) conditions.push(sql`finding.repository_id = ${query.repositoryId}`);
+  if (query.enforcement !== undefined) conditions.push(sql`finding.enforcement = ${query.enforcement}`);
+  if (query.regression !== undefined) conditions.push(sql`finding.regression = ${query.regression === "true"}`);
+  if (query.severity !== undefined) conditions.push(sql`recipe.severity in (${sql.join(query.severity)})`);
+  if (query.minAgeDays !== undefined) conditions.push(sql`${FINDING_AGE} >= ${query.minAgeDays}`);
+  if (query.maxAgeDays !== undefined) conditions.push(sql`${FINDING_AGE} <= ${query.maxAgeDays}`);
+  conditions.push(...(attributeConditions(query.attribute) as unknown as RawBuilder<unknown>[]));
+  return conditions;
+}
 
 function toRollup(row: Selectable<import("@lanterna-rubra/store").Database["rollup_daily"]>) {
   return {

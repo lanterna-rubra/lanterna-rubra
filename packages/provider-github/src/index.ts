@@ -17,3 +17,4 @@ export {
   parseRepositoryReference,
 } from "./provider.ts";
 export { type ExtractOptions, extractTarGz, placeEntry, safeRelativePath } from "./tar.ts";
+export { type GitHubSignInOptions, githubSignIn, webUrlForApi } from "./sign-in.ts";

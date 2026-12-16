@@ -22,6 +22,16 @@ export interface ServerSettings {
   github?: GitHubCredentials;
   githubApiUrl?: string;
   apiTokens: ApiToken[];
+  /** The address people reach the server at, e.g. https://lanterna.example.com. */
+  publicUrl?: string;
+  /** Sign-in through GitHub: the client id and secret of the GitHub App. */
+  githubSignIn?: { clientId: string; clientSecret: string };
+  /** Logins that may sign in whether or not they are members of a connected organization. */
+  signInUsers: string[];
+  /** Whether members of the connected organizations may sign in. */
+  signInOrganizationMembers: boolean;
+  sessionIdleMinutes: number;
+  sessionMaxHours: number;
   internalToken?: string;
   brokerUrl?: string;
   host: string;
@@ -96,6 +106,10 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     role,
     databaseUrl: databaseUrl ?? "",
     apiTokens: [],
+    signInUsers: [],
+    signInOrganizationMembers: oneOf("LR_SIGNIN_ORG_MEMBERS", ["true", "false"] as const, "true") === "true",
+    sessionIdleMinutes: integer("LR_SESSION_IDLE_MINUTES", 720, 5, 43_200),
+    sessionMaxHours: integer("LR_SESSION_MAX_HOURS", 168, 1, 8_760),
     host: plain("LR_HOST") ?? "0.0.0.0",
     port: integer("LR_PORT", 8080, 0, 65_535),
     workerConcurrency: integer("LR_WORKER_CONCURRENCY", 4, 1, 256),
@@ -151,6 +165,54 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
       "LR_API_TOKENS (or LR_API_TOKENS_FILE): required. The tokens the API accepts, as name:token, separated by commas or line breaks.",
     );
 
+  const publicUrl = plain("LR_PUBLIC_URL");
+  if (publicUrl !== undefined) {
+    let parsed: URL | undefined;
+    try {
+      parsed = new URL(publicUrl);
+    } catch {
+      // Reported below.
+    }
+    if (
+      !parsed ||
+      !/^https?:$/.test(parsed.protocol) ||
+      parsed.pathname.replace(/\/+$/, "") !== "" ||
+      parsed.search !== "" ||
+      parsed.hash !== ""
+    )
+      problems.push("LR_PUBLIC_URL: must be the address people reach the server at, without a path: https://lanterna.example.com.");
+    else settings.publicUrl = parsed.origin;
+  }
+  const clientId = plain("LR_SIGNIN_GITHUB_CLIENT_ID");
+  const clientSecret = secret("LR_SIGNIN_GITHUB_CLIENT_SECRET");
+  if (clientId !== undefined || clientSecret !== undefined) {
+    if (clientId === undefined)
+      problems.push(
+        "LR_SIGNIN_GITHUB_CLIENT_ID: required together with LR_SIGNIN_GITHUB_CLIENT_SECRET. The App's Client ID, not its App ID.",
+      );
+    else if (clientSecret === undefined)
+      problems.push(
+        "LR_SIGNIN_GITHUB_CLIENT_SECRET (or LR_SIGNIN_GITHUB_CLIENT_SECRET_FILE): required together with LR_SIGNIN_GITHUB_CLIENT_ID.",
+      );
+    else {
+      settings.githubSignIn = { clientId, clientSecret };
+      if (serves && publicUrl === undefined)
+        problems.push(
+          "LR_PUBLIC_URL: required for sign-in through GitHub. The address people reach the server at; <that address>/auth/github/callback must be a callback URL of the App.",
+        );
+    }
+  }
+  for (const entry of (plain("LR_SIGNIN_USERS") ?? "").split(/[\s,]+/)) {
+    if (entry === "") continue;
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(entry)) {
+      problems.push(`LR_SIGNIN_USERS: "${entry}" is not a login. Give logins separated by commas.`);
+      break;
+    }
+    settings.signInUsers.push(entry);
+  }
+  if (settings.sessionIdleMinutes > settings.sessionMaxHours * 60)
+    problems.push("LR_SESSION_IDLE_MINUTES: cannot be longer than LR_SESSION_MAX_HOURS.");
+
   const internalToken = secret("LR_INTERNAL_TOKEN");
   if (internalToken !== undefined) {
     if (internalToken.length < 16) problems.push("LR_INTERNAL_TOKEN: must be at least 16 characters.");
@@ -165,7 +227,9 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
       problems.push("A worker must not be given provider credentials (LR_GITHUB_*): it gets a token per job from the scheduler.");
   }
   if (role === "api" && settings.github !== undefined)
-    problems.push("The api role must not be given provider credentials (LR_GITHUB_*): it never talks to the provider.");
+    problems.push(
+      "The api role must not be given provider credentials (LR_GITHUB_*): it never reads from the provider. Sign-in has its own, LR_SIGNIN_GITHUB_*, which can read nothing.",
+    );
   if (role === "scheduler" && internalToken === undefined)
     problems.push("LR_INTERNAL_TOKEN: required. The secret workers and schedulers share.");
 

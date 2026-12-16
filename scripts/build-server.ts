@@ -11,6 +11,8 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
+import { buildUi } from "../packages/ui/build.ts";
+
 /** The server is released for Linux; other platforms are for development. */
 export const SERVER_TARGETS = ["bun-linux-x64", "bun-linux-arm64"] as const;
 
@@ -47,6 +49,9 @@ if (import.meta.main) {
   if (targets.length === 0) targets.push(hostTarget());
 
   await mkdir(outDir, { recursive: true });
+  // The executable carries the web UI, so the UI is built first.
+  const ui = await buildUi();
+  console.log(`web UI             ${ui.files.length} files, ${(ui.files.reduce((sum, file) => sum + file.bytes, 0) / 1024).toFixed(0)} KB`);
   let failed = false;
   for (const target of targets) {
     try {

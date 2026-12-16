@@ -23,6 +23,13 @@ value — the way container platforms mount secrets.
 | `LR_GITHUB_TOKEN` *(secret)* | `all`, `scheduler` | A token to use instead of an App. For trials. |
 | `LR_GITHUB_API_URL` | any | Overrides the GitHub API address for every connection. For testing against a stand-in; a GitHub Enterprise Server is named per connection in `lanterna-rubra.yml`. |
 | `LR_API_TOKENS` *(secret)* | `all`, `api` | **Required.** The tokens the API accepts: `name:token`, separated by commas or line breaks. Each token has at least 16 characters. The name appears in the audit log. |
+| `LR_PUBLIC_URL` | `all`, `api` | The address people reach the server at, without a path: `https://lanterna.example.com`. **Required** for sign-in through GitHub. Behind a proxy it is also what tells the server which origin its own pages have. |
+| `LR_SIGNIN_GITHUB_CLIENT_ID` | `all`, `api` | Switches sign-in through GitHub on: the GitHub App's *Client ID* — not its App ID. See [Signing in](sign-in.md). |
+| `LR_SIGNIN_GITHUB_CLIENT_SECRET` *(secret)* | `all`, `api` | A client secret of the same App. Required together with the client id. |
+| `LR_SIGNIN_USERS` | `all`, `api` | Logins that may sign in whether or not they are members of a connected organization, separated by commas. |
+| `LR_SIGNIN_ORG_MEMBERS` | `all`, `api` | `true` (default): the members of every connected organization may sign in. `false`: only the logins of `LR_SIGNIN_USERS`. |
+| `LR_SESSION_IDLE_MINUTES` | `all`, `api` | How long a session lasts without a request. Default `720`, half a day. |
+| `LR_SESSION_MAX_HOURS` | `all`, `api` | How long a session lasts at most, whatever the activity. Default `168`, a week. |
 | `LR_INTERNAL_TOKEN` *(secret)* | `scheduler`, `worker` | **Required** for these roles. The secret a worker presents to the scheduler when it asks for a repository token. At least 16 characters. |
 | `LR_BROKER_URL` | `worker` | **Required.** Where a scheduler listens, for example `http://scheduler:8080`. |
 | `LR_HOST` | any | Address to listen on. Default `0.0.0.0`. |
@@ -34,7 +41,8 @@ value — the way container platforms mount secrets.
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn` or `error`. |
 
 A `worker` or `api` process that is given GitHub credentials refuses to start. They belong to
-the scheduler alone.
+the scheduler alone. The client id and secret of sign-in are another matter: they open no
+repository, and the `api` role is where they belong.
 
 A process checks all of its settings at start-up and, when any is wrong, lists every problem
 and exits with code 2.

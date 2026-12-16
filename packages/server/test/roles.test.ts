@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -112,7 +113,7 @@ describe("roles as separate processes", () => {
     const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
     expect(code).toBe(0);
     expect(text.length).toBeGreaterThan(100_000);
-    expect(Object.keys(JSON.parse(text).paths).length).toBe(28);
+    expect(Object.keys(JSON.parse(text).paths).length).toBe(35);
   }, 60_000);
 
   test("migrate, then a scheduler, two workers and an API server complete the first run together", async () => {
@@ -183,6 +184,21 @@ describe("roles as separate processes", () => {
         })
       ).status,
     ).toBe(401);
+
+    // The API role also serves the web UI, where this build carries one; no other role does.
+    const carried = process.env.LR_SERVER_BIN !== undefined || existsSync(join(import.meta.dir, "../../ui/dist/index.html"));
+    const front = await fetch(`${apiUrl}/repositories`);
+    expect([front.status, front.headers.get("content-type")]).toEqual(
+      carried ? [200, "text/html; charset=utf-8"] : [404, "application/json"],
+    );
+    expect(api.lines.some((line) => String(line.message).startsWith("this build carries no web UI"))).toBe(!carried);
+    if (carried) {
+      const asset = /src="(\/assets\/[^"]+\.js)"/.exec(await front.text())?.[1] as string;
+      const script = await fetch(`${apiUrl}${asset}`);
+      expect([script.status, script.headers.get("cache-control")]).toEqual([200, "public, max-age=31536000, immutable"]);
+    }
+    expect((await fetch(`${workerUrl}/`)).status).toBe(404);
+    expect((await fetch(`${schedulerUrl}/`)).status).toBe(404);
 
     // SIGTERM is a clean stop for every role.
     const running = [scheduler, ...workers, api];

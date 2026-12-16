@@ -100,6 +100,11 @@ connections:
     apiUrl: https://github.example.com/api/v3
 ```
 
+## Signing in with it
+
+The same App can sign people in to the server's pages. That takes a callback URL and a client
+secret on the App, and no permission: see [Signing in](sign-in.md).
+
 ## Without an App
 
 For a trial, a token works in place of the App: set `LR_GITHUB_TOKEN` (or `LR_GITHUB_TOKEN_FILE`)

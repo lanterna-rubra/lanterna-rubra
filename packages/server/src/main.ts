@@ -1,14 +1,16 @@
 import { migrate, openDatabase, pendingMigrations } from "@lanterna-rubra/store";
 
 import { type ApiToken, createApp } from "./api/app.ts";
+import type { SignInSettings } from "./api/auth.ts";
 import { openApiDocument } from "./api/openapi.ts";
+import { embeddedUi } from "./api/ui-embedded.ts";
 import { httpBroker, localBroker, Pacer } from "./broker.ts";
 import type { ProviderKit } from "./deps.ts";
 import { createLogger, type Logger } from "./log.ts";
 import { Scheduler, type SchedulerOptions } from "./scheduler.ts";
 import { readSettings, type Role, ROLES, type ServerSettings, SettingsError } from "./settings.ts";
 import { ENGINE_VERSION } from "./version.ts";
-import { controlSourceFor, githubKit, rateLimitReporter } from "./wiring.ts";
+import { controlSourceFor, githubKit, rateLimitReporter, signInProvidersFor } from "./wiring.ts";
 import { Worker, type WorkerOptions } from "./worker.ts";
 
 export interface RunningServer {
@@ -87,10 +89,18 @@ export async function startServer(settings: ServerSettings, options: StartOption
     }
 
     const tokens: ApiToken[] = settings.apiTokens;
+    const signIn: SignInSettings = {
+      providers: signInProvidersFor(settings),
+      ...(settings.publicUrl === undefined ? {} : { publicUrl: settings.publicUrl }),
+      users: settings.signInUsers,
+      organizationMembers: settings.signInOrganizationMembers,
+      idleMs: settings.sessionIdleMinutes * 60_000,
+      maxMs: settings.sessionMaxHours * 3_600_000,
+    };
     const app = createApp({
       db,
       log,
-      ...(serves ? { api: { tokens } } : {}),
+      ...(serves ? { api: { tokens, signIn }, ui: embeddedUi } : {}),
       ...(schedules && settings.role !== "all" && settings.internalToken !== undefined
         ? { broker: { kit, internalToken: settings.internalToken, pacer } }
         : {}),
@@ -100,6 +110,9 @@ export async function startServer(settings: ServerSettings, options: StartOption
 
     scheduler?.start();
     const url = `http://${settings.host === "0.0.0.0" ? "127.0.0.1" : settings.host}:${http.port}`;
+    if (serves && embeddedUi["index.html"] === undefined) {
+      log.warn("this build carries no web UI; the API is served without it (bun run build:ui, then start again)");
+    }
     log.info("server started", { version: ENGINE_VERSION, url, isolation: works ? settings.isolation : undefined });
     return { url, ...(scheduler ? { scheduler } : {}), ...(worker ? { worker } : {}), stop: close };
   } catch (error) {

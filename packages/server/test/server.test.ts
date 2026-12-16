@@ -151,6 +151,7 @@ describe("an installation in front of the GitHub API", () => {
       "get /movers": { path: "/movers?limit=3" },
       "get /attributes": { path: "/attributes" },
       "get /findings": { path: "/findings?severity=medium&severity=high&minAgeDays=0&attribute=org:acme&limit=5" },
+      "get /findings/summary": { path: "/findings/summary?severity=medium&severity=high&attribute=org:acme" },
     };
     const document = openApiDocument() as { paths: Record<string, Record<string, { responses: Record<string, unknown> }>> };
     // The contract test covers the whole route table: a new endpoint without a sample fails here.

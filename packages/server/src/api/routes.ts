@@ -14,7 +14,17 @@ import type { z } from "zod";
 
 import { SCHEDULER_LEASE } from "../scheduler.ts";
 import { ENGINE_VERSION } from "../version.ts";
-import { ApiError, attributeConditions, decodeCursor, type HandlerContext, ofRepository, paged, type Route, route } from "./route.ts";
+import {
+  actorOf,
+  ApiError,
+  attributeConditions,
+  decodeCursor,
+  type HandlerContext,
+  ofRepository,
+  paged,
+  type Route,
+  route,
+} from "./route.ts";
 import { governanceRoutes, repositoryOr404, scoreColumns, toScore } from "./routes-governance.ts";
 import type { ScoreColumns } from "./routes-governance.ts";
 import * as s from "./schemas.ts";
@@ -120,7 +130,19 @@ async function recipeRows(db: Db, id?: string) {
     ])
     .orderBy("recipe.id");
   if (id !== undefined) query = query.where("recipe.id", "=", id);
+  // What the latest snapshot says of each recipe: one indexed read, whatever the size of the estate.
+  const latest = new Map(
+    (
+      await db
+        .selectFrom("recipe_daily")
+        .select(["recipe_id", "day", "compliance", "enforced", "advisory"])
+        .where("day", "=", (eb) => eb.selectFrom("recipe_daily").select((inner) => inner.fn.max("day").as("day")))
+        .execute()
+    ).map((row) => [row.recipe_id, row]),
+  );
+  const none = { pass: 0, fail: 0, not_applicable: 0, blocked: 0, exempt: 0, error: 0 };
   return (await query.execute()).map((row) => {
+    const snapshot = latest.get(row.id);
     let manifest: z.infer<typeof s.recipe>["manifest"] = null;
     if (row.manifest) {
       const { id: _id, title: _title, severity: _severity, category: _category, ...rest } = row.manifest;
@@ -138,15 +160,23 @@ async function recipeRows(db: Db, id?: string) {
       digest: row.digest,
       manifest,
       firstSeenAt: row.first_seen_at,
+      latest: snapshot
+        ? {
+            day: snapshot.day,
+            compliance: snapshot.compliance,
+            enforced: { ...none, ...snapshot.enforced },
+            advisory: { ...none, ...snapshot.advisory },
+          }
+        : null,
     };
   });
 }
 
 async function startRun(db: Db, subject: Subject, run: Parameters<typeof createRun>[1], resource: { type: string; id?: string }) {
   return db.transaction().execute(async (tx) => {
-    const created = await createRun(tx, { ...run, requestedBy: subject.id });
+    const created = await createRun(tx, { ...run, requestedBy: actorOf(subject) });
     await audit(tx, {
-      actor: subject.id,
+      actor: actorOf(subject),
       action: `run.${run.kind}`,
       resourceType: resource.type,
       ...(resource.id === undefined ? {} : { resourceId: resource.id }),

@@ -26,5 +26,5 @@
     "scripts/**/*.ts",
     "examples/**/*.ts"
   ],
-  "exclude": ["**/node_modules", "**/fixtures/**"]
+  "exclude": ["**/node_modules", "**/fixtures/**", "packages/ui/src/**/*.tsx", "packages/ui/src/*.ts", "packages/ui/src/components/**"]
 }

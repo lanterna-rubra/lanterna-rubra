@@ -12,7 +12,9 @@ serves it:
 
 - Everything is under `/api/v1`. Requests and responses are JSON; lists are also served as CSV.
 - **Authentication:** `Authorization: Bearer <token>`, with a token from `LR_API_TOKENS`.
-  A missing or wrong token is answered with `401`.
+  A missing or wrong token is answered with `401`. The server's own pages use the session of
+  whoever is [signed in](sign-in.md) instead; a request with a session that changes something
+  must come from those pages.
 - **Errors** have one shape: `{"error": {"code": "...", "message": "..."}}`, with the HTTP
   status saying which kind — `400` invalid input, `401`, `403`, `404`, `409`.
 - **Permissions:** every operation needs one named permission, listed below and, in the
@@ -27,7 +29,8 @@ serves it:
 - **Days** are calendar days, `YYYY-MM-DD`, in the time zone of `schedule.timezone`.
 - **Times** are ISO 8601 in UTC.
 - **Actions** (`POST`) are answered with `202` and the run they created; the work happens
-  afterwards. Each is written to the audit log with the name of the token that asked.
+  afterwards. Each is written to the audit log with the name of the token, or the login and
+  id of the person, that asked.
 
 ## Endpoints
 
@@ -42,7 +45,7 @@ serves it:
 | `GET /repositories/{id}/policies` | What the policies make of the repository: which match, which recipe each applies and how, which recipes are evaluated only as dependencies. |
 | `GET /repositories/{id}/trend` | The repository's score per day. `from`, `to`. |
 | `POST /repositories/{id}/rescan` | Evaluate every recipe on the repository again, ignoring what is cached. |
-| `GET /recipes` | The recipes of the active catalog version. |
+| `GET /recipes` | The recipes of the active catalog version, each with its figures on the latest day that has a snapshot (`latest`): compliance and the counts by status. |
 | `GET /recipes/{id}` | One recipe: its manifest, and its results by status. |
 | `GET /recipes/{id}/results` | The current result of the recipe on every repository. Filters as for a repository's results. |
 | `GET /recipes/{id}/trend` | The recipe's compliance per day: of the repositories it is applied to — enforced or advisory — the share that pass, with the counts of each apart. `from`, `to`. |
@@ -50,6 +53,7 @@ serves it:
 | `GET /policies` | The policies of the active catalog version, in the order they are applied. |
 | `GET /exemptions` | Every exemption the server has seen: reason, ticket, end, state, the commit that introduced it, and how many results it covers now. Filters: `state` (`active`, `expiring`, `expired`, `permanent`, `removed`), `recipe`. |
 | `GET /findings` | Periods of failure, across all repositories. Filters: `state` (`open` — the default — `closed`, `all`), `recipe`, `repositoryId`, `severity`, `enforcement`, `regression`, `minAgeDays`, `maxAgeDays`, `attribute=name:value`. |
+| `GET /findings/summary` | How many findings the same filters select: in all, by severity, by enforcement, how many are regressions, and the age of the oldest. |
 | `GET /rollups` | The scores of groups on one day: everything (`all`), and per `connection`, `organization`, `visibility` and each attribute in `rollups.dimensions`. Filters: `dimension`, `day`. |
 | `GET /rollups/{dimension}/trend?value=…` | One group's score per day, with its grades and finding figures. `from`, `to`. |
 | `GET /movers` | The repositories whose score rose and fell most between two days. `from`, `to`, `limit`. |
@@ -61,8 +65,21 @@ serves it:
 | `GET /evaluations` | Evaluation records — duration, logs, errors — for debugging. Filters: `runId`, `repositoryId`, `recipeId`, `status`, `inconsistent`. |
 | `GET /audit-log` | Who asked for which action. |
 
+`GET /session` says who the caller is and what it may do: the subject, how it came in, its
+permissions, and when its session ends. It needs no permission of its own.
+
 Outside `/api/v1`, and without a token: `GET /healthz` says the process is up, `GET /readyz`
 that it can reach a database with a current schema.
+
+Signing in and out is outside `/api/v1` too, and is described in the same OpenAPI document:
+
+| | |
+|---|---|
+| `GET /auth/methods` | The ways to sign in that the installation offers. |
+| `GET /auth/{provider}/start?returnTo=/…` | Begin signing in: a redirect to the provider. |
+| `GET /auth/{provider}/callback` | Where the provider sends the browser back. |
+| `POST /auth/token` | Sign in with an API token: `{"token": "…"}`. |
+| `POST /auth/sign-out` | End the session. |
 
 ## Common questions
 
@@ -197,9 +214,12 @@ trend; and an exemption that names it in `repos` still shows that name.
 
 ## What the API does not do yet
 
-There is no sign-in and no user: every caller is a token configured at deployment, and such a
-token can read everything and start runs. Tokens with a limited set of permissions exist in the
-code and cannot be configured yet. Policies and exemptions are read from the control
+The [web UI](ui.md) is a client of this API and nothing more: everything it shows is an
+operation described here.
+
+A caller is a token configured at deployment or a person who signed in; without an access
+policy of the installation's own, either can read everything and start runs. Tokens with a
+limited set of permissions exist in the code and cannot be configured yet. Policies and exemptions are read from the control
 repo and cannot be created through the API. `owners` of a repository is an empty list until an
 installation supplies a way to resolve them. Pull requests arrive with a later milestone
 ([specification](SPEC.md)).

@@ -5,5 +5,6 @@ export * from "./inventory.ts";
 export * from "./queue.ts";
 export * from "./results.ts";
 export * from "./runs.ts";
+export * from "./sessions.ts";
 export type * from "./schema.ts";
 export { MIGRATIONS } from "./schema.ts";

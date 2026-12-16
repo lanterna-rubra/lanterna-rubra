@@ -43,6 +43,9 @@ export async function resolveRecipe(spec: SandboxRecipeSpec): Promise<Recipe> {
 }
 
 export async function runSandboxRole(): Promise<never> {
+  // The worker starts this process with no environment, but a launcher may add to it (bubblewrap
+  // sets PWD). Recipe code gets none of it, whoever started the process and however.
+  for (const name of Object.keys(process.env)) delete process.env[name];
   const writer = Bun.stdout.writer();
   // Standard output is the channel to the worker. What recipes print goes to standard error
   // instead, where the worker keeps the last few lines for diagnostics and drops the rest.

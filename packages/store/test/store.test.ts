@@ -540,3 +540,33 @@ describe("results", () => {
     expect(row.rows[0]).toEqual({ big: 9007199254740991, list: ["a", "b"], at: new Date("2026-12-16T00:00:00Z") });
   });
 });
+
+describe("a connection that is cut", () => {
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const outcome = (work: Promise<unknown>) =>
+    work.then(
+      () => "finished",
+      (error: Error) => `failed: ${error.message}`,
+    );
+
+  test("fails the work that was using it, and nothing else: the next query gets a new connection", async () => {
+    // Connections that are checked out of the pool are the ones it does not listen to: one in
+    // the middle of a query, and one inside a transaction, between two statements.
+    const inQuery = outcome(sql`select pg_sleep(20)`.execute(t.db));
+    const inTransaction = outcome(
+      t.db.transaction().execute(async (trx) => {
+        await sql`select 1`.execute(trx);
+        await pause(800);
+        await sql`select 2`.execute(trx);
+      }),
+    );
+    await pause(300);
+    expect(await t.terminateConnections()).toBeGreaterThanOrEqual(2);
+    expect(await inQuery).toStartWith("failed: ");
+    expect(await inTransaction).toStartWith("failed: ");
+    // Give an error nobody listens for the time to surface: it would fail this test.
+    await pause(200);
+    const again = await sql<{ one: number }>`select 1 as one`.execute(t.db);
+    expect(again.rows).toEqual([{ one: 1 }]);
+  });
+});

@@ -26,10 +26,17 @@ export function openDatabase(options: OpenOptions): Db {
     connectionString: options.url,
     max: options.poolSize ?? 10,
     application_name: options.applicationName ?? "lanterna-rubra",
-    // A connection that broke while idle must not take the process down; the next query gets a new one.
     idleTimeoutMillis: 30_000,
   });
+  // A connection that breaks must not take the process down. The pool listens for the errors of
+  // idle connections and reports them here; it does not listen to one that is checked out —
+  // inside a transaction, between two statements — whose error would otherwise be uncaught.
+  // Whoever was using the connection learns of it from the query that fails; the pool discards
+  // the connection, and the next query gets a new one.
   pool.on("error", () => {});
+  pool.on("connect", (client) => {
+    client.on("error", () => {});
+  });
   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
 }
 

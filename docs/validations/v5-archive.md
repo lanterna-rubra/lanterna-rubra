@@ -1,7 +1,7 @@
 # V5 — Archive extraction on Bun
 
-**Status: passed** on macOS arm64 with Bun 1.4.5. To be repeated on Linux in CI; nothing in the
-code is specific to a platform.
+**Status: passed.** Measured on macOS arm64 with Bun 1.4.5; the tests listed below also pass
+on Linux in CI.
 
 ## Question
 

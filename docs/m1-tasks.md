@@ -14,16 +14,21 @@ The M1 code is written. It passes type-check, the formatter's check and 500 test
 include a whole installation — scheduler, workers, API server, a real PostgreSQL — in front of
 a stand-in for the GitHub API, also as separate operating-system processes and from the
 compiled executable. A checked box below means exactly that: built, and held by a test or a
-recorded measurement on the machine it was built on (macOS, arm64).
+recorded measurement — on the machine it was built on (macOS, arm64) and, since the first
+push, in CI on Linux ([CI run 49830615688](https://github.com/lanterna-rubra/lanterna-rubra/actions/runs/49830615688)).
+
+That first CI run found two defects that macOS had hidden, both fixed: a database connection
+cut in the middle of a transaction raised an error nobody caught, and under bubblewrap recipe
+code could see one environment variable (`PWD`).
 
 **What nothing here has ever touched** — and so what stands between this and calling M1 done:
 
 | Not done | Why | Affects |
 |---|---|---|
 | A run against a real GitHub organization with a GitHub App | No App was available. The GraphQL inventory query alone was sent to the real API, read-only, to validate it and measure its cost. | Y1, Y5, Y12, GH10, V6 |
-| The Linux sandbox | No Linux machine or container runtime where this was built. The CI job that runs the server suite inside bubblewrap is written and has never run. | Y7, PRE1, SB3 |
-| The container image and the Compose files | Never built or started, for the same reason. The Compose files were only parsed. | Y1, SRV4, SRV5 |
-| CI with the M1 changes | Nothing has been committed or pushed. | PRE4 |
+| The sandbox from inside a container | On a GitHub-hosted Linux runner the whole server suite, hostile recipes included, passes inside bubblewrap. That runner is a virtual machine. Whether bubblewrap can create its namespaces from inside the container image, under Docker's and Kubernetes' default settings, is still untested — which is the question of V1. | PRE1, SB3 |
+| A Compose deployment, started | CI builds the image, checks that it runs as a non-root user and answers, and validates both Compose files. Nobody has run `docker compose up` to a completed run. | Y1, SRV5 |
+| CI as a required check | CI runs and is green on Linux and Windows. Making it required is a repository setting. | PRE4 |
 | Publishing to npm | Needs a release. Until then a server can build only control repos that do not depend on the SDK package — in practice, declarative recipes and code recipes without imports. | PRE3, Y3 |
 | The two timed walkthroughs | Manual. | PRE5, Y13 |
 
@@ -93,7 +98,7 @@ double of the GitHub API (task GH9); "live" means a real GitHub organization.
       a control repo location brings up an installation that, with no further input, builds the
       catalog, discovers the organization's repositories, evaluates all of them and serves the
       results through the API. Verified live.
-  - *Open: met against the fake GitHub API by the test suite (an `all` process, no input after start). Never done with Docker Compose — the image has not been built — nor against a real organization.*
+  - *Open: met against the fake GitHub API by the test suite (an `all` process, no input after start). The image builds in CI. Never done with `docker compose up`, nor against a real organization.*
 - [x] **Y2 — Second night costs what changed.** A run that follows a completed run, with nothing
       changed in between, executes **zero** evaluations and downloads **zero** archives.
       After a push to one repository, only that repository is evaluated; after a change to one
@@ -120,7 +125,7 @@ double of the GitHub API (task GH9); "live" means a real GitHub organization.
       outside the workspace, write inside it, spawn a process or read an environment variable
       fails to do so, and its evaluation ends in `error` while the job's other recipes complete.
       At every level the sandbox process holds no credentials.
-  - *Open in part: holds on macOS (`sandbox-exec`), by the hostile-recipe suite. The Linux mechanism has never been executed, and by design it does not block a process from starting a copy of itself.*
+  - *Open in part. Holds on macOS (`sandbox-exec`), and on Linux (bubblewrap, in CI) with one exception, by the hostile-recipe suite: each attempt fails and the job's other recipes complete. The exception: on Linux a recipe cannot start another program, but it can start a copy of its own process, which is as confined as it is. And the Linux result is from a virtual machine, not from inside a container (V1).*
 - [x] **Y8 — Local equals production.** For the same commit and the same recipe digests,
       `lr run --repo <url>` and the server produce identical results, compared field by field.
 - [x] **Y9 — History.** Every stored result is attributable to a commit, a recipe digest and a
@@ -150,7 +155,7 @@ M1 starts by closing what M0 left open. PRE1–PRE4 gate everything after them.
       container runtime exists, and record the outcome.
   - Decides the mechanism behind the `sandbox` level, or that `container` becomes the
     production default and moves from M4 into M1's successor planning.
-  - *Open: see [V1](validations/v1-os-sandbox.md). The CI job is written and has not run.*
+  - *Open in part: see [V1](validations/v1-os-sandbox.md). bubblewrap is the mechanism and passes in CI on a hosted runner; from inside an unprivileged container it has not been tried.*
 - [x] **PRE2 — V4, pg-boss and the PostgreSQL driver on Bun.** Run the procedure in
       [validations/v4-node-libraries.md](validations/v4-node-libraries.md) against a PostgreSQL
       service container in CI.
@@ -167,7 +172,7 @@ M1 starts by closing what M0 left open. PRE1–PRE4 gate everything after them.
 - [ ] **PRE4 — CI is the gate.** Type-check, lint, tests, the end-to-end script and the
       executable smoke tests are required checks on `main`.
   - A PostgreSQL service container is available to tests that need one.
-  - *Open: the workflow covers all of it, but it has not run with the M1 changes, and making the checks required is a repository setting.*
+  - *Open in part: the workflow covers all of it and is green. Making the checks required is a repository setting. No PostgreSQL service container is needed: the tests start their own.*
 - [ ] **PRE5 — The one-hour walkthrough** of the getting-started guide (M0 X2) is done by a
       person and recorded.
   - *Open: manual.*
@@ -363,7 +368,7 @@ Changes to what M0 built. They come first because the planner and the sandbox de
       only visible tree and read-only, process creation blocked.
   - The server refuses to start at this level where the mechanism is unavailable, and says
     what is missing. It never silently falls back to `process`.
-  - *Open in part: built on bubblewrap (Linux) and `sandbox-exec` (macOS); refuses to start where the mechanism does not work. Verified on macOS only, and bubblewrap does not block process creation.*
+  - *Open in part: built on bubblewrap (Linux) and `sandbox-exec` (macOS), both verified by the hostile-recipe suite; refuses to start where the mechanism does not work. Open: on Linux only other programs are out of reach — a process can still start a copy of itself — and the mechanism is untested from inside a container.*
 - [x] **SB4 — Hostile recipes.** A test catalog of recipes that misbehave — each item of Y7,
       plus one that exhausts memory, one that never returns, one that prints megabytes, and one
       that returns a malformed result — is part of the suite at both levels.
@@ -417,7 +422,7 @@ Changes to what M0 built. They come first because the planner and the sandbox de
 - [x] **SRV1 — `lanterna-rubra`.** One executable with the roles `api`, `scheduler`, `worker`,
       `sandbox`, `migrate` and `all`, compiled for `linux-x64` and `linux-arm64`, with the
       standard catalog embedded.
-  - *The Linux executables are compiled by CI and by `bun run build:server --all`; the roles were exercised from the macOS build.*
+  - *CI compiles both Linux executables and runs the roles suite from each of them, on `linux-x64` and `linux-arm64`, without Bun's sources.*
 - [x] **SRV2 — Configuration.** Bootstrap settings through the environment: database URL,
       control repo location, references to credentials, API tokens. Everything else from
       `lanterna-rubra.yml` in the control repo, whose M1 schema covers connections, schedule,
@@ -429,10 +434,10 @@ Changes to what M0 built. They come first because the planner and the sandbox de
       and keys never appear (Y12).
 - [ ] **SRV4 — Image.** The executable on a minimal base image, non-root, for both
       architectures; published from the release workflow.
-  - *Open: `Dockerfile` and the release job are written. The image has never been built.*
+  - *Open in part: CI builds the image for its own architecture and checks that it runs as user 10001 and answers `version` and `openapi`. The two-architecture build and the publishing are in the release workflow, which has not run.*
 - [ ] **SRV5 — Docker Compose.** An `all` container and PostgreSQL; a second file that runs the
       roles separately with `--scale worker=N`, which is what Y6 is tested on.
-  - *Open: both files are written and parse; neither has been started. Y6 was tested on the same roles as separate processes, without Compose.*
+  - *Open: both files are validated by `docker compose config` in CI; neither has been started. Y6 was tested on the same roles as separate processes, without Compose.*
 - [x] **SRV6 — Upgrades.** `migrate`, then restart. A run in progress when the server is
       upgraded resumes afterwards.
 

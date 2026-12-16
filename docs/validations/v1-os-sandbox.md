@@ -1,18 +1,22 @@
 # V1 — OS-level sandbox from an unprivileged container
 
-**Status: not run on Linux (2026-12-16).** M1 built the `sandbox` level without waiting for
-this: bubblewrap on Linux, `sandbox-exec` on macOS (`packages/server/src/isolation.ts`), with a
-suite of hostile recipes that tries each escape (`packages/server/test/hostile.test.ts`).
+**Status: answered for a Linux machine, open for a container (2026-12-16).** M1 built the
+`sandbox` level without waiting for this: bubblewrap on Linux, `sandbox-exec` on macOS
+(`packages/server/src/isolation.ts`), with a suite of hostile recipes that tries each escape
+(`packages/server/test/hostile.test.ts`).
 
 - **macOS: verified.** The suite passes at the `sandbox` level: no network, no reads outside
   the workspace, no writes inside it, no child processes, no environment.
-- **Linux: written, never executed.** No Linux machine or container runtime was available
-  where M1 was built. The CI job `sandbox-linux` installs bubblewrap, allows unprivileged user
-  namespaces on the runner and runs the whole server suite at the `sandbox` level, failing if
-  the sandbox cannot start; it has not run yet. Two things are known in advance: bubblewrap
-  does not stop a sandboxed process from starting a copy of itself — only the programs it can
-  see are limited, and the job's timeout and memory cap still apply — and Docker's default seccomp profile is likely to refuse the user namespaces bubblewrap
-  needs, which is the question this validation exists to answer.
+- **Linux, on a virtual machine: verified in CI.** The job `sandbox-linux` runs the whole
+  server suite at the `sandbox` level on a GitHub-hosted Ubuntu runner and fails if the sandbox
+  cannot start ([CI run 49830615688](https://github.com/lanterna-rubra/lanterna-rubra/actions/runs/49830615688)). Opening a socket, reading outside the workspace, writing, and starting
+  a program all fail there, and the well-behaved recipes of the same job complete. Its first
+  run found one leak: bubblewrap sets `PWD` after clearing the environment. The sandbox
+  process now clears its own environment before any recipe is loaded.
+- **Linux, from inside a container: not tried.** This is the original question. Docker's
+  default seccomp profile is likely to refuse the user namespaces bubblewrap needs.
+- **Known limit:** bubblewrap does not stop a sandboxed process from starting a copy of itself
+  — only the programs it can see are limited; the job's timeout and memory cap still apply.
 - **Consequence:** the Compose files default to `LR_ISOLATION=process`, and the server refuses
   to start at `sandbox` where the mechanism does not work (R11) rather than run with less.
 

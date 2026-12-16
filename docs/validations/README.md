@@ -6,7 +6,7 @@ tried, what was observed, and the decision. V1–V4 come from SPEC §11.3, V5–
 
 | # | Question | Status | Outcome |
 |---|---|---|---|
-| [V1](v1-os-sandbox.md) | OS-level sandbox from an unprivileged container | **Not run on Linux** | The `sandbox` level is built on bubblewrap (Linux) and `sandbox-exec` (macOS). The macOS one is verified by the hostile-recipe suite. The Linux one has never been executed: a CI job that runs the whole server suite inside it is written and has not run yet. Until it has, the Compose files default to the `process` level. |
+| [V1](v1-os-sandbox.md) | OS-level sandbox from an unprivileged container | **Open for containers** | The `sandbox` level is built on bubblewrap (Linux) and `sandbox-exec` (macOS). Both pass the hostile-recipe suite — the Linux one in CI, on a hosted runner, which is a virtual machine. From inside an unprivileged container it has not been tried, so the Compose files default to the `process` level. |
 | [V2](v2-catalog-build.md) | Catalog build inside the compiled executable | **Passed** | Works as designed. No fallback needed. |
 | [V3](v3-runtime-bundles.md) | Loading recipe bundles at run time | **Passed** | Works, including bundles that carry their own copy of the SDK. |
 | [V4](v4-node-libraries.md) | pg-boss, the PostgreSQL driver and Octokit on Bun | **Superseded in part** | The PostgreSQL driver (`pg`, under Kysely) is confirmed by the whole server test suite, which runs on a real PostgreSQL 18. pg-boss and Octokit were not adopted: M1 has its own queue and its own GitHub client, for the reasons in the M1 task list. |
@@ -17,4 +17,5 @@ tried, what was observed, and the decision. V1–V4 come from SPEC §11.3, V5–
 [The M1 scale measurement](m1-scale.md) is the record that exit conditions Y4, Y5 and Y11 and
 task ST5 refer to.
 
-Still open: V1 on Linux, and the parts of V6 that need a GitHub App on a large organization.
+Still open: V1 from inside a container, and the parts of V6 that need a GitHub App on a large
+organization.

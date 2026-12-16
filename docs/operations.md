@@ -256,7 +256,7 @@ that is simple:
   only while a run is planned.
 
 The measurements are of one machine and of small generated repositories; treat them as an
-order of magnitude. The Linux sandbox has not been measured yet.
+order of magnitude. The start-up cost of the Linux sandbox has not been measured yet.
 
 ## Storage
 

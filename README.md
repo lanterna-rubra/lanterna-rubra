@@ -70,7 +70,8 @@ Running the server, which evaluates a whole GitHub organization every night:
 The project:
 
 - **[Specification and architecture](docs/SPEC.md)** — the whole product, including what is not
-  built yet. [M0 tasks and status](docs/m0-tasks.md); [M1 tasks and status](docs/m1-tasks.md).
+  built yet. [M0 tasks and status](docs/m0-tasks.md); [M1 tasks and status](docs/m1-tasks.md);
+  [M2 tasks](docs/m2-tasks.md).
 
 ## Repository layout
 

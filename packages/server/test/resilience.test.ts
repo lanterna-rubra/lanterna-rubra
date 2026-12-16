@@ -80,10 +80,12 @@ const doneJobs = async (target: TestInstallation, runId: number) =>
         .executeTakeFirstOrThrow()
     ).n,
   );
+// The observer shares the installation's connections, so when a test cuts them a look may fail
+// like anything else. A look that failed says nothing; the next one decides.
 const finishedRun = (target: TestInstallation, runId: number) =>
   until(async () => {
-    const run = (await getRun(target.db, runId)) as RunRow;
-    return run.status === "completed" || run.status === "failed" ? run : undefined;
+    const run = await getRun(target.db, runId).catch(() => undefined);
+    return run?.status === "completed" || run?.status === "failed" ? (run as RunRow) : undefined;
   }, 90_000);
 const evaluationsPerPair = async (target: TestInstallation, runId: number) =>
   (

@@ -1,0 +1,204 @@
+/**
+ * The behaviour every `ScmProvider` must have. A provider's own test file calls
+ * `providerConformance` with a harness that builds the estate described here on whatever the
+ * provider talks to, and the same assertions run against each of them.
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { directoryHash, exclusionReason, type ProviderRepository, type ScmProvider, settingsHash } from "./provider.ts";
+
+export interface ConformanceRepository {
+  name: string;
+  files: Record<string, string>;
+  archived?: boolean;
+  fork?: boolean;
+  empty?: boolean;
+  topics?: string[];
+  description?: string;
+  /** Whether the default branch is protected with one required approval. */
+  protected?: boolean;
+  properties?: Record<string, string>;
+}
+
+export interface ConformanceEstate {
+  owner: string;
+  repositories: ConformanceRepository[];
+  members: string[];
+  teams: Record<string, string[]>;
+}
+
+export interface ConformanceHarness {
+  provider: ScmProvider;
+  /** A new commit on the default branch. Returns its SHA. */
+  push(name: string, changes: Record<string, string | null>): Promise<string> | string;
+  rename(from: string, to: string): Promise<void> | void;
+  remove(name: string): Promise<void> | void;
+  close?(): Promise<void> | void;
+}
+
+export const CONFORMANCE_ESTATE: ConformanceEstate = {
+  owner: "acme",
+  repositories: [
+    {
+      name: "api",
+      files: { "README.md": "# api\n", "src/main.go": "package main\n", ".github/CODEOWNERS": "* @acme/platform\n" },
+      topics: ["payments", "backend"],
+      description: "The API",
+      protected: true,
+      properties: { tier: "1" },
+    },
+    { name: "web", files: { "index.html": "<html></html>\n" }, topics: [] },
+    { name: "old", files: { "README.md": "old\n" }, archived: true },
+    { name: "mirror", files: { "README.md": "fork\n" }, fork: true },
+    { name: "blank", files: {}, empty: true },
+    ...Array.from({ length: 6 }, (_, index) => ({ name: `svc-${index}`, files: { "README.md": `# svc-${index}\n` } })),
+  ],
+  members: ["alice", "bob"],
+  teams: { platform: ["alice"] },
+};
+
+async function collect(provider: ScmProvider): Promise<ProviderRepository[]> {
+  const all: ProviderRepository[] = [];
+  for await (const page of provider.listRepositories()) all.push(...page);
+  return all;
+}
+
+async function filesUnder(directory: string, prefix = ""): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const entry of await readdir(join(directory, prefix), { withFileTypes: true })) {
+    const path = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) Object.assign(out, await filesUnder(directory, path));
+    else out[path] = await readFile(join(directory, path), "utf8");
+  }
+  return out;
+}
+
+export function providerConformance(name: string, setup: (estate: ConformanceEstate) => Promise<ConformanceHarness>): void {
+  describe(`provider conformance: ${name}`, () => {
+    let harness: ConformanceHarness;
+    let provider: ScmProvider;
+    let scratch: string;
+    const fullName = (repository: string) => `${CONFORMANCE_ESTATE.owner}/${repository}`;
+
+    beforeAll(async () => {
+      harness = await setup(CONFORMANCE_ESTATE);
+      provider = harness.provider;
+      scratch = await mkdtemp(join(tmpdir(), "lr-conformance-"));
+    });
+    afterAll(async () => {
+      await harness.close?.();
+      await rm(scratch, { recursive: true, force: true });
+    });
+
+    test("inventory lists every repository once, across pages, with what scope needs", async () => {
+      const all = await collect(provider);
+      expect(all.map((repository) => repository.name).sort()).toEqual(
+        CONFORMANCE_ESTATE.repositories.map((repository) => repository.name).sort(),
+      );
+      expect(new Set(all.map((repository) => repository.id)).size).toBe(all.length);
+      const by = Object.fromEntries(all.map((repository) => [repository.name, repository]));
+      expect(by.api).toMatchObject({
+        owner: "acme",
+        fullName: "acme/api",
+        archived: false,
+        fork: false,
+        empty: false,
+        topics: ["backend", "payments"],
+      });
+      expect(by.api?.headSha).toMatch(/^[0-9a-f]{40,64}$/);
+      expect(by.api?.defaultBranch).toBeString();
+      expect(by.api?.properties).toEqual({ tier: "1" });
+      expect(
+        Object.fromEntries(all.map((repository) => [repository.name, exclusionReason(repository)]).filter(([, reason]) => reason !== null)),
+      ).toEqual({
+        old: "archived",
+        mirror: "fork",
+        blank: "empty",
+      });
+      expect(by.blank?.headSha).toBeUndefined();
+    });
+
+    test("settings are normalized and their hash is stable between listings", async () => {
+      const first = Object.fromEntries((await collect(provider)).map((repository) => [repository.name, repository]));
+      const second = Object.fromEntries((await collect(provider)).map((repository) => [repository.name, repository]));
+      expect(first.api?.settings.defaultBranch).toMatchObject({ protected: true, requiredApprovals: 1 });
+      expect(first.api?.settings.description).toBe("The API");
+      expect(first.web?.settings.defaultBranch?.protected ?? false).toBe(false);
+      expect(first.web?.settings.description).toBeUndefined();
+      for (const repository of Object.values(first)) {
+        expect(settingsHash(repository.settings), repository.name).toBe(
+          settingsHash((second[repository.name] as ProviderRepository).settings),
+        );
+      }
+    });
+
+    test("a single repository reads the same as its inventory entry, and an unknown one is null", async () => {
+      const listed = (await collect(provider)).find((repository) => repository.name === "api") as ProviderRepository;
+      expect(await provider.getRepository(fullName("api"))).toEqual(listed);
+      expect(await provider.getSettings(fullName("api"))).toEqual(listed.settings);
+      expect(await provider.getRepository(fullName("no-such-repository"))).toBeNull();
+    });
+
+    test("the directory snapshot has members and teams, and a stable hash", async () => {
+      const directory = await provider.getDirectorySnapshot();
+      expect([...directory.members].sort()).toEqual(["alice", "bob"]);
+      expect(directory.teams).toEqual({ platform: ["alice"] });
+      expect(directoryHash(directory)).toBe(directoryHash(await provider.getDirectorySnapshot()));
+    });
+
+    test("a branch resolves to the head commit; something that is not a ref is refused", async () => {
+      const api = (await provider.getRepository(fullName("api"))) as ProviderRepository;
+      expect(await provider.resolveCommit(fullName("api"), api.defaultBranch as string)).toBe(api.headSha as string);
+      expect(provider.resolveCommit(fullName("api"), "no-such-branch")).rejects.toThrow();
+    });
+
+    test("content is exactly the files of the commit, fetched by commit only", async () => {
+      const api = (await provider.getRepository(fullName("api"))) as ProviderRepository;
+      const directory = join(scratch, "api-1");
+      const result = await provider.materialize({ fullName: api.fullName, sha: api.headSha as string }, directory);
+      expect(await filesUnder(directory)).toEqual(CONFORMANCE_ESTATE.repositories[0]?.files as Record<string, string>);
+      expect(result.files).toBe(3);
+      expect(provider.materialize({ fullName: api.fullName, sha: "main" }, join(scratch, "api-branch"))).rejects.toThrow(/by commit/);
+    });
+
+    test("a push changes the head commit and the content, and nothing else about identity", async () => {
+      const before = (await provider.getRepository(fullName("web"))) as ProviderRepository;
+      const sha = await harness.push("web", { "index.html": null, "README.md": "# web\n" });
+      const after = (await provider.getRepository(fullName("web"))) as ProviderRepository;
+      expect(after.headSha).toBe(sha);
+      expect(after.headSha).not.toBe(before.headSha);
+      expect(after.id).toBe(before.id);
+      const directory = join(scratch, "web-2");
+      await provider.materialize({ fullName: after.fullName, sha }, directory);
+      expect(await filesUnder(directory)).toEqual({ "README.md": "# web\n" });
+    });
+
+    test("a token minted for a repository can read it", async () => {
+      const api = (await provider.getRepository(fullName("api"))) as ProviderRepository;
+      const minted = await provider.mintToken(api.fullName);
+      expect(minted.token).toBeString();
+      const directory = join(scratch, "api-token");
+      await provider.materialize({ fullName: api.fullName, sha: api.headSha as string }, directory, { token: minted.token });
+      expect(Object.keys(await filesUnder(directory)).sort()).toEqual([".github/CODEOWNERS", "README.md", "src/main.go"]);
+    });
+
+    test("identity survives a rename, and a removed repository is no longer listed", async () => {
+      const before = (await collect(provider)).find((repository) => repository.name === "svc-0") as ProviderRepository;
+      await harness.rename("svc-0", "svc-renamed");
+      await harness.remove("svc-1");
+      const after = await collect(provider);
+      const renamed = after.find((repository) => repository.id === before.id);
+      expect(renamed).toMatchObject({ name: "svc-renamed", fullName: "acme/svc-renamed", headSha: before.headSha });
+      expect(after.map((repository) => repository.name)).not.toContain("svc-1");
+    });
+
+    test("fix delivery is declared and not implemented; usage is accounted", async () => {
+      expect(provider.openPullRequest({})).rejects.toMatchObject({ name: "NotImplementedError" });
+      expect(provider.capabilities.pullRequests).toBe(false);
+      expect(Object.values(provider.usage().requests).reduce((sum, count) => sum + count, 0)).toBeGreaterThan(10);
+    });
+  });
+}

@@ -1,0 +1,15 @@
+[fmt]
+printWidth = 140
+sortImports = true
+# TypeScript and JSON are formatted. Templates and YAML are left as written: their whitespace
+# is content. Fixtures are test data.
+ignorePatterns = [
+  "**/fixtures/**",
+  "**/*.md",
+  "**/*.hbs",
+  "**/*.yml",
+  "**/*.yaml",
+  "**/*.toml",
+  "packages/declarative/schema/*.json",
+  "docs/validations/**/*.json",
+]

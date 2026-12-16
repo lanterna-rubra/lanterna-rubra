@@ -1,0 +1,10 @@
+.git
+.github
+.idea
+**/node_modules
+dist
+coverage
+docs
+deploy
+**/.lanterna-rubra
+**/*.tsbuildinfo

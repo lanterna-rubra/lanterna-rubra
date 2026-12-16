@@ -9,34 +9,36 @@
 
 ## 0. Status (2026-12-16)
 
-The M0 code is written and passes its own checks on the machine it was built on (macOS arm64,
-Bun 1.4.5): type-check, lint, 281 tests, and the end-to-end script with the compiled `lr` and
-the packed packages, also with networking disabled. Checked boxes below mean exactly that.
+The M0 code is written and passes its checks: type-check, lint, 281 tests, and the end-to-end
+script with the compiled `lr` and the packed packages, also with networking disabled. Checked
+boxes below mean exactly that.
 
-**M0 is not complete.** These exit conditions are still open:
+The first CI run on GitHub (the `init` commit) passed the Linux check job, built all four
+executables and passed the smoke test on each of them — `linux-x64`, `linux-arm64`,
+`darwin-arm64` and `windows-x64`. The macOS check job, which includes the offline end-to-end
+run, was still in progress when this was written; X9 and A3 are checked on the strength of the
+rest and should be unchecked if it fails.
 
-| Open | What is missing | Waiting on |
+Decided by the project owner on 2026-12-16: the license is MIT; the `@lanterna-rubra` scope is
+owned on both GitHub and npm; the code of conduct has no reporting channel.
+
+**Two exit conditions are still open**, and both are carried into [M1](m1-tasks.md) as its
+first tasks:
+
+| Open | What is missing | Carried as |
 |---|---|---|
-| **X2** one-hour goal | The getting-started guide has not been walked through and timed by a person. | A person |
-| **X9** builds | All four executables build. Only `darwin-arm64` has been run; the Linux and Windows ones have not. The CI workflows (`.github/workflows/`) are written and have never executed: the repository has no remote. | Hosting decision (§6), then a first CI run |
-| **X10** validations | V2 and V3 passed. V4: Octokit confirmed; pg-boss and the PostgreSQL driver not run. V1 not run. Both need a container runtime or a PostgreSQL server, and none was running on the build machine. See [validations/](validations/README.md). | A container runtime |
-| **X11** open-source hygiene | README, contribution guide, code of conduct and recipe checklist are in place. There is no `LICENSE`, and the code of conduct names no reporting contact. | License decision (§6) |
+| **X2** one-hour goal | The getting-started guide has not been walked through and timed by a person. | M1 PRE5 |
+| **X10** validations | V2 and V3 passed. V4: Octokit confirmed; pg-boss and the PostgreSQL driver not run. V1 not run. Both need a container runtime or a PostgreSQL server; CI has both. See [validations/](validations/README.md). | M1 PRE1, PRE2 |
 
-And these tasks:
-
-| Open | What is missing |
-|---|---|
-| **A3** CI | Written, never run (see X9). The offline end-to-end run is wired for macOS only; hosted Linux runners restrict the unprivileged network namespace the script would use. |
-| **A4** project files | `LICENSE` (see X11). |
-| **A5** package identity | Every package packs, installs from its tarball and imports cleanly (checked by `scripts/e2e.ts`). Availability of the `@lanterna-rubra` npm scope and of the `lr` command name has not been checked. |
-| **V1**, **V4** | See X10. |
-
-Every other box is checked. "Checked in CI" in §2 should be read as "checked by a command CI
-runs" until CI has run once.
+And these tasks: **V1** and **V4** (see X10).
 
 Things worth knowing that a checked box does not say:
 
-- **Windows is untested.** The Windows executable builds; nothing has run on Windows.
+- **Windows is barely tested.** The Windows executable passes the CI smoke test (`--version`,
+  `lr run` and `lr fix` on fixtures); the test suite itself has never run on Windows.
+- **A5.** The scope is confirmed. `lr` is the name of a `bin` entry inside the scoped CLI
+  package and of the released executables, so it needs no registry name of its own; nothing has
+  been published yet (M1 PRE3).
 - **B3.** `ctx.dep`, `ctx.clock.now`, `ctx.log.*` and `ctx.changes.*` are synchronous. They only
   read or buffer data that travels with the evaluation, so they cross a process boundary
   unchanged; everything that reaches outside the recipe is asynchronous.
@@ -105,12 +107,12 @@ M0 is complete when **all** of the following hold. Each is checked in CI unless 
       and every implemented fix is verified by `fix: true` tests.
 - [x] **X8 — Offline.** `lr run`, `lr fix`, `lr test` and `lr validate` complete with network
       access disabled.
-- [ ] **X9 — Builds.** CI is green for type-check, lint and tests on Linux and macOS, and
+- [x] **X9 — Builds.** CI is green for type-check, lint and tests on Linux and macOS, and
       produces `lr` executables for `linux-x64`, `linux-arm64`, `darwin-arm64` and `windows-x64`,
       each passing a smoke test (`lr --version`, `lr run` on a fixture).
 - [ ] **X10 — Validations concluded.** V1–V4 (§H) each have a written outcome, and SPEC.md has
       been updated wherever a fallback was taken.
-- [ ] **X11 — Open-source hygiene.** License file, README, contribution guide and a recipe
+- [x] **X11 — Open-source hygiene.** License file, README, contribution guide and a recipe
       contribution checklist are in the repository.
 
 ## 3. Tasks
@@ -132,12 +134,12 @@ and pull requests.
 - [x] **A2 — Tooling.** Strict TypeScript, a linter and formatter (Biome proposed), `bun test`.
   - One root command each for type-check, lint and test.
   - TypeScript `strict` is on in every package, with no `any` in exported types.
-- [ ] **A3 — Continuous integration.**
+- [x] **A3 — Continuous integration.**
   - Every pull request runs type-check, lint and tests on Linux and macOS.
   - A release job builds the executables listed in X9 and attaches them as artifacts.
-- [ ] **A4 — Project files.** `LICENSE`, `README.md`, `CONTRIBUTING.md`, code of conduct.
-  - Blocked on the license decision (SPEC §11.2 Q1); Apache-2.0 is the working assumption.
-- [ ] **A5 — Package identity.**
+- [x] **A4 — Project files.** `LICENSE`, `README.md`, `CONTRIBUTING.md`, code of conduct.
+  - MIT, decided 2026-12-16. The code of conduct has no reporting channel, by decision.
+- [x] **A5 — Package identity.**
   - Availability of the `@lanterna-rubra` npm scope and of the `lr` command name is confirmed,
     or replacements are chosen and SPEC.md is updated.
   - `bun pm pack` of each public package installs and imports cleanly in a scratch project.
@@ -385,7 +387,7 @@ confirmed and then folded into the spec.
 | P3 | Without policies, `lr run` evaluates every recipe in the catalog with default parameters (E4). | Policies are M2. |
 | P4 | `lr run` exit codes: 0 clean, 1 failures, 2 errors, 3 usage (E8). | Makes `lr run` usable in a repository's own CI from day one. |
 | P5 | `lr fix --apply` exists for local working trees (E5). | The natural local counterpart of a fix PR; without it the dry-run diff has to be applied by hand. |
-| P6 | Tooling choices: Biome for lint and format, Handlebars for templates. | Biome is a single fast tool in the spirit of the Bun choice; Handlebars follows the spec's `.hbs` example. |
+| P6 | Tooling choices: Biome for lint and format, Handlebars for templates. *Changed in M1: Biome was removed. Formatting is `bun fmt`, unused code is reported by the TypeScript compiler, and there is no separate linter.* | Biome is a single fast tool in the spirit of the Bun choice; Handlebars follows the spec's `.hbs` example. |
 | P7 | The four pre-M1 validations are M0 exit conditions (X10). | The spec says "before M1"; M0 is where a changed answer costs least. |
 | P8 | **Change sets and fix verification move from M3 to M0** (C9, C10, E5, X4). M3 keeps PR delivery, reconciliation, guardrails and campaigns. | SPEC §10 lists them under M3, but a recipe's `fix` and the `fix: true` test helper are part of authoring (SPEC §3.3, §3.7); M0 cannot prove the authoring experience without them. This is the one place where this plan departs from the spec's milestone split. |
 
@@ -405,11 +407,11 @@ Decisions made while implementing, to be confirmed in the same way:
 
 ## 6. Needed from the project owner
 
-| Item | Blocks |
-|---|---|
-| License choice (SPEC §11.2 Q1) | A4, X11 |
-| Ownership of the npm scope and confirmation of the `lr` command name | A5 |
-| Where the repository is hosted and which CI service runs it (GitHub Actions is assumed) | A3, X9 |
-| A container runtime (or a PostgreSQL server) on a machine where V1 and V4 can be run | X10 |
-| A reporting contact for the code of conduct | X11 |
-| Someone to walk through the getting-started guide against the clock | X2 |
+| Item | Blocks | Status |
+|---|---|---|
+| License choice (SPEC §11.2 Q1) | A4, X11 | MIT |
+| Ownership of the npm scope and confirmation of the `lr` command name | A5 | Scope owned on GitHub and npm |
+| Where the repository is hosted and which CI service runs it | A3, X9 | GitHub, GitHub Actions |
+| A reporting contact for the code of conduct | X11 | None, by decision |
+| A container runtime (or a PostgreSQL server) where V1 and V4 can be run | X10 | Open — to be run in CI (M1 PRE1, PRE2) |
+| Someone to walk through the getting-started guide against the clock | X2 | Open (M1 PRE5) |

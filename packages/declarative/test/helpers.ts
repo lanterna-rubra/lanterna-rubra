@@ -2,11 +2,12 @@ import {
   evaluateRepository,
   type FixResult,
   generateFix,
-  MemoryContent,
   mapTemplates,
+  MemoryContent,
   type RecipeOutcome,
   type RepoInfo,
 } from "@lanterna-rubra/core";
+
 import { compileRecipe } from "../src/index.ts";
 
 export const repo: RepoInfo = { name: "demo", fullName: "acme/demo", provider: "local", topics: [], languages: [], attributes: {} };

@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+
 import type { CatalogIssue } from "@lanterna-rubra/core";
-import { referencedTemplates } from "@lanterna-rubra/declarative";
-import { parse as parseYaml } from "yaml";
+import { ConfigurationError, parseConfiguration, referencedTemplates } from "@lanterna-rubra/declarative";
+
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
 import { CONFIG_FILE, loadWorkspace, requireControlRepo } from "../workspace.ts";
 
@@ -15,21 +16,18 @@ export interface ValidationIssue {
 }
 
 async function validateConfig(root: string): Promise<ValidationIssue[]> {
-  const issue = (message: string): ValidationIssue[] => [
-    { severity: "error", code: "invalid_config", file: CONFIG_FILE, message: `${CONFIG_FILE}: ${message}` },
-  ];
-  let data: unknown;
   try {
-    data = parseYaml(await Bun.file(join(root, CONFIG_FILE)).text());
+    parseConfiguration(await Bun.file(join(root, CONFIG_FILE)).text(), CONFIG_FILE);
+    return [];
   } catch (error) {
-    return issue(`not valid YAML: ${(error as Error).message.split("\n")[0]}`);
+    if (!(error instanceof ConfigurationError)) throw error;
+    return error.issues.map((item) => ({
+      severity: "error",
+      code: "invalid_config",
+      file: CONFIG_FILE,
+      message: `${CONFIG_FILE}${item.path ? ` ${item.path}` : ""}: ${item.message}`,
+    }));
   }
-  if (typeof data !== "object" || data === null || Array.isArray(data)) return issue("must be a mapping with apiVersion and kind");
-  const config = data as Record<string, unknown>;
-  if (config.apiVersion !== "lanterna-rubra/v1")
-    return issue(`apiVersion must be "lanterna-rubra/v1", got ${JSON.stringify(config.apiVersion)}`);
-  if (config.kind !== "Config") return issue(`kind must be "Config", got ${JSON.stringify(config.kind)}`);
-  return [];
 }
 
 /** Template names a code recipe renders, as far as they are written as literals. */

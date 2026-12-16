@@ -8,11 +8,19 @@ export function configFile(): string {
 # This file marks the root of the control repo: \`lr\` looks for it in the current directory
 # and its parents. Recipes live under recipes/, templates for fixes under templates/.
 #
-# Connections to GitHub / Azure DevOps, the schedule, scoring and notifications are
-# configured here once the server is in use; none of them is needed to write, test and run
-# recipes locally.
+# Everything below the first two lines configures the server and is optional: none of it is
+# needed to write, test and run recipes locally. See docs/configuration.md.
 apiVersion: lanterna-rubra/v1
 kind: Config
+
+# connections:
+#   - id: github
+#     provider: github
+#     organization: your-organization
+#
+# schedule:
+#   cron: "0 1 * * *"
+#   timezone: UTC
 `;
 }
 

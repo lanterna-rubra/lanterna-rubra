@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { isValidOwner, parseCodeowners } from "../src/parsers/index.ts";
 
 describe("parseCodeowners", () => {

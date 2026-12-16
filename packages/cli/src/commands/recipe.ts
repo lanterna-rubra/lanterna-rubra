@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+
 import { EXIT, type Io, painter, UsageError } from "../io.ts";
 import { CHANGELOG_TEMPLATE, recipeFiles } from "../scaffold.ts";
 import { loadWorkspace, requireControlRepo } from "../workspace.ts";

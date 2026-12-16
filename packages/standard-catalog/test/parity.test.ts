@@ -6,17 +6,19 @@
  * change sets must be identical: after loading, the engine cannot tell the two kinds apart.
  */
 import { describe, expect, test } from "bun:test";
+
 import {
   evaluateRepository,
   generateFix,
-  MemoryContent,
   mapTemplates,
+  MemoryContent,
   type Recipe,
   type RepoInfo,
   type RepositoryReport,
 } from "@lanterna-rubra/core";
 import { compileRecipe } from "@lanterna-rubra/declarative";
 import { defineRecipe, fail, pass, z } from "@lanterna-rubra/sdk";
+
 import readmeYaml from "../recipes/readme-exists.yml" with { type: "text" };
 import { standardTemplates } from "../src/index.ts";
 

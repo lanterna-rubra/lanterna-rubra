@@ -1,0 +1,207 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+
+import { type CatalogEntry, hashOf, loadCatalog, sha256Hex } from "@lanterna-rubra/core";
+import { compileRecipe, type Configuration, ConfigurationError, parseConfiguration } from "@lanterna-rubra/declarative";
+import { standardRecipes } from "@lanterna-rubra/standard-catalog";
+import { findCatalogVersion, insertCatalogVersion, type RecipeManifestRecord, type StoredRecipe } from "@lanterna-rubra/store";
+
+import type { ControlSource, CoreDeps } from "./deps.ts";
+import { ENGINE_VERSION } from "./version.ts";
+
+export const CONFIG_FILE = "lanterna-rubra.yml";
+const LOCKFILES = ["bun.lock", "bun.lockb"];
+
+/** The catalog could not be built. `messages` are what `lr validate` would print. */
+export class CatalogBuildError extends Error {
+  override readonly name = "CatalogBuildError";
+  constructor(readonly messages: string[]) {
+    super(messages.join("\n"));
+  }
+}
+
+export interface CatalogBuildResult {
+  id: number;
+  /** False when a version built earlier from the same source was found. */
+  built: boolean;
+  commit?: string;
+}
+
+export interface CatalogBuildOptions {
+  /** Variables passed to the dependency installer in addition to the minimal set (registry settings, proxies). */
+  installEnv?: Record<string, string>;
+  installTimeoutMs?: number;
+}
+
+export function manifestOf(entry: CatalogEntry): RecipeManifestRecord {
+  const recipe = entry.recipe;
+  const manifest: RecipeManifestRecord = {
+    id: recipe.id,
+    version: recipe.version,
+    title: recipe.title,
+    description: recipe.description,
+    severity: recipe.severity,
+    tags: [...recipe.tags],
+    dependsOn: [...recipe.dependsOn],
+    inputs: [...recipe.inputs],
+    network: [...recipe.network],
+    hasFix: recipe.fix !== undefined,
+    hasParams: recipe.params !== undefined,
+  };
+  if (recipe.category !== undefined) manifest.category = recipe.category;
+  if (recipe.docsUrl !== undefined) manifest.docsUrl = recipe.docsUrl;
+  if (recipe.providers !== undefined) manifest.providers = [...recipe.providers];
+  if (recipe.ttl !== undefined) manifest.ttl = recipe.ttl;
+  return manifest;
+}
+
+/**
+ * The digest a recipe is stored and fingerprinted under: what runs, by which engine. Salting
+ * with the engine version means an upgrade of the server re-evaluates every pair once — the
+ * engine is part of what produces a result.
+ */
+export function storedDigest(entry: Pick<CatalogEntry, "kind" | "digest">): string {
+  return sha256Hex(`${ENGINE_VERSION}\n${entry.kind}\n${entry.digest}`);
+}
+
+const INSTALL_ENV = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "TEMP",
+  "TMP",
+  "SystemRoot",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "NPM_CONFIG_REGISTRY",
+  "BUN_CONFIG_REGISTRY",
+  "SSL_CERT_FILE",
+  "NODE_EXTRA_CA_CERTS",
+];
+
+/**
+ * Install a control repo's dependencies exactly as its lockfile says, running no package
+ * scripts. The installer is this executable itself, asked to behave as Bun.
+ */
+async function install(directory: string, options: CatalogBuildOptions): Promise<void> {
+  const env: Record<string, string> = { BUN_BE_BUN: "1" };
+  for (const name of INSTALL_ENV) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  Object.assign(env, options.installEnv);
+  const child = Bun.spawn([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts", "--no-progress"], {
+    cwd: directory,
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const timer = setTimeout(() => child.kill(), options.installTimeoutMs ?? 300_000);
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  clearTimeout(timer);
+  if (exitCode !== 0) {
+    const detail = `${stderr}\n${stdout}`.trim().split("\n").slice(-12).join("\n");
+    throw new CatalogBuildError([`Installing the control repo's dependencies failed (exit code ${exitCode}):\n${detail}`]);
+  }
+}
+
+/**
+ * Stage 1 of a run: make sure a catalog version exists for the control repo as it is now, and
+ * return it. A source that was built before is not built again. Throws `CatalogBuildError`
+ * when the catalog is not valid, leaving whatever version is active untouched.
+ */
+export async function buildCatalog(deps: CoreDeps, source: ControlSource, options: CatalogBuildOptions = {}): Promise<CatalogBuildResult> {
+  let snapshot: Awaited<ReturnType<ControlSource["resolve"]>>;
+  try {
+    snapshot = await source.resolve();
+  } catch (error) {
+    throw new CatalogBuildError([`The control repo (${source.describe()}) could not be resolved: ${(error as Error).message}`]);
+  }
+  const standardKey = hashOf(standardRecipes.map((recipe) => recipe.id));
+  const sourceKey = hashOf({ engine: ENGINE_VERSION, control: snapshot.key, standard: standardKey });
+  const existing = await findCatalogVersion(deps.db, sourceKey);
+  const result = (id: number, built: boolean): CatalogBuildResult =>
+    snapshot.commit === undefined ? { id, built } : { id, built, commit: snapshot.commit };
+  if (existing !== undefined) return result(existing, false);
+
+  await mkdir(deps.workDir, { recursive: true });
+  const scratch = await mkdtemp(join(deps.workDir, "catalog-"));
+  try {
+    let root: string;
+    try {
+      root = await snapshot.fetch(join(scratch, "source"));
+    } catch (error) {
+      throw new CatalogBuildError([`The control repo (${source.describe()}) could not be fetched: ${(error as Error).message}`]);
+    }
+
+    const configFile = Bun.file(join(root, CONFIG_FILE));
+    if (!(await configFile.exists())) throw new CatalogBuildError([`${CONFIG_FILE}: not found at the root of the control repo`]);
+    let config: Configuration;
+    try {
+      config = parseConfiguration(await configFile.text(), CONFIG_FILE);
+    } catch (error) {
+      if (error instanceof ConfigurationError) throw new CatalogBuildError(error.message.split("\n"));
+      throw error;
+    }
+
+    if (!snapshot.preinstalled && (await Bun.file(join(root, "package.json")).exists())) {
+      const locks = await Promise.all(LOCKFILES.map((name) => Bun.file(join(root, name)).exists()));
+      if (!locks.some(Boolean)) {
+        throw new CatalogBuildError([
+          `package.json: the control repo has no lockfile (${LOCKFILES[0]}). Run "bun install" and commit it, so that every build installs the same dependencies.`,
+        ]);
+      }
+      await install(root, options);
+    }
+
+    const catalog = await loadCatalog({
+      root,
+      standard: config.catalog.standard ? standardRecipes : [],
+      compileYaml: compileRecipe,
+      cacheDir: join(scratch, "bundles"),
+    });
+    const errors = catalog.issues.filter((issue) => issue.severity === "error");
+    if (errors.length > 0) throw new CatalogBuildError(errors.map((issue) => issue.message));
+
+    const recipes: StoredRecipe[] = catalog.entries.map((entry) => {
+      const stored: StoredRecipe = {
+        id: entry.recipe.id,
+        digest: storedDigest(entry),
+        version: entry.recipe.version,
+        kind: entry.kind,
+        origin: entry.origin,
+        manifest: manifestOf(entry),
+      };
+      if (entry.file !== undefined) stored.file = entry.file;
+      if (entry.source !== undefined) stored.source = entry.source;
+      return stored;
+    });
+    const id = await insertCatalogVersion(deps.db, {
+      sourceKey,
+      controlCommit: snapshot.commit,
+      digest: hashOf(recipes.map((recipe) => [recipe.id, recipe.digest])),
+      config: config as unknown as Record<string, unknown>,
+      issues: catalog.issues,
+      engineVersion: ENGINE_VERSION,
+      recipes,
+    });
+    deps.log.info("catalog version built", {
+      catalogVersionId: id,
+      commit: snapshot.commit,
+      recipes: recipes.length,
+      warnings: catalog.issues.length,
+    });
+    return result(id, true);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}

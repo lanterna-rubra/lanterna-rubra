@@ -4,10 +4,12 @@ Repository hygiene as code. An organization writes its standards as small, teste
 a check, and optionally a fix — and Lanterna Rubra runs them across every repository it owns,
 scores the results, tracks them over time and proposes fixes as pull requests.
 
-> **Status: milestone M0.** What exists today is the authoring experience: the recipe SDK, the
-> declarative (YAML) format, the `lr` command line and the first standard recipes, all running
-> against local checkouts. The server — nightly scans of GitHub and Azure DevOps, scoring, the
-> web UI, fix pull requests — is designed in [docs/SPEC.md](docs/SPEC.md) and not built yet.
+> **Status: milestone M1.** What exists today: the authoring experience — the recipe SDK, the
+> declarative (YAML) format, the `lr` command line, the first standard recipes — and a server
+> that evaluates a GitHub organization every night, re-evaluating only what changed, and serves
+> the results through a REST API. Read-only: it opens no pull requests. Scoring, policies, the
+> web UI, fix pull requests and Azure DevOps are designed in [docs/SPEC.md](docs/SPEC.md) and
+> not built yet.
 
 ## What it looks like
 
@@ -50,13 +52,25 @@ to a copy and re-runs the check before showing it to anyone.
 
 ## Start here
 
+Writing recipes:
+
 - **[Getting started](docs/getting-started.md)** — from nothing to your own recipe running
   against a repository on your machine.
 - **[Reference](docs/reference.md)** — recipes, the context API, the declarative format, test
   helpers, the command line and its JSON output.
 - **[Example control repo](examples/control-repo)** — a small, complete set of recipes.
+
+Running the server, which evaluates a whole GitHub organization every night:
+
+- **[Installation](docs/installation.md)** — from nothing to a first completed run with Docker
+  Compose. **[GitHub App](docs/github-app.md)** — the read-only App the server reads through.
+- **[Configuration](docs/configuration.md)** · **[Operations](docs/operations.md)** ·
+  **[API](docs/api.md)**
+
+The project:
+
 - **[Specification and architecture](docs/SPEC.md)** — the whole product, including what is not
-  built yet. [M0 tasks and status](docs/m0-tasks.md).
+  built yet. [M0 tasks and status](docs/m0-tasks.md); [M1 tasks and status](docs/m1-tasks.md).
 
 ## Repository layout
 
@@ -67,6 +81,10 @@ to a copy and re-runs the check before showing it to anyone.
 | `packages/sdk` | What recipe authors import: `defineRecipe`, parsers, test helpers. |
 | `packages/standard-catalog` | The recipes that ship with the product. |
 | `packages/cli` | `lr`. |
+| `packages/provider-github` | The GitHub provider, and a stand-in for the GitHub API that the tests run against. |
+| `packages/store` | The PostgreSQL schema and everything that reads or writes it. |
+| `packages/server` | `lanterna-rubra`: scheduler, workers, sandbox, REST API. |
+| `deploy/compose` | Docker Compose deployments. |
 | `examples/control-repo` | An example of an organization's control repo. |
 | `docs/validations` | Outcomes of the technical spikes the design depends on. |
 
@@ -76,15 +94,18 @@ Requires [Bun](https://bun.sh) 1.4 or later.
 
 ```bash
 bun install
-bun run check       # type-check, lint, tests
-bun run build:cli   # dist/lr-<os>-<arch>
-bun run e2e         # the authoring loop with the compiled executable and packed packages
+bun run check          # type-check, formatting, tests
+bun run build:cli      # dist/lr-<os>-<arch>
+bun run build:server   # dist/lanterna-rubra-<os>-<arch>
+bun run e2e            # the authoring loop with the compiled executable and packed packages
+bun run scale          # a whole installation against a generated estate, with measurements
 ```
+
+The server's tests start a private PostgreSQL from a development dependency; nothing needs to
+be installed or running.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Lanterna Rubra is intended to be open source. The license has not been chosen yet
-(Apache-2.0 is the working assumption, see SPEC §11.2), and until a `LICENSE` file is added no
-license is granted.
+[MIT](LICENSE).

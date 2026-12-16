@@ -1,15 +1,18 @@
 # Reference
 
-What exists as of milestone M0: the recipe model, the declarative format, the test helpers and
-the `lr` command line. Everything here runs on a local checkout; the server arrives in M1.
+Recipes, the declarative format, the test helpers and the `lr` command line, as of milestone
+M1. The same recipes run on a local checkout with `lr` and, every night, on a server; for the
+server see [Installation](installation.md), [Configuration](configuration.md),
+[Operations](operations.md) and [the API](api.md).
 
 - [Recipes](#recipes) · [Results](#results) · [Applicability](#applicability) ·
   [Dependencies](#dependencies) · [Parameters](#parameters)
-- [The context API](#the-context-api) · [Fixes](#fixes)
+- [The context API](#the-context-api) · [Repository settings](#repository-settings) ·
+  [What a result depends on](#what-a-result-depends-on) · [Fixes](#fixes)
 - [Declarative recipes](#declarative-recipes)
 - [Testing recipes](#testing-recipes)
 - [The `lr` command line](#the-lr-command-line) · [JSON output](#json-output)
-- [Limits of M0](#limits-of-m0)
+- [A checkout and a commit](#a-checkout-and-a-commit) · [Limits of this version](#limits-of-this-version)
 
 ## Recipes
 
@@ -62,7 +65,8 @@ export default defineRecipe({
 | `category`, `tags`, `docsUrl` | no | For grouping and for linking to the full standard. |
 | `appliesTo` | no | Which repositories the recipe is about. See [Applicability](#applicability). |
 | `dependsOn` | no | Recipe ids that must pass first. See [Dependencies](#dependencies). |
-| `inputs` | no | What the result depends on: `content`, `settings`, `org`, `external`, `clock`. Default `["content"]`. |
+| `inputs` | no | What the result depends on: `content`, `settings`, `org`, `external`, `clock`. Default `["content"]`. See [What a result depends on](#what-a-result-depends-on). |
+| `ttl` | with `external` | How long a result that depends on the outside world stays valid: `"30m"`, `"12h"`, `"7d"`, `"2w"`. |
 | `providers` | no | Restrict to `github` and/or `azure-devops`. A local checkout is never excluded. |
 | `params` | no | A schema for parameters. See [Parameters](#parameters). |
 | `network` | no | Hosts the recipe may call through `ctx.http`. Default: none. |
@@ -71,7 +75,8 @@ export default defineRecipe({
 
 `inputs` is a declaration, and it is enforced by what it enables: a recipe that does not declare
 `org` is still handed `ctx.org`, but on the server its result will not be re-evaluated when
-membership changes. Declare what the result depends on.
+membership changes. Declare what the result depends on; the server's weekly full run reports
+recipes that did not.
 
 An invalid manifest fails when the recipe is defined, naming the field.
 
@@ -226,6 +231,76 @@ Paths are relative to the repository root and use `/`. Absolute paths, `..`, and
 `.git/` are refused, as are symbolic links that point outside the repository. The view is
 read-only.
 
+## Repository settings
+
+`ctx.settings.get()` returns the repository's settings in a form that does not depend on the
+provider. Every field is optional: a provider that has no such concept leaves it out.
+
+| Path | Meaning |
+|---|---|
+| `visibility` | `public`, `private` or `internal`. |
+| `description`, `homepage` | Absent when empty. |
+| `lastPushAt` | ISO time of the last push to any branch. |
+| `defaultBranch.name` | |
+| `defaultBranch.protected` | The branch cannot be freely pushed to: pull requests are required, or force pushes and deletion are blocked. |
+| `defaultBranch.requiresPullRequest`, `requiredApprovals`, `requiresCodeOwnerReview` | `requiredApprovals` is 0 when pull requests are not required. |
+| `defaultBranch.requiresStatusChecks`, `requiredStatusChecks` | The names of the required checks, sorted. |
+| `defaultBranch.allowsForcePush`, `allowsDeletion`, `requiresLinearHistory`, `requiresSignedCommits` | |
+| `merge.allowMergeCommit`, `allowSquash`, `allowRebase`, `allowAutoMerge`, `deleteBranchOnMerge` | |
+| `features.issues`, `wiki`, `projects`, `discussions` | Whether the feature is enabled. |
+| `raw` | Parts of the provider's own payload, for what this model does not cover. A recipe that reads it declares `providers`. |
+
+On GitHub, `defaultBranch` combines classic branch protection and rulesets: each field states
+what is actually enforced, whichever mechanism enforces it.
+
+Settings are a snapshot taken when the repositories were listed. A recipe reads the snapshot
+its result is filed under, never a live value; a change of settings is seen by the next run.
+
+On a local checkout there are no settings unless `--context` supplies them; with
+`lr run --repo <url>` they come from the provider.
+
+## What a result depends on
+
+The server evaluates a recipe on a repository again only when something the result depends on
+has changed. `inputs` says what that is:
+
+| Input | The result is evaluated again when |
+|---|---|
+| `content` | the head commit of the default branch changes. |
+| `settings` | the repository's settings change. |
+| `org` | the organization's members or teams change. |
+| `clock` | the date changes: once a day. `ctx.clock.now()` is the time of the run, the same for every repository. |
+| `external` | the recipe's `ttl` has passed. |
+
+Always, too: when the recipe or its parameters change, when a recipe it depends on is
+evaluated again with a different result, and when the repository's name, topics, languages or
+attributes change.
+
+A recipe that calls another system declares `external`, the hosts in `network`, and a `ttl`:
+
+```ts title="recipes/service-registered/recipe.ts"
+import { defineRecipe, fail, pass } from "@lanterna-rubra/sdk";
+
+export default defineRecipe({
+  id: "service-registered",
+  version: "1.0.0",
+  title: "The repository is registered in the service catalog",
+  description: "On-call and ownership are looked up in the service catalog; a repository missing from it has neither.",
+  severity: "medium",
+  inputs: ["external"],
+  network: ["catalog.example.com"],
+  ttl: "12h",
+
+  async check(ctx) {
+    const response = await ctx.http.fetch(`https://catalog.example.com/api/services/${ctx.repo.name}`);
+    return response.status === 200 ? pass() : fail({ message: `The service catalog has no entry named ${ctx.repo.name}` });
+  },
+});
+```
+
+Without `ttl` the result would never be looked at again; with a short one, every repository is
+evaluated often. Choose the longest time a wrong result is acceptable.
+
 ## Fixes
 
 A recipe may implement `fix(ctx, result)`. It receives everything `check` has, plus:
@@ -339,6 +414,7 @@ allOf:
   - jsonPath: { file: package.json, path: private, equals: true }
   - yamlPath: { file: .github/dependabot.yml, path: "updates[0].schedule.interval", oneOf: [daily, weekly] }
   - tomlPath: { file: pyproject.toml, path: project.name, matches: '^acme-' }
+  - setting: { path: defaultBranch.requiredApprovals, gte: 1 }   # a repository setting
 ```
 
 `jsonPath`, `yamlPath` and `tomlPath` take a `file`, a `path` (`a.b[0].c`, or `a["dotted.key"]`)
@@ -354,6 +430,30 @@ and exactly one operator:
 
 JSON files may contain comments. A missing or unparseable file fails the check with a message
 saying so; it is not an `error`.
+
+`setting` takes a `path` into the [repository settings](#repository-settings) and the same
+operators. A recipe that uses it depends on `settings` without having to say so, and a recipe
+that uses nothing else is evaluated without downloading the repository:
+
+```yaml title="recipes/squash-only/recipe.yml"
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: squash-only
+  version: 1.0.0
+  title: Pull requests are squashed
+  description: One commit per change keeps the history of the default branch readable.
+  severity: low
+spec:
+  check:
+    allOf:
+      - setting: { path: merge.allowSquash, equals: true }
+      - setting: { path: merge.allowMergeCommit, equals: false }
+  failureMessage: Allow only squash merging in the repository's settings.
+```
+
+A setting that the provider does not report is absent: `exists: false` passes, and every other
+operator fails with a message saying the setting is missing.
 
 Combinators nest freely, and failure messages say which branch failed:
 
@@ -458,16 +558,21 @@ parents. Without one, `lr run` and `lr fix` use the standard catalog alone.
 |---|---|
 | `lr init [dir] [--force] [--sdk <dir>]` | Create a control repo with one worked example. |
 | `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. |
-| `lr run [--repo <path>] [--recipe <id>]…` | Evaluate a checkout. `--recipe` narrows to a recipe and what it depends on. |
-| `lr fix --recipe <id> [--repo <path>] [--apply]` | Show the verified fix as a diff; write it with `--apply`. |
+| `lr run [--repo <path\|url>] [--recipe <id>]…` | Evaluate a checkout, or a repository at GitHub. `--recipe` narrows to a recipe and what it depends on. |
+| `lr fix --recipe <id> [--repo <path\|url>] [--apply]` | Show the verified fix as a diff; write it with `--apply` (checkouts only). |
 | `lr test [id]… [-- <bun test options>]` | Run recipe tests; exits with the test runner's code. |
 | `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults and templates. Reports every problem at once. |
+| `lr server status` | What a server is doing: its run, workers, queue and inventory. |
+| `lr server run [--full] [--wait]` | Ask a server to start a run. |
+| `lr server rescan <owner>/<name> [--wait]` | Ask a server to evaluate one repository again. |
+| `lr server results <owner>/<name> [--status <status>]…` | A repository's results as the server has them. |
 
 Options shared by `run` and `fix`:
 
 | Option | Meaning |
 |---|---|
 | `--repo <path>` | The checkout. Default: the current directory. Files ignored by Git are not part of it. |
+| `--repo <url>` | A repository at GitHub, `https://github.com/<owner>/<name>`: the head commit of its default branch, its settings and its organization, read with the token in `GITHUB_TOKEN`. See [A checkout and a commit](#a-checkout-and-a-commit). |
 | `--control-repo <path>` | The control repo, when not found from the current directory. |
 | `--params <file>` | YAML or JSON mapping recipe ids to parameter values. |
 | `--context <file>` | YAML or JSON with `settings`, `org` (`members`, `teams`) and `attributes`. |
@@ -477,8 +582,17 @@ Options shared by `run` and `fix`:
 | `--format <human\|json>` | Output format. |
 
 `lr fix --apply` refuses to overwrite files that have uncommitted changes unless `--force` is
-given. A local recipe with the id of a standard recipe replaces it; `lr validate` reports this
-as a warning.
+given, and refuses a remote repository altogether: `lr` never writes to one. A local recipe
+with the id of a standard recipe replaces it; `lr validate` reports this as a warning.
+
+The `lr server` commands talk to a server's [API](api.md). The address comes from `--server` or
+the `LR_SERVER_URL` environment variable; the token only from `LR_API_TOKEN`, so that it never
+appears in a command line. `--wait` waits for the run to end and exits with 2 if it failed;
+`lr server results` exits like `lr run`.
+
+With `--repo <url>`, `GITHUB_TOKEN` (or `GH_TOKEN`) is sent to `github.com` only. For a GitHub
+Enterprise Server, name its API in `LR_GITHUB_API_URL`. A token that cannot read the
+organization's members leaves the recipes that need them skipped, and says so.
 
 ### Exit codes
 
@@ -597,14 +711,35 @@ document has `reason` and an empty `changes`. `action` is `create`, `modify` or 
 `invalid_param_defaults`, `missing_template`, `dependencies_not_installed`, and the warning
 `shadows_standard`.
 
-## Limits of M0
+## A checkout and a commit
 
-- **Recipes run inside the `lr` process.** That is fine for your own organization's recipes on
-  your own machine; it is not a security boundary. The 60-second timeout cannot interrupt a
-  recipe stuck in a synchronous loop. Process isolation arrives with the server in M1.
-- **Local data only.** `settings` and `org` exist only when supplied through `--context`.
-  There is no `setting` primitive in declarative recipes yet.
-- **No policies.** Every recipe in the catalog is evaluated with its default parameters unless
-  `--params` says otherwise. Enforcement levels, exemptions and scoring arrive in M2.
+`lr run` on a directory and the server look at the same repository through different windows.
+`lr run --repo <url>` uses the server's window, and gives the server's results.
+
+| | `lr run --repo <path>` | The server, and `lr run --repo <url>` |
+|---|---|---|
+| Which files | The working tree as it is now: uncommitted changes and untracked files included, files ignored by Git excluded. | The head commit of the default branch, as the provider's archive of it. |
+| Other branches | Whichever is checked out. | Never. |
+| Git LFS | The real files, when they were pulled. | The pointer files, unless the repository is set to include LFS objects in archives. |
+| Submodules | Their files, when they were initialized. | An empty directory. |
+| Files marked `export-ignore` in `.gitattributes` | Present. | Absent: the provider leaves them out of archives. |
+| Symbolic links | Followed when they stay inside the repository. | The same; links that point outside are left out. |
+| Settings, organization | Only what `--context` supplies; recipes that need more are skipped. | From the provider. |
+| Attributes | `--attr` and `--context`. | The provider's (on GitHub: custom properties), plus `--attr` and `--context` with `lr`. |
+| Size | Unlimited. | Repositories larger than `execution.maxArchiveMb` are not evaluated on the server. |
+
+A recipe that passes on your checkout and fails on the server is nearly always reading a file
+that is not committed, or not on the default branch.
+
+## Limits of this version
+
+- **Locally, recipes run inside the `lr` process.** That is fine for your own organization's
+  recipes on your own machine; it is not a security boundary, and the 60-second timeout cannot
+  interrupt a recipe stuck in a synchronous loop. On the server every repository is evaluated
+  in a separate process ([isolation levels](operations.md#isolation-levels)).
+- **GitHub only.** Azure DevOps arrives in a later milestone.
+- **No policies.** Every recipe in the catalog is evaluated on every repository in scope, with
+  its default parameters (locally: unless `--params` says otherwise). Enforcement levels,
+  exemptions and scoring arrive in M2.
 - **No pull requests.** A fix can be shown and applied to a working tree; delivery as a pull
-  request arrives in M3.
+  request arrives in M3. The server never writes to a repository.

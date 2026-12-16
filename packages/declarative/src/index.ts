@@ -1,4 +1,5 @@
 import { z } from "zod";
+
 import { recipeDocument } from "./schema.ts";
 
 export { describeCheck, evaluateCheck } from "./check.ts";
@@ -10,6 +11,15 @@ export {
   parseRecipeDocument,
   referencedTemplates,
 } from "./compile.ts";
+export {
+  type Configuration,
+  ConfigurationError,
+  type ConfigurationIssue,
+  configurationDocument,
+  configurationJsonSchema,
+  isValidCron,
+  parseConfiguration,
+} from "./config.ts";
 export { appendLine, applyFixSteps, setJsonPath, setYamlPath } from "./fix.ts";
 export { deepEqual, getAtPath, parseDocumentPath } from "./paths.ts";
 export { API_VERSION, CHECK_KEYS, type CheckNode, FIX_KEYS, type FixStep, type RecipeDocument } from "./schema.ts";

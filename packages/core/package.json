@@ -2,10 +2,17 @@
   "name": "@lanterna-rubra/core",
   "version": "0.1.0",
   "description": "Lanterna Rubra engine core: recipe model, catalog, executor, change sets",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
+    "directory": "packages/core"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./model": "./src/model/index.ts"
+    "./model": "./src/model/index.ts",
+    "./conformance": "./src/conformance.ts"
   },
   "files": [
     "src",

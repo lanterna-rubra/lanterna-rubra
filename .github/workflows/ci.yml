@@ -16,13 +16,10 @@ env:
   BUN_VERSION: "1.4.5"
 
 jobs:
+  # The server runs on Linux only, so the whole suite runs there and nowhere else.
   check:
-    name: Check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: Check
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -30,16 +27,53 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun run lint
+      - run: bun run format:check
       - run: bun test
       # The authoring loop with the compiled executable and the packed packages (X1).
+      - name: End to end
+        run: bun run e2e
+
+  # `lr` is the one part that runs where we do not choose: on the machines of the people who
+  # write recipes. Its tests and the authoring loop run on macOS too; Windows is covered by
+  # the smoke test below.
+  authoring-macos:
+    name: Authoring tools on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun test packages/cli
       - name: End to end
         run: bun run e2e
       # The same with networking disabled for every lr command (X8). macOS has a sandbox that
       # needs no privileges; hosted Linux runners restrict unprivileged user namespaces.
       - name: End to end, offline
-        if: runner.os == 'macOS'
         run: bun run e2e --offline
+
+  # The Linux sandbox (bubblewrap) under the whole server suite, hostile recipes included.
+  # A separate job, and one that insists on the sandbox: where bubblewrap cannot create
+  # namespaces the suite fails here instead of quietly testing at the "process" level.
+  sandbox-linux:
+    name: Server suite in the Linux sandbox
+    runs-on: ubuntu-latest
+    env:
+      LR_TEST_ISOLATION: sandbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install bubblewrap and allow unprivileged user namespaces
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+      - run: bun install --frozen-lockfile
+      - run: bun test packages/server
 
   build:
     name: Build executables
@@ -51,10 +85,13 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
       - run: bun run build:cli --all
+      - run: bun run build:server --all
       - uses: actions/upload-artifact@v4
         with:
           name: lr-executables
-          path: dist/lr-*
+          path: |
+            dist/lr-*
+            dist/lanterna-rubra-*
           if-no-files-found: error
           retention-days: 14
 
@@ -92,3 +129,67 @@ jobs:
           code=0; "$lr" run --repo "$fixtures/empty" --recipe codeowners-exists || code=$?
           test "$code" -eq 1
           "$lr" fix --repo "$fixtures/empty" --recipe gitignore-exists --format json | grep -q '"status": "fixed"'
+
+  # The server executable on its own, without Bun on the runner: it starts, prints the API
+  # document, and its roles run as separate processes through the suite written for that.
+  server-smoke:
+    name: Server smoke (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-latest, exe: lanterna-rubra-linux-x64 }
+          - { target: linux-arm64, os: ubuntu-24.04-arm, exe: lanterna-rubra-linux-arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lr-executables
+          path: dist
+      - name: version and openapi
+        run: |
+          chmod +x "dist/${{ matrix.exe }}"
+          "dist/${{ matrix.exe }}" version
+          "dist/${{ matrix.exe }}" openapi | grep -q '"openapi": "3.1.0"'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Roles as separate processes, from the executable
+        env:
+          LR_SERVER_BIN: ${{ github.workspace }}/dist/${{ matrix.exe }}
+          LR_TEST_ISOLATION: process
+        run: bun test packages/server/test/roles.test.ts
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: lanterna-rubra:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: The image runs as a non-root user and answers
+        run: |
+          test "$(docker run --rm --entrypoint id lanterna-rubra:ci -u)" = "10001"
+          docker run --rm lanterna-rubra:ci version
+          docker run --rm lanterna-rubra:ci openapi | grep -q '"openapi": "3.1.0"'
+      - name: The compose files are valid
+        working-directory: deploy/compose
+        env:
+          POSTGRES_PASSWORD: example
+          LR_CONTROL_REPO: https://github.com/example/control
+          LR_GITHUB_APP_ID: "1"
+          LR_API_TOKENS: ci:0123456789abcdef
+          LR_INTERNAL_TOKEN: 0123456789abcdef
+        run: |
+          touch github-app.pem
+          docker compose -f compose.yml config --quiet
+          docker compose -f compose.roles.yml config --quiet

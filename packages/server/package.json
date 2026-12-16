@@ -1,0 +1,33 @@
+{
+  "name": "@lanterna-rubra/server",
+  "version": "0.1.0",
+  "description": "Lanterna Rubra server: scheduler, workers, sandbox and REST API in one executable",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
+    "directory": "packages/server"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@lanterna-rubra/core": "workspace:*",
+    "@lanterna-rubra/declarative": "workspace:*",
+    "@lanterna-rubra/provider-github": "workspace:*",
+    "@lanterna-rubra/standard-catalog": "workspace:*",
+    "@lanterna-rubra/store": "workspace:*",
+    "croner": "^11.1.0",
+    "hono": "^5.0.3",
+    "kysely": "^0.29.9",
+    "zod": "^4.0.0"
+  },
+  "bin": {
+    "lanterna-rubra": "./src/bin.ts"
+  }
+}

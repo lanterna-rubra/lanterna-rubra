@@ -1,7 +1,7 @@
 import { FileNotFoundError } from "../errors.ts";
 import type { FileEntry } from "../model/index.ts";
 import { normalizeRepoPath } from "../paths.ts";
-import { type ContentSource, comparePaths } from "./types.ts";
+import { comparePaths, type ContentSource } from "./types.ts";
 
 /** Content held in memory. Used by tests and by inline fixtures. */
 export class MemoryContent implements ContentSource {

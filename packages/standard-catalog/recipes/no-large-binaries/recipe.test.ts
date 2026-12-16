@@ -1,4 +1,5 @@
 import { testRecipe } from "@lanterna-rubra/sdk/testing";
+
 import recipe from "./recipe.ts";
 
 const megabytes = (n: number) => "x".repeat(Math.round(n * 1024 * 1024));

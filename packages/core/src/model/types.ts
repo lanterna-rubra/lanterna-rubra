@@ -82,20 +82,48 @@ export interface FilesApi {
   list(dir?: string): Promise<FileEntry[]>;
 }
 
+/**
+ * Protection of a branch, whatever mechanism the provider uses for it (on GitHub: classic branch
+ * protection and rulesets, combined so that each field states what is actually enforced).
+ */
 export interface BranchSettings {
   name?: string;
+  /** True when the branch cannot be freely pushed to: pull requests are required, or force pushes and deletion are blocked. */
   protected?: boolean;
+  requiresPullRequest?: boolean;
+  /** Approvals required on a pull request; 0 when pull requests are not required. */
   requiredApprovals?: number;
+  requiresCodeOwnerReview?: boolean;
   requiresStatusChecks?: boolean;
+  /** Names of the required checks, sorted. */
+  requiredStatusChecks?: string[];
   allowsForcePush?: boolean;
+  allowsDeletion?: boolean;
+  requiresLinearHistory?: boolean;
+  requiresSignedCommits?: boolean;
+}
+
+export interface MergeSettings {
+  allowMergeCommit?: boolean;
+  allowSquash?: boolean;
+  allowRebase?: boolean;
+  allowAutoMerge?: boolean;
+  deleteBranchOnMerge?: boolean;
 }
 
 /** Provider-neutral repository settings. Extended as providers are added. */
 export interface NormalizedSettings {
   defaultBranch?: BranchSettings;
   visibility?: string;
+  /** Absent when the repository has no description. */
   description?: string;
-  /** The provider's own payload, for what the neutral model does not cover. */
+  homepage?: string;
+  merge?: MergeSettings;
+  /** Enabled repository features, by name (for example `issues`, `wiki`). */
+  features?: Record<string, boolean>;
+  /** ISO timestamp of the last push to any branch. */
+  lastPushAt?: string;
+  /** Selected parts of the provider's own payload, for what the neutral model does not cover. */
   raw?: unknown;
 }
 
@@ -160,7 +188,7 @@ export interface CheckContext<P = Record<string, never>> {
   readonly log: LogApi;
   readonly clock: ClockApi;
   /** Result of a recipe listed in `dependsOn`. */
-  // biome-ignore lint/suspicious/noExplicitAny: the data shape is the dependency's own contract
+  // The data shape is the dependency's own contract.
   dep<D = any>(id: string): DependencyResult<D>;
 }
 
@@ -238,6 +266,11 @@ export interface RecipeManifest {
   providers?: ProviderId[];
   /** Hosts the recipe may call through `ctx.http`. Defaults to none. */
   network?: string[];
+  /**
+   * How long a result stays valid when it depends on something outside the repository: a number
+   * and a unit, such as `"12h"` or `"7d"`. Required when `inputs` contains `external`.
+   */
+  ttl?: string;
 }
 
 export interface RecipeDefinition<S extends ParamsSchema | undefined = undefined> extends RecipeManifest {
@@ -260,11 +293,12 @@ export interface Recipe extends Required<Pick<RecipeManifest, "dependsOn" | "inp
   readonly category?: string;
   readonly docsUrl?: string;
   readonly providers?: ProviderId[];
+  readonly ttl?: string;
   readonly params?: ParamsSchema;
-  // biome-ignore lint/suspicious/noExplicitAny: parameters are validated at run time
+  // Parameters are validated at run time.
   readonly appliesTo?: AppliesTo<any>;
-  // biome-ignore lint/suspicious/noExplicitAny: parameters are validated at run time
+  // Parameters are validated at run time.
   check(ctx: CheckContext<any>): CheckResult | Promise<CheckResult>;
-  // biome-ignore lint/suspicious/noExplicitAny: parameters are validated at run time
+  // Parameters are validated at run time.
   fix?(ctx: FixContext<any>, result: FailResult): FixDescription | Promise<FixDescription>;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { defineRecipe, describeInvalidResult, fail, isRecipe, pass } from "../src/index.ts";
 import { recipe } from "./helpers.ts";
 

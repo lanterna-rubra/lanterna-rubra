@@ -4,7 +4,8 @@ Thank you for looking. Lanterna Rubra is at an early stage; the most useful cont
 now are recipes for the standard catalog, bug reports with a failing fixture, and feedback on
 the authoring experience.
 
-Participation is covered by the [code of conduct](CODE_OF_CONDUCT.md).
+Participation is covered by the [code of conduct](CODE_OF_CONDUCT.md). Contributions are
+accepted under the project's [MIT license](LICENSE).
 
 ## Setting up
 
@@ -12,15 +13,17 @@ You need [Bun](https://bun.sh) 1.4 or later and Git.
 
 ```bash
 bun install
-bun run check          # everything CI checks: type-check, lint, tests
+bun run check          # everything CI checks: type-check, formatting, tests
 ```
 
 | Command | What it does |
 |---|---|
 | `bun run typecheck` | Strict TypeScript over every package, script and example. |
-| `bun run lint` | Biome: lint and formatting. `bun run format` fixes what it can. |
-| `bun test` | All tests, including the documentation samples and the example control repo. |
+| `bun run format` | Format with Bun's own formatter (`bun fmt`); `bun run format:check` only reports. Settings are in `bunfig.toml`. |
+| `bun test` | All tests, including the documentation samples and the example control repo. The server's tests start a private PostgreSQL; nothing needs to be installed. |
 | `bun run build:cli [--all]` | Compile `lr` for this machine, or for every release target. |
+| `bun run build:server [--all]` | Compile `lanterna-rubra` for this machine, or for both Linux targets. |
+| `bun run scale` | A whole installation against a generated estate, with measurements. |
 | `bun run e2e [--offline]` | The authoring loop end to end, with the compiled `lr` and packed packages. |
 | `bun packages/cli/src/bin.ts <args>` | Run `lr` from source. |
 
@@ -63,5 +66,5 @@ A report is most useful with: the recipe (or the `lr` command), a minimal reposi
 shows the problem — ideally as a `testRecipe` case — what you expected, and the output of
 `lr --version`.
 
-Please do not report security problems in public issues. A private channel will be named here
-once the project has a public home.
+Please do not report security problems in public issues. Use the repository's private
+vulnerability reporting instead (the **Security** tab on GitHub).

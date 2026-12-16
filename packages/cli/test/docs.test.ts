@@ -8,11 +8,16 @@
  * - A `json` block must parse, and where it documents `lr` output its keys must be the keys the
  *   command really emits.
  * - A `ts` or `yaml` block that is none of these fails the test: samples nobody runs go stale.
+ * - In the server's guides, every `yaml` block is `lanterna-rubra.yml` or a part of it, and must
+ *   be accepted by the configuration schema; the sample that shows the defaults must show the
+ *   defaults.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { compileRecipe } from "@lanterna-rubra/declarative";
+
+import { compileRecipe, parseConfiguration } from "@lanterna-rubra/declarative";
+
 import { controlRepo, lr, tempDir, write } from "./helpers.ts";
 
 const DOCS = resolve(import.meta.dir, "../../../docs");
@@ -142,3 +147,42 @@ for (const name of ["getting-started.md", "reference.md"]) {
     });
   });
 }
+
+describe("the server's guides", () => {
+  const GUIDES = ["installation.md", "github-app.md", "configuration.md", "operations.md", "api.md"];
+  const PREAMBLE = "apiVersion: lanterna-rubra/v1\nkind: Config\n";
+
+  test("every configuration sample is accepted by the schema", () => {
+    let samples = 0;
+    for (const name of GUIDES) {
+      for (const block of blocks(readFileSync(join(DOCS, name), "utf8"))) {
+        if (!["yaml", "yml"].includes(block.lang)) continue;
+        samples++;
+        const text = block.code.includes("apiVersion:") ? block.code : PREAMBLE + block.code;
+        expect(() => parseConfiguration(text), `${name} line ${block.line}`).not.toThrow();
+      }
+    }
+    expect(samples).toBeGreaterThanOrEqual(3);
+  });
+
+  test("the defaults shown in the configuration reference are the defaults", () => {
+    const sample = blocks(readFileSync(join(DOCS, "configuration.md"), "utf8")).find((block) => block.code.includes("fullRunEveryDays"));
+    const shown = parseConfiguration(sample?.code ?? "");
+    const actual = parseConfiguration(PREAMBLE);
+    expect<unknown>({ ...shown, connections: [] }).toEqual(actual);
+    // Every option of the schema appears in the sample, commented out or not.
+    const mentioned = (value: object, path: string[] = []): string[] =>
+      Object.entries(value).flatMap(([key, child]) =>
+        typeof child === "object" && child !== null && !Array.isArray(child) ? mentioned(child, [...path, key]) : [key],
+      );
+    for (const key of [...mentioned(actual), "isolation", "apiUrl"]) expect(sample?.code, key).toContain(`${key}:`);
+  });
+
+  test("every environment variable the server reads is documented, and no other", async () => {
+    const source = await Bun.file(resolve(import.meta.dir, "../../server/src/settings.ts")).text();
+    const read = new Set([...source.matchAll(/["`](LR_[A-Z_]+)["`$]/g)].map((match) => (match[1] as string).replace(/_FILE$/, "")));
+    const reference = readFileSync(join(DOCS, "configuration.md"), "utf8");
+    const documented = new Set([...reference.matchAll(/^\| `(LR_[A-Z_]+)`/gm)].map((match) => match[1] as string));
+    expect([...documented].sort()).toEqual([...read].sort());
+  });
+});

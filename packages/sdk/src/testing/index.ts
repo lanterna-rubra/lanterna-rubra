@@ -15,20 +15,21 @@
 import { describe, test } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+
 import {
-  type ContentSource,
   chainTemplates,
+  type ContentSource,
   type DependencyResult,
   DirectoryContent,
   directoryTemplates,
   type EvaluateOptions,
-  type Evidence,
   evaluateRepository,
+  type Evidence,
   type FixResult,
   generateFix,
   isRecipe,
-  MemoryContent,
   mapTemplates,
+  MemoryContent,
   type NormalizedSettings,
   type OrgDirectory,
   type Recipe,

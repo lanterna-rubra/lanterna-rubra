@@ -1,0 +1,23 @@
+{
+  "name": "@lanterna-rubra/provider-github",
+  "version": "0.1.0",
+  "description": "Lanterna Rubra GitHub provider: inventory, settings, directory and content of GitHub repositories",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
+    "directory": "packages/provider-github"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fake": "./src/fake/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@lanterna-rubra/core": "workspace:*"
+  }
+}

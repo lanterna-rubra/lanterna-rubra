@@ -1,8 +1,11 @@
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+
 import { type FixResult, generateFix, type ResolvedChanges } from "@lanterna-rubra/core";
 import { createTwoFilesPatch } from "diff";
+
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
+import { isRemoteReference } from "../remote.ts";
 import { prepareTarget, requireKnownRecipes, type TargetFlags } from "./run.ts";
 
 export interface FixFlags extends TargetFlags {
@@ -56,7 +59,26 @@ export async function fixCommand(flags: FixFlags, io: Io): Promise<number> {
   const recipeId = flags.recipe[0] as string;
   const apply = flags.apply === true;
 
-  const { repoPath, workspace, options } = await prepareTarget(flags, io);
+  if (apply && isRemoteReference(flags.repo)) {
+    throw new UsageError(
+      "--apply needs a local checkout: lr never writes to a remote repository. Use --dry-run to see the fix; clone the repository to apply it.",
+    );
+  }
+  const { repoPath, workspace, options, dispose } = await prepareTarget(flags, io);
+  try {
+    return await fixPrepared(flags, io, { repoPath, workspace, options, recipeId, apply, format });
+  } finally {
+    await dispose();
+  }
+}
+
+type Prepared = Pick<Awaited<ReturnType<typeof prepareTarget>>, "repoPath" | "workspace" | "options"> & {
+  recipeId: string;
+  apply: boolean;
+  format: string;
+};
+
+async function fixPrepared(flags: FixFlags, io: Io, { repoPath, workspace, options, recipeId, apply, format }: Prepared): Promise<number> {
   requireKnownRecipes(workspace, [recipeId]);
   const result: FixResult = await generateFix({ ...options, recipeId });
   const c = painter(io.color);

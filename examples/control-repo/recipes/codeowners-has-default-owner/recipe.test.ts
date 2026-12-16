@@ -1,4 +1,5 @@
 import { testRecipe } from "@lanterna-rubra/sdk/testing";
+
 import recipe from "./recipe.ts";
 
 // The dependency is a standard recipe, so its result is supplied instead of running it.

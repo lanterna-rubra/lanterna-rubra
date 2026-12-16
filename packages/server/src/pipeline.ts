@@ -1,0 +1,272 @@
+import type { ScopeExclusions } from "@lanterna-rubra/core";
+import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
+import {
+  getRun,
+  jobCounts,
+  loadCatalogVersion,
+  pruneEvaluations,
+  type Querier,
+  recordStage,
+  type RunRow,
+  suspendedRecipes,
+  syncConnections,
+  updateRun,
+} from "@lanterna-rubra/store";
+import { sql } from "kysely";
+
+import { buildCatalog, CatalogBuildError, type CatalogBuildOptions } from "./catalog-build.ts";
+import type { ConnectionRef, ControlSource, CoreDeps, ProviderKit } from "./deps.ts";
+import { type InventoryResult, syncConnection, syncRepository } from "./inventory.ts";
+import { planCatalog } from "./plan.ts";
+import { type PlanResult, planRun } from "./planner.ts";
+
+export interface PipelineDeps extends CoreDeps {
+  kit: ProviderKit;
+  control: ControlSource;
+  catalogOptions?: CatalogBuildOptions;
+}
+
+export interface PipelineOptions {
+  /** Checked between steps; set when this scheduler stops leading or is shutting down. */
+  signal?: { aborted: boolean };
+  /** How often the queue is looked at while jobs are being evaluated. */
+  pollMs?: number;
+  now?: () => Date;
+}
+
+/** Thrown to leave a run exactly where it is, to be continued later or by another scheduler. */
+export class RunInterrupted extends Error {
+  override readonly name = "RunInterrupted";
+}
+
+export const STAGES = ["catalog", "inventory", "plan", "evaluate", "finalize"] as const;
+export type StageName = (typeof STAGES)[number];
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Drive one run through the stages of SPEC §5.1.
+ *
+ * Every stage is idempotent and its completion is recorded, so a run can be picked up at any
+ * point: by the same scheduler after a restart, or by a standby after the leader disappeared.
+ * A stage that was completed is never repeated.
+ */
+export async function executeRun(deps: PipelineDeps, started: RunRow, options: PipelineOptions = {}): Promise<RunRow> {
+  const { db } = deps;
+  const now = options.now ?? (() => new Date());
+  const log = deps.log.child({ run: started.id, kind: started.kind });
+  let run = started;
+  const reload = async () => {
+    run = (await getRun(db, run.id)) as RunRow;
+  };
+  const checkpoint = () => {
+    if (options.signal?.aborted) throw new RunInterrupted();
+  };
+
+  /** Run a stage unless it already finished; return what it recorded. */
+  const stage = async <T extends Record<string, unknown>>(
+    name: StageName,
+    body: (tx: Querier) => Promise<T>,
+    atomic = false,
+  ): Promise<T> => {
+    const done = run.stages[name];
+    if (done?.finishedAt !== undefined) return (done.detail ?? {}) as T;
+    checkpoint();
+    const startedAt = done?.startedAt ?? now().toISOString();
+    if (done === undefined) await recordStage(db, run.id, name, { startedAt });
+    log.info("stage started", { stage: name, resumed: done !== undefined });
+    const finish = async (querier: Querier): Promise<T> => {
+      const detail = await body(querier);
+      await recordStage(querier, run.id, name, { startedAt, finishedAt: now().toISOString(), detail });
+      return detail;
+    };
+    // An atomic stage and the record of its completion are one transaction.
+    const detail = atomic ? await db.transaction().execute(finish) : await finish(db);
+    await reload();
+    log.info("stage finished", { stage: name, ...detail });
+    return detail;
+  };
+
+  if (run.status === "pending") {
+    const at = now();
+    await updateRun(db, run.id, { status: "running", started_at: at, clock: run.clock ?? at });
+    await reload();
+    log.info("run started", { trigger: run.trigger });
+  }
+
+  try {
+    // Stage 1 — configuration and catalog.
+    const catalogStage = await stage("catalog", async () => {
+      const built = await buildCatalog(deps, deps.control, deps.catalogOptions);
+      await updateRun(db, run.id, { catalog_version_id: built.id });
+      const version = await loadCatalogVersion(db, built.id);
+      const parsed = configurationDocument.parse(version?.config);
+      await syncConnections(db, parsed.connections);
+      return {
+        catalogVersionId: built.id,
+        built: built.built,
+        commit: built.commit ?? null,
+        recipes: version?.recipes.length ?? 0,
+        warnings: version?.issues.map((issue) => issue.message) ?? [],
+      };
+    });
+    const version = await loadCatalogVersion(db, catalogStage.catalogVersionId);
+    if (!version) throw new Error(`Catalog version ${catalogStage.catalogVersionId} does not exist`);
+    const config: Configuration = configurationDocument.parse(version.config);
+    const exclusions: ScopeExclusions = config.scope.exclude;
+
+    // Stage 2 — inventory.
+    await stage("inventory", async () => {
+      const connections: InventoryResult[] = [];
+      if (run.kind === "rescan") {
+        const target = await db
+          .selectFrom("repository")
+          .innerJoin("connection", "connection.id", "repository.connection_id")
+          .select(["repository.full_name", "connection.id", "connection.provider", "connection.organization", "connection.api_url"])
+          .where("repository.id", "=", run.params.repositoryId ?? -1)
+          .executeTakeFirst();
+        if (!target) throw new CatalogBuildError([`Repository ${run.params.repositoryId} is not in the inventory`]);
+        const connection: ConnectionRef = {
+          id: target.id,
+          provider: target.provider,
+          organization: target.organization,
+          apiUrl: target.api_url,
+        };
+        const found = await syncRepository(deps, deps.kit.provider(connection), connection, target.full_name, exclusions);
+        return { repository: target.full_name, found };
+      }
+      for (const item of config.connections) {
+        checkpoint();
+        const connection: ConnectionRef = {
+          id: item.id,
+          provider: item.provider,
+          organization: item.organization,
+          apiUrl: item.apiUrl ?? null,
+        };
+        try {
+          connections.push(await syncConnection(deps, deps.kit.provider(connection), connection, exclusions));
+        } catch (error) {
+          connections.push({
+            connectionId: item.id,
+            repositories: 0,
+            inScope: 0,
+            deleted: 0,
+            requests: {},
+            error: (error as Error).message,
+          });
+          log.warn("connection could not be synced", { connection: item.id, error: (error as Error).message });
+        }
+      }
+      return { connections };
+    });
+
+    // Stage 3 — plan. The jobs and the fact that planning is done are stored together.
+    const plan = await stage<PlanResult & Record<string, unknown>>(
+      "plan",
+      async (tx) => ({
+        ...(await planRun(tx, {
+          runId: run.id,
+          kind: run.kind,
+          params: run.params,
+          clock: run.clock as Date,
+          catalog: planCatalog(version),
+        })),
+      }),
+      true,
+    );
+
+    // Stage 4 — evaluate: the workers do it; the scheduler waits for the queue to drain.
+    const evaluated = await stage("evaluate", async () => {
+      for (;;) {
+        const counts = await jobCounts(db, run.id);
+        if (counts.queued + counts.active === 0) return { ...counts };
+        checkpoint();
+        await sleep(options.pollMs ?? 1_000);
+      }
+    });
+
+    // Closing stage — health, and housekeeping.
+    await stage("finalize", async () => {
+      const health = await runHealth(db, run, plan, evaluated as { done: number; dead: number });
+      await updateRun(db, run.id, { health });
+      const pruned = await pruneEvaluations(db, new Date(now().getTime() - config.retention.evaluationDays * 86_400_000));
+      return { evaluationsPruned: pruned };
+    });
+
+    await updateRun(db, run.id, { status: "completed", stage: null, finished_at: now(), error: null });
+    await reload();
+    log.info("run completed", { health: run.health });
+    return run;
+  } catch (error) {
+    if (error instanceof RunInterrupted) throw error;
+    if (error instanceof CatalogBuildError) {
+      // Nothing was changed: the previous catalog stays active and the previous results stand.
+      await updateRun(db, run.id, { status: "failed", finished_at: now(), error: error.message });
+      await reload();
+      log.error("run failed", { stage: run.stage, error: error.message });
+      return run;
+    }
+    throw error;
+  }
+}
+
+/** What a run did, for whoever has to judge whether it went well (SPEC §5.5). */
+async function runHealth(
+  db: Querier,
+  run: RunRow,
+  plan: PlanResult,
+  jobs: { done: number; dead: number },
+): Promise<Record<string, unknown>> {
+  const evaluations = await db
+    .selectFrom("evaluation")
+    .select(["status", (eb) => eb.fn.countAll<number>().as("count")])
+    .where("run_id", "=", run.id)
+    .groupBy("status")
+    .execute();
+  const errors = await sql<{ kind: string; count: number }>`
+    select coalesce(error ->> 'kind', 'unknown') as kind, count(*)::int as count
+    from evaluation where run_id = ${run.id} and status = 'error' group by 1 order by 1`.execute(db);
+  const inconsistencies = await sql<{ recipe_id: string; count: number }>`
+    select recipe_id, count(*)::int as count from evaluation where run_id = ${run.id} and inconsistent group by 1 order by 1`.execute(db);
+  const requests = await sql<{ connection_id: string; kind: string; count: number }>`
+    select job.connection_id, entry.key as kind, sum(entry.value::int)::int as count
+    from job, jsonb_each_text(coalesce(job.result -> 'requests', '{}'::jsonb)) as entry
+    where job.run_id = ${run.id} group by 1, 2 order by 1, 2`.execute(db);
+
+  const apiCalls: Record<string, Record<string, number>> = {};
+  const add = (connection: string, kind: string, count: number) => {
+    const entry = apiCalls[connection] ?? {};
+    entry[kind] = (entry[kind] ?? 0) + count;
+    apiCalls[connection] = entry;
+  };
+  const inventory = (run.stages.inventory?.detail as { connections?: InventoryResult[] } | undefined)?.connections ?? [];
+  for (const connection of inventory)
+    for (const [kind, count] of Object.entries(connection.requests)) add(connection.connectionId, kind, count);
+  for (const row of requests.rows) add(row.connection_id, row.kind, row.count);
+  for (const entry of Object.values(apiCalls)) entry.total = Object.values(entry).reduce((sum, count) => sum + count, 0);
+
+  const durationsMs: Record<string, number> = {};
+  for (const [name, record] of Object.entries(run.stages)) {
+    if (record.finishedAt !== undefined) durationsMs[name] = new Date(record.finishedAt).getTime() - new Date(record.startedAt).getTime();
+  }
+  return {
+    repositories: {
+      inScope: plan.repositories,
+      planned: plan.jobs,
+      evaluated: jobs.done,
+      failed: jobs.dead,
+      carriedForward: plan.repositories - plan.jobs,
+    },
+    pairs: { total: plan.pairs, stale: plan.stale, carriedForward: plan.carriedForward },
+    downloads: plan.downloads,
+    evaluations: Object.fromEntries(evaluations.map((row) => [row.status, Number(row.count)])),
+    errors: Object.fromEntries(errors.rows.map((row) => [row.kind, row.count])),
+    inconsistencies: inconsistencies.rows.map((row) => ({ recipeId: row.recipe_id, count: row.count })),
+    suspendedRecipes: await suspendedRecipes(db, run.id),
+    inventoryErrors: inventory
+      .filter((connection) => connection.error !== undefined || connection.directoryError !== undefined)
+      .map((connection) => ({ connectionId: connection.connectionId, error: connection.error ?? connection.directoryError })),
+    apiCalls,
+    durationsMs,
+  };
+}

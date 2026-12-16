@@ -1,4 +1,5 @@
 import { parse as parseYaml } from "yaml";
+
 import type { ChangeOperation } from "./changes.ts";
 import { EngineError } from "./errors.ts";
 import type {
@@ -125,7 +126,7 @@ export function createCheckContext(
       if (!dependsOn.includes(id)) {
         throw new EngineError("DependencyError", `ctx.dep("${id}") was called, but "${id}" is not listed in this recipe's dependsOn`);
       }
-      // biome-ignore lint/suspicious/noExplicitAny: the data shape is the dependency's own contract
+      // The data shape is the dependency's own contract.
       return payload.deps[id] as DependencyResult<any>;
     },
   };

@@ -1,0 +1,74 @@
+/**
+ * The `sandbox` role: the process recipe code runs in. It reads one job from standard input,
+ * evaluates it, and asks the worker — over the same pipe — for every file, setting and request
+ * a recipe wants. It is started with an empty environment, holds no credentials, and needs
+ * nothing from the filesystem.
+ *
+ * Keep this module's imports small: it is loaded once per job.
+ */
+import { defineRecipe, type Recipe, runSandboxChild, type SandboxRecipeSpec } from "@lanterna-rubra/core";
+import { compileRecipe } from "@lanterna-rubra/declarative";
+import { standardRecipes } from "@lanterna-rubra/standard-catalog";
+
+async function* stdinLines(): AsyncIterable<string> {
+  const decoder = new TextDecoder();
+  let buffered = "";
+  for await (const chunk of Bun.stdin.stream()) {
+    buffered += decoder.decode(chunk, { stream: true });
+    for (let newline = buffered.indexOf("\n"); newline !== -1; newline = buffered.indexOf("\n")) {
+      yield buffered.slice(0, newline);
+      buffered = buffered.slice(newline + 1);
+    }
+  }
+  if (buffered !== "") yield buffered;
+}
+
+export async function resolveRecipe(spec: SandboxRecipeSpec): Promise<Recipe> {
+  if (spec.kind === "standard") {
+    const recipe = standardRecipes.find((candidate) => candidate.id === spec.id);
+    if (!recipe) throw new Error("it is not part of this server's standard catalog");
+    return recipe;
+  }
+  if (spec.source === undefined) throw new Error("its source is missing from the job");
+  if (spec.kind === "yaml") return compileRecipe(spec.source, `${spec.id}.yml`);
+  // A bundle is self-contained, so it can be loaded from memory: nothing is written anywhere.
+  const url = URL.createObjectURL(new Blob([spec.source], { type: "text/javascript" }));
+  try {
+    const module = (await import(url)) as { default?: unknown };
+    if (module.default === undefined) throw new Error("the bundle has no default export");
+    return defineRecipe(module.default as never);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function runSandboxRole(): Promise<never> {
+  const writer = Bun.stdout.writer();
+  // Standard output is the channel to the worker. What recipes print goes to standard error
+  // instead, where the worker keeps the last few lines for diagnostics and drops the rest.
+  const aside = (chunk: unknown) => {
+    try {
+      process.stderr.write(typeof chunk === "string" || chunk instanceof Uint8Array ? chunk : String(chunk));
+    } catch {
+      // Nobody is listening; that is fine.
+    }
+    return true;
+  };
+  process.stdout.write = aside as typeof process.stdout.write;
+  console.log = console.info = console.debug = console.error;
+  await runSandboxChild({
+    input: stdinLines(),
+    write(line) {
+      // The leading line break keeps a message intact even after output that bypassed the
+      // redirection above and did not end its line.
+      writer.write(`\n${line}\n`);
+      void writer.flush();
+    },
+    resolveRecipe,
+  });
+  await writer.flush();
+  await writer.end();
+  process.exit(0);
+}
+
+if (import.meta.main) await runSandboxRole();

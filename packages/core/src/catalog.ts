@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { errorMessage } from "./errors.ts";
 import { findCycle } from "./graph.ts";
 import { defineRecipe, type Recipe } from "./model/index.ts";
@@ -16,6 +17,8 @@ export interface CatalogEntry {
   file?: string;
   /** Hash of what will actually run: the bundle for code recipes, the document for YAML ones. */
   digest: string;
+  /** What will actually run, as text: the bundle or the document. Absent for standard recipes. */
+  source?: string;
 }
 
 export interface CatalogIssue {
@@ -42,6 +45,8 @@ export interface LoadCatalogOptions {
   compileYaml?: (text: string, file: string) => Recipe;
   /** Where bundles are written. Defaults to `<root>/.lanterna-rubra/cache/bundles`. */
   cacheDir?: string;
+  /** Digests of standard recipes, by id, when the caller can compute them from their source. */
+  standardDigests?: Readonly<Record<string, string>>;
 }
 
 /** A load failure, named by its file once: declarative errors already carry `file:line`. */
@@ -84,7 +89,7 @@ export async function discoverRecipeFiles(root: string): Promise<{ code: string[
   return { code: [...new Set(code)].sort(), yaml: yaml.sort() };
 }
 
-async function loadCodeRecipe(file: string, cacheDir: string): Promise<{ recipe: Recipe; digest: string }> {
+async function loadCodeRecipe(file: string, cacheDir: string): Promise<{ recipe: Recipe; digest: string; source: string }> {
   // Bundle, then load the bundle — never the source. This is the path production takes, and it
   // gives every recipe a digest of exactly the code that runs.
   let bundle: string;
@@ -107,7 +112,7 @@ async function loadCodeRecipe(file: string, cacheDir: string): Promise<{ recipe:
     throw new Error("the file has no default export; write `export default defineRecipe({ ... })`");
   }
   // Re-validate with this engine's own rules: the recipe was defined by its own copy of the SDK.
-  return { recipe: defineRecipe(module.default as never), digest };
+  return { recipe: defineRecipe(module.default as never), digest, source: bundle };
 }
 
 /**
@@ -127,7 +132,7 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
       try {
         if (!options.compileYaml) throw new Error("declarative recipes are not supported in this context");
         const text = await Bun.file(join(root, file)).text();
-        local.push({ recipe: options.compileYaml(text, file), kind: "yaml", origin: "local", file, digest: sha256(text) });
+        local.push({ recipe: options.compileYaml(text, file), kind: "yaml", origin: "local", file, digest: sha256(text), source: text });
       } catch (error) {
         issues.push(loadFailure(file, error));
       }
@@ -172,7 +177,12 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
       });
       continue;
     }
-    byId.set(recipe.id, { recipe, kind: "standard", origin: "standard", digest: standardDigest(recipe) });
+    byId.set(recipe.id, {
+      recipe,
+      kind: "standard",
+      origin: "standard",
+      digest: options.standardDigests?.[recipe.id] ?? standardDigest(recipe),
+    });
   }
 
   const entries = [...byId.values()].sort((a, b) => a.recipe.id.localeCompare(b.recipe.id));
@@ -184,7 +194,7 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
   );
   let usable = entries.filter((entry) => !broken.has(entry.recipe.id));
   // Dropping a recipe may orphan its dependents; drop those too.
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     const ids = new Set(usable.map((entry) => entry.recipe.id));
     const next = usable.filter((entry) => entry.recipe.dependsOn.every((dep) => ids.has(dep)));
     changed = next.length !== usable.length;

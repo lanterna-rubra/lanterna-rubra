@@ -1,0 +1,19 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: repo-has-description
+  version: 1.0.0
+  title: Repository has a description
+  description: >-
+    The description is what people see in search results and repository lists. Without one,
+    finding out what a repository is for means opening it.
+  severity: low
+  category: documentation
+spec:
+  check:
+    setting:
+      path: description
+      matches: "\\S"
+  failureMessage: >-
+    The repository has no description. Add one sentence in the repository settings saying what
+    it is for.

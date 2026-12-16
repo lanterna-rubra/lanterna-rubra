@@ -1,0 +1,25 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: default-branch-requires-review
+  version: 1.0.0
+  title: Changes to the default branch require review
+  description: >-
+    A required approval means no single person can change what the team ships. The number of
+    approvals is a parameter; one is the default.
+  severity: high
+  category: branch-protection
+spec:
+  dependsOn: [default-branch-protected]
+  params:
+    minApprovals:
+      type: number
+      default: 1
+      description: Approvals a pull request needs before it can be merged.
+  check:
+    setting:
+      path: defaultBranch.requiredApprovals
+      gte: "{{params.minApprovals}}"
+  failureMessage: >-
+    The default branch does not require {{params.minApprovals}} approving review(s) before a
+    pull request is merged. Require pull request reviews in its branch protection rule or ruleset.

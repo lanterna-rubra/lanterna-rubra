@@ -57,3 +57,52 @@ testRecipe("ci-workflow-exists.yml", {
   "an empty workflows directory does not count": { files: { ".github/workflows/README.md": "x" }, expect: "fail" },
   "fails without one": { files: { "README.md": "x" }, expect: "fail", message: /^No CI pipeline definition found/ },
 });
+
+testRecipe("default-branch-protected.yml", {
+  "passes when the default branch is protected": { settings: { defaultBranch: { name: "main", protected: true } }, expect: "pass" },
+  "fails when it is not": {
+    settings: { defaultBranch: { name: "main", protected: false } },
+    expect: "fail",
+    message: /^The default branch is not protected\./,
+    evidence: [{ detail: "defaultBranch.protected is false, expected true" }],
+  },
+  "fails when the provider reports no protection at all": { settings: {}, expect: "fail" },
+});
+
+testRecipe("default-branch-requires-review.yml", {
+  "passes with one required approval": {
+    settings: { defaultBranch: { protected: true, requiredApprovals: 1 } },
+    deps: { "default-branch-protected": { status: "pass" } },
+    expect: "pass",
+  },
+  "fails when no approval is required": {
+    settings: { defaultBranch: { protected: true, requiredApprovals: 0 } },
+    deps: { "default-branch-protected": { status: "pass" } },
+    expect: "fail",
+    message: /does not require 1 approving review/,
+  },
+  "the number of approvals is a parameter": {
+    settings: { defaultBranch: { protected: true, requiredApprovals: 1 } },
+    deps: { "default-branch-protected": { status: "pass" } },
+    params: { minApprovals: 2 },
+    expect: "fail",
+    message: /does not require 2 approving review/,
+  },
+  "is blocked while the branch is unprotected": {
+    settings: { defaultBranch: { protected: false } },
+    deps: { "default-branch-protected": { status: "fail" } },
+    expect: "blocked",
+  },
+});
+
+testRecipe("default-branch-name.yml", {
+  "passes for main": { settings: { defaultBranch: { name: "main" } }, expect: "pass" },
+  "fails for master": { settings: { defaultBranch: { name: "master" } }, expect: "fail", message: /is not named "main"/ },
+  "the expected name is a parameter": { settings: { defaultBranch: { name: "trunk" } }, params: { name: "trunk" }, expect: "pass" },
+});
+
+testRecipe("repo-has-description.yml", {
+  "passes with a description": { settings: { description: "Billing API" }, expect: "pass" },
+  "fails without one": { settings: {}, expect: "fail", message: /^The repository has no description\./ },
+  "a blank description does not count": { settings: { description: "   " }, expect: "fail" },
+});

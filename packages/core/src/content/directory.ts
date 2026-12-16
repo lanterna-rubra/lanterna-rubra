@@ -1,8 +1,9 @@
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
+
 import { FileNotFoundError, FileTooLargeError } from "../errors.ts";
 import type { FileEntry } from "../model/index.ts";
-import { type ContentSource, comparePaths, DEFAULT_MAX_FILE_BYTES } from "./types.ts";
+import { comparePaths, type ContentSource, DEFAULT_MAX_FILE_BYTES } from "./types.ts";
 
 export interface DirectoryContentOptions {
   /** Reads above this size fail instead of exhausting memory. */

@@ -1,6 +1,7 @@
 import type { FixContext } from "@lanterna-rubra/core/model";
 import { applyEdits, modify } from "jsonc-parser";
 import { Document, isMap, isScalar, LineCounter, type Node, parseDocument, Scalar } from "yaml";
+
 import { parseStructured, readIfExists } from "./check.ts";
 import { interpolate } from "./interpolate.ts";
 import { deepEqual, getAtPath, parseDocumentPath } from "./paths.ts";

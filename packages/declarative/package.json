@@ -2,6 +2,12 @@
   "name": "@lanterna-rubra/declarative",
   "version": "0.1.0",
   "description": "Lanterna Rubra declarative (YAML) recipe compiler",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
+    "directory": "packages/declarative"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

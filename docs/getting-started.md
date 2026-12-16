@@ -14,7 +14,7 @@ You need [Bun](https://bun.sh) 1.4 or later, and Git.
 Lanterna Rubra is not published yet, so build `lr` and the recipe SDK from source:
 
 ```bash
-git clone <this repository> lanterna-rubra
+git clone https://github.com/lanterna-rubra/lanterna-rubra.git
 cd lanterna-rubra
 bun install
 bun run build:cli      # → dist/lr-<os>-<arch>

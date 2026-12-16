@@ -1,4 +1,4 @@
-import { type ChangeOperation, type ChangeSet, type ResolvedChanges, resolveChangeSet } from "./changes.ts";
+import { type ChangeOperation, type ChangeSet, resolveChangeSet, type ResolvedChanges } from "./changes.ts";
 import { OverlayContent } from "./content/overlay.ts";
 import { createFixContext, type LogEntry } from "./context.ts";
 import { errorMessage } from "./errors.ts";

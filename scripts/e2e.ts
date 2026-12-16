@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { hostTarget, outputPath } from "./build-cli.ts";
 
 const repoRoot = resolve(import.meta.dir, "..");
@@ -86,7 +87,7 @@ try {
   const tarballs: Record<string, string> = {};
   const packDir = join(work, "packages");
   mkdirSync(packDir);
-  for (const name of ["core", "declarative", "sdk", "standard-catalog", "cli"]) {
+  for (const name of ["core", "declarative", "sdk", "standard-catalog", "provider-github", "cli"]) {
     must([process.execPath, "pm", "pack", "--destination", packDir], join(repoRoot, "packages", name));
     const file = readdirSync(packDir).find((entry) => entry.startsWith(`lanterna-rubra-${name}-`) && entry.endsWith(".tgz"));
     if (!file) throw new Error(`bun pm pack produced no tarball for ${name}`);
@@ -187,10 +188,10 @@ try {
     ],
     scratch,
   );
-  if (!/^function function function function 9 \d+\.\d+\.\d+/.test(imported.trim()))
+  if (!/^function function function function 14 \d+\.\d+\.\d+/.test(imported.trim()))
     throw new Error(`unexpected import result: ${imported}`);
   const binVersion = must([process.execPath, join(scratch, "node_modules/.bin/lr"), "--version"], scratch);
-  console.log(`  all five packages import; node_modules/.bin/lr --version → ${binVersion.trim()}`);
+  console.log(`  all six packages import; node_modules/.bin/lr --version → ${binVersion.trim()}`);
 
   // 5. No control repo at all: the standard catalog embedded in the executable.
   console.log("\nNo control repo");

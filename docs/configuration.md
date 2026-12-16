@@ -1,0 +1,110 @@
+# Configuration reference
+
+A server is configured in two places:
+
+- **The environment** of each process: where the database and the control repo are, and the
+  secrets. This is everything a process needs before it can read anything else.
+- **`lanterna-rubra.yml`** in the control repo: everything about what is evaluated, when and
+  within which limits. It is versioned and reviewed like the recipes next to it.
+
+## Environment variables
+
+A variable marked *secret* may also be given as `<NAME>_FILE`, the path of a file that holds the
+value — the way container platforms mount secrets.
+
+| Variable | Roles | Meaning |
+|---|---|---|
+| `LR_DATABASE_URL` *(secret)* | all | **Required.** The PostgreSQL database: `postgres://user:password@host:5432/database`. |
+| `LR_CONTROL_REPO` | `all`, `scheduler` | **Required.** The control repo: the URL of a repository in a connected organization, or a directory. |
+| `LR_CONTROL_REF` | `all`, `scheduler` | Branch, tag or commit of the control repo to follow. Default: its default branch. |
+| `LR_GITHUB_APP_ID` | `all`, `scheduler` | The GitHub App's ID. See [GitHub App](github-app.md). |
+| `LR_GITHUB_PRIVATE_KEY` *(secret)* | `all`, `scheduler` | The App's private key, in PEM. |
+| `LR_GITHUB_INSTALLATION_ID` | `all`, `scheduler` | Optional. Skips looking the installation up. |
+| `LR_GITHUB_TOKEN` *(secret)* | `all`, `scheduler` | A token to use instead of an App. For trials. |
+| `LR_GITHUB_API_URL` | any | Overrides the GitHub API address for every connection. For testing against a stand-in; a GitHub Enterprise Server is named per connection in `lanterna-rubra.yml`. |
+| `LR_API_TOKENS` *(secret)* | `all`, `api` | **Required.** The tokens the API accepts: `name:token`, separated by commas or line breaks. Each token has at least 16 characters. The name appears in the audit log. |
+| `LR_INTERNAL_TOKEN` *(secret)* | `scheduler`, `worker` | **Required** for these roles. The secret a worker presents to the scheduler when it asks for a repository token. At least 16 characters. |
+| `LR_BROKER_URL` | `worker` | **Required.** Where a scheduler listens, for example `http://scheduler:8080`. |
+| `LR_HOST` | any | Address to listen on. Default `0.0.0.0`. |
+| `LR_PORT` | any | Port to listen on. Default `8080`. |
+| `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by this process. Default `4`. |
+| `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace at which repositories are fetched from the provider, per connection, in the provider's rate-limit points per minute. Default `700`; `0` turns pacing off. See [the provider's rate limits](operations.md#the-providers-rate-limits). |
+| `LR_ISOLATION` | `all`, `worker` | How recipe code is confined: `sandbox` (default) or `process`. See [isolation levels](operations.md#isolation-levels). |
+| `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. Default: a directory under the system's temporary directory. |
+| `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn` or `error`. |
+
+A `worker` or `api` process that is given GitHub credentials refuses to start. They belong to
+the scheduler alone.
+
+A process checks all of its settings at start-up and, when any is wrong, lists every problem
+and exits with code 2.
+
+## `lanterna-rubra.yml`
+
+Every field except the first two is optional; the values shown are the defaults.
+
+```yaml
+apiVersion: lanterna-rubra/v1
+kind: Config
+
+# The organizations to evaluate.
+connections:
+  - id: main                       # a name of your choosing; never reuse it for another organization
+    provider: github
+    organization: your-organization
+    # apiUrl: https://github.example.com/api/v3     # GitHub Enterprise Server
+
+# When the nightly run starts.
+schedule:
+  cron: "0 1 * * *"                # five fields: minute hour day-of-month month day-of-week
+  timezone: UTC                    # an IANA time zone, for example Europe/Lisbon
+  fullRunEveryDays: 7              # a scheduled run re-evaluates everything when the last
+                                   # full run is at least this old; 0 turns that off
+
+# Which repositories are left out.
+scope:
+  exclude:
+    archived: true
+    disabled: true
+    empty: true
+    forks: true
+
+catalog:
+  standard: true                   # evaluate the standard catalog next to your own recipes
+
+execution:
+  # isolation: sandbox             # the least isolation recipes may run at; see below
+  recipeTimeoutSeconds: 60         # one recipe on one repository
+  jobTimeoutSeconds: 600           # all recipes on one repository
+  memoryLimitMb: 1024              # memory the recipes of one repository may use
+  maxArchiveMb: 4096               # largest repository, uncompressed, that is downloaded
+  maxAttempts: 3                   # tries before a repository is given up for the run
+
+retention:
+  evaluationDays: 90               # how long evaluation records (durations, logs) are kept
+
+circuitBreaker:
+  errorRatio: 0.2                  # a recipe erroring on more than this share of its
+  minSample: 20                    # evaluations in a run, after at least this many, is
+                                   # suspended for the rest of the run
+```
+
+Notes:
+
+- **`execution.isolation`** is a requirement, not a switch. Workers run at the level their own
+  `LR_ISOLATION` says. With `isolation: sandbox` here, a worker running at `process` refuses
+  every job, and the results say why.
+- **A change to `schedule`** is read when a run builds the catalog version that contains it, so
+  it applies from the run after the one that picks it up.
+- **A repository that is excluded** stays in the inventory, marked with the reason. It is not
+  evaluated, and its earlier results are kept — as are those of a repository that was deleted
+  at the provider. Only evaluation records older than `retention.evaluationDays` are removed.
+
+`lr validate` checks this file with the same rules as the server. An invalid file never
+replaces a valid one: the run that meets it fails in its first stage with the message
+`lr validate` gives, and the results of the previous run stay in place.
+
+A JSON Schema of the file is published as
+[`config.schema.json`](../packages/declarative/schema/config.schema.json), and of recipes as
+[`recipe.schema.json`](../packages/declarative/schema/recipe.schema.json); editors that
+understand YAML schemas complete and check both.

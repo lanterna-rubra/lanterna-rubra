@@ -1,14 +1,17 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+
 import {
   DirectoryContent,
   evaluateRepository,
+  readLocalRepoInfo,
   type RecipeOutcome,
   type RepositoryReport,
-  readLocalRepoInfo,
   type Status,
 } from "@lanterna-rubra/core";
+
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
+import { fetchRemoteTarget, isRemoteReference } from "../remote.ts";
 import {
   findControlRepo,
   loadWorkspace,
@@ -34,28 +37,47 @@ export interface RunFlags extends TargetFlags {
   format?: string;
 }
 
-/** Everything `run` and `fix` share: the catalog and the repository to evaluate. */
+/**
+ * Everything `run` and `fix` share: the catalog and the repository to evaluate — a directory, or
+ * a repository at GitHub fetched for the occasion. Call `dispose` when done.
+ */
 export async function prepareTarget(flags: TargetFlags, io: Io) {
-  const repoPath = resolve(io.cwd, flags.repo ?? ".");
-  if (!existsSync(repoPath) || !statSync(repoPath).isDirectory()) throw new UsageError(`--repo: not a directory: ${repoPath}`);
+  const remote = isRemoteReference(flags.repo);
+  const repoPath = remote ? (flags.repo as string) : resolve(io.cwd, flags.repo ?? ".");
+  if (!remote && (!existsSync(repoPath) || !statSync(repoPath).isDirectory())) throw new UsageError(`--repo: not a directory: ${repoPath}`);
 
   const root = flags["control-repo"] !== undefined ? requireControlRepo(io.cwd, flags["control-repo"]) : findControlRepo(io.cwd);
   const workspace = await loadWorkspace(root, { standard: !flags["no-standard"] });
   const context = flags.context !== undefined ? await readContextFile(resolve(io.cwd, flags.context)) : {};
   const params = flags.params !== undefined ? await readParamsFile(resolve(io.cwd, flags.params)) : undefined;
-  const repo = readLocalRepoInfo(repoPath, { ...context.attributes, ...parseAttributes(flags.attr ?? []) });
-
-  const options = {
+  const attributes = { ...context.attributes, ...parseAttributes(flags.attr ?? []) };
+  const shared = {
     recipes: workspace.catalog.recipes,
-    content: new DirectoryContent(repoPath),
-    repo,
     params,
-    settings: context.settings,
-    org: context.org,
     templates: workspace.templates,
     allowNetwork: flags["allow-network"] ?? false,
   };
-  return { repoPath, workspace, options };
+
+  if (remote) {
+    // Content, settings and directory come from the provider; `--context` still wins where given.
+    const target = await fetchRemoteTarget(repoPath, attributes, io);
+    const options = {
+      ...shared,
+      content: target.content,
+      repo: target.repo,
+      settings: context.settings ?? target.settings,
+      org: context.org ?? target.org,
+    };
+    return { repoPath: target.display, remote: true, workspace, options, dispose: target.dispose };
+  }
+  const options = {
+    ...shared,
+    content: new DirectoryContent(repoPath),
+    repo: readLocalRepoInfo(repoPath, attributes),
+    settings: context.settings,
+    org: context.org,
+  };
+  return { repoPath, remote: false, workspace, options, dispose: async () => {} };
 }
 
 export function requireKnownRecipes(workspace: Workspace, ids: readonly string[]): void {
@@ -114,9 +136,14 @@ export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
   const format = flags.format ?? "human";
   if (format !== "human" && format !== "json") throw new UsageError(`--format must be human or json, got ${JSON.stringify(format)}`);
 
-  const { repoPath, workspace, options } = await prepareTarget(flags, io);
-  if (flags.recipe?.length) requireKnownRecipes(workspace, flags.recipe);
-  const report = await evaluateRepository({ ...options, select: flags.recipe?.length ? flags.recipe : undefined });
+  const { repoPath, remote, workspace, options, dispose } = await prepareTarget(flags, io);
+  let report: RepositoryReport;
+  try {
+    if (flags.recipe?.length) requireKnownRecipes(workspace, flags.recipe);
+    report = await evaluateRepository({ ...options, select: flags.recipe?.length ? flags.recipe : undefined });
+  } finally {
+    await dispose();
+  }
 
   const catalogErrors = workspace.catalog.issues.filter((issue) => issue.severity === "error");
   const summary = summarize(report);
@@ -184,7 +211,7 @@ export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
 
     if (skipped.length > 0) {
       io.out("");
-      io.out(c.dim("  Skipped — needs data a local checkout does not have:"));
+      io.out(c.dim(remote ? "  Skipped — needs data the token could not read:" : "  Skipped — needs data a local checkout does not have:"));
       for (const entry of skipped) {
         const why =
           entry.reason === "input_unavailable"

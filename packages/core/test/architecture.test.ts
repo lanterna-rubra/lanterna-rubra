@@ -1,11 +1,14 @@
 /**
- * The dependency direction between packages (task A1), checked from the source:
+ * The dependency direction between packages (M0 task A1, extended in M1), checked from the source:
  *
  *   cli → standard-catalog → sdk → declarative → core
+ *   cli → provider-github → core
+ *   server → store → core,  server → provider-github, standard-catalog, declarative
  *
  * A package may import the packages to its right, by name. Nothing is imported by relative path
  * across a package boundary, and what recipes bundle (`core/src/model`) imports nothing at all
- * outside itself.
+ * outside itself. Neither the engine nor the store knows a provider; the server names GitHub
+ * in one file.
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -17,7 +20,10 @@ const ALLOWED: Record<string, string[]> = {
   declarative: ["core"],
   sdk: ["core", "declarative"],
   "standard-catalog": ["core", "declarative", "sdk"],
-  cli: ["core", "declarative", "sdk", "standard-catalog"],
+  "provider-github": ["core"],
+  store: ["core"],
+  cli: ["core", "declarative", "sdk", "standard-catalog", "provider-github"],
+  server: ["core", "declarative", "standard-catalog", "provider-github", "store"],
 };
 
 function sources(dir: string): string[] {
@@ -71,4 +77,28 @@ test("the recipe model, which every recipe bundles, depends on nothing outside i
 test("the SDK's entry point pulls in the model only — no engine code in recipe bundles", () => {
   const entry = imports(join(PACKAGES, "sdk/src/index.ts"));
   expect(entry.sort()).toEqual(["@lanterna-rubra/core/model", "@lanterna-rubra/core/model", "zod"]);
+});
+
+test("the server names a provider in one place only", () => {
+  const src = join(PACKAGES, "server/src");
+  const users = sources(src).filter((file) =>
+    imports(join(src, file)).some((specifier) => specifier.startsWith("@lanterna-rubra/provider-")),
+  );
+  expect(users).toEqual(["wiring.ts"]);
+});
+
+test("nothing that ships depends on the test database", () => {
+  // `embedded-postgres` is a development dependency: only test helpers and tests may reach it.
+  const offenders: string[] = [];
+  for (const name of Object.keys(ALLOWED)) {
+    const src = join(PACKAGES, name, "src");
+    for (const file of sources(src)) {
+      if (file === "testing.ts") continue;
+      for (const specifier of imports(join(src, file))) {
+        if (specifier === "embedded-postgres" || specifier.endsWith("/testing") || specifier.endsWith("/testing.ts"))
+          offenders.push(`${name}/src/${file} imports ${specifier}`);
+      }
+    }
+  }
+  expect(offenders).toEqual([]);
 });

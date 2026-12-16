@@ -1,0 +1,161 @@
+import { type Db, json } from "./db.ts";
+import type { RecipeManifestRecord, RecipeVersionTable } from "./schema.ts";
+
+export interface StoredRecipe {
+  id: string;
+  digest: string;
+  version: string;
+  kind: RecipeVersionTable["kind"];
+  origin: RecipeVersionTable["origin"];
+  file?: string;
+  manifest: RecipeManifestRecord;
+  /** The bundle or document. Absent for built-in code recipes. */
+  source?: string;
+}
+
+export interface NewCatalogVersion {
+  sourceKey: string;
+  controlCommit?: string;
+  digest: string;
+  config: Record<string, unknown>;
+  issues: Array<{ severity: string; code: string; message: string; file?: string; recipeId?: string }>;
+  engineVersion: string;
+  recipes: StoredRecipe[];
+}
+
+export interface CatalogVersion {
+  id: number;
+  sourceKey: string;
+  controlCommit: string | null;
+  digest: string;
+  config: Record<string, unknown>;
+  issues: NewCatalogVersion["issues"];
+  engineVersion: string;
+  createdAt: Date;
+  recipes: StoredRecipe[];
+}
+
+export async function findCatalogVersion(db: Db, sourceKey: string): Promise<number | undefined> {
+  return (await db.selectFrom("catalog_version").select("id").where("source_key", "=", sourceKey).executeTakeFirst())?.id;
+}
+
+/**
+ * Store a catalog version. It is written once and never changed: storing the same source key
+ * again returns the version that is already there.
+ */
+export async function insertCatalogVersion(db: Db, version: NewCatalogVersion): Promise<number> {
+  return db.transaction().execute(async (tx) => {
+    const inserted = await tx
+      .insertInto("catalog_version")
+      .values({
+        source_key: version.sourceKey,
+        control_commit: version.controlCommit ?? null,
+        digest: version.digest,
+        config: json(version.config),
+        issues: json(version.issues),
+        engine_version: version.engineVersion,
+      })
+      .onConflict((conflict) => conflict.column("source_key").doNothing())
+      .returning("id")
+      .executeTakeFirst();
+    if (!inserted) {
+      return (await tx.selectFrom("catalog_version").select("id").where("source_key", "=", version.sourceKey).executeTakeFirstOrThrow()).id;
+    }
+    for (const recipe of version.recipes) {
+      await tx
+        .insertInto("recipe_version")
+        .values({
+          digest: recipe.digest,
+          recipe_id: recipe.id,
+          version: recipe.version,
+          kind: recipe.kind,
+          origin: recipe.origin,
+          file: recipe.file ?? null,
+          manifest: json(recipe.manifest),
+          source: recipe.source ?? null,
+        })
+        .onConflict((conflict) => conflict.column("digest").doNothing())
+        .execute();
+      await tx
+        .insertInto("catalog_recipe")
+        .values({ catalog_version_id: inserted.id, recipe_id: recipe.id, digest: recipe.digest })
+        .execute();
+      await tx
+        .insertInto("recipe")
+        .values({
+          id: recipe.id,
+          title: recipe.manifest.title,
+          severity: recipe.manifest.severity,
+          category: recipe.manifest.category ?? null,
+          last_catalog_version_id: inserted.id,
+        })
+        .onConflict((conflict) =>
+          conflict.column("id").doUpdateSet({
+            title: recipe.manifest.title,
+            severity: recipe.manifest.severity,
+            category: recipe.manifest.category ?? null,
+            last_catalog_version_id: inserted.id,
+          }),
+        )
+        .execute();
+    }
+    return inserted.id;
+  });
+}
+
+export async function loadCatalogVersion(db: Db, id: number): Promise<CatalogVersion | undefined> {
+  const row = await db.selectFrom("catalog_version").selectAll().where("id", "=", id).executeTakeFirst();
+  if (!row) return undefined;
+  const recipes = await db
+    .selectFrom("catalog_recipe")
+    .innerJoin("recipe_version", "recipe_version.digest", "catalog_recipe.digest")
+    .select([
+      "recipe_version.recipe_id",
+      "recipe_version.digest",
+      "recipe_version.version",
+      "recipe_version.kind",
+      "recipe_version.origin",
+      "recipe_version.file",
+      "recipe_version.manifest",
+      "recipe_version.source",
+    ])
+    .where("catalog_recipe.catalog_version_id", "=", id)
+    .orderBy("recipe_version.recipe_id")
+    .execute();
+  return {
+    id: row.id,
+    sourceKey: row.source_key,
+    controlCommit: row.control_commit,
+    digest: row.digest,
+    config: row.config,
+    issues: row.issues,
+    engineVersion: row.engine_version,
+    createdAt: row.created_at,
+    recipes: recipes.map((recipe) => {
+      const stored: StoredRecipe = {
+        id: recipe.recipe_id,
+        digest: recipe.digest,
+        version: recipe.version,
+        kind: recipe.kind,
+        origin: recipe.origin,
+        manifest: recipe.manifest,
+      };
+      if (recipe.file !== null) stored.file = recipe.file;
+      if (recipe.source !== null) stored.source = recipe.source;
+      return stored;
+    }),
+  };
+}
+
+/** The catalog version of the latest run that got as far as having one. */
+export async function activeCatalogVersionId(db: Db): Promise<number | undefined> {
+  const row = await db
+    .selectFrom("run")
+    .select("catalog_version_id")
+    .where("catalog_version_id", "is not", null)
+    .where("status", "in", ["running", "completed"])
+    .orderBy("id", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  return row?.catalog_version_id ?? undefined;
+}

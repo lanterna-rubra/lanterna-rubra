@@ -92,7 +92,7 @@ Lanterna Rubra is an open-source project, developed in the open.
 - **An organization's own recipes stay private.** They live in its control repo (§4.1) and are
   never part of the upstream project unless the organization chooses to contribute them.
 - **No phone-home.** An installation sends no telemetry to the project.
-- **License:** to be chosen (§11.2); a permissive license (Apache-2.0) is the working assumption.
+- **License:** MIT.
 
 ---
 
@@ -982,17 +982,16 @@ while still answering every trend and point-in-time question.
 | Packaging | `bun build --compile` | Server and CLI each ship as a single self-contained executable (§8.8). |
 | API | Hono on `Bun.serve`, OpenAPI generated from Zod schemas | Runtime-native HTTP server; schema-first. |
 | Database | PostgreSQL 16+ | Relational model, JSONB for evidence, partitioning for daily tables. |
-| Job queue | PostgreSQL-backed (pg-boss) | No broker to operate; transactional enqueue with planning. |
+| Job queue | A table in PostgreSQL, claimed with `SELECT … FOR UPDATE SKIP LOCKED` | No broker to operate; transactional enqueue with planning. Built in M1 in place of pg-boss: a job here is a repository with a lease, a refund when the provider says "later" and a pause per connection, which is little code of our own and would have been configuration and workarounds on a general queue. |
 | DB access / migrations | Kysely | Type-safe SQL without an ORM's abstraction cost. |
 | Schema validation | Zod | Recipe params, config files, API payloads; types derived from schemas. |
 | Recipe bundling | Bun's bundler (`Bun.build`) | Deterministic single-file bundles to hash and ship, with no extra build tool. |
-| Provider clients | Octokit; a thin typed client over `fetch` for the Azure DevOps REST API | Avoids a Node-specific HTTP stack. |
+| Provider clients | Thin typed clients over `fetch`, for GitHub and for the Azure DevOps REST API | Avoids a Node-specific HTTP stack. Built in M1 in place of Octokit: the provider needs a handful of endpoints, and its rate-limit handling has to share one budget across processes through the database, which a client-side throttling plugin cannot do. |
 | Web UI | React, bundled by Bun and embedded in the server executable | No separate front-end toolchain or static file server. |
 | Tests | `bun test` | Shared by the product and by recipe authors (`lr test`). |
 
-Libraries written for Node.js (pg-boss, the PostgreSQL driver under Kysely, Octokit) run on Bun
-through its Node.js compatibility layer. That, and the other assumptions Bun introduces, are
-verified before M1 (§11.3).
+The PostgreSQL driver under Kysely is written for Node.js and runs on Bun through its Node.js
+compatibility layer; the server's test suite exercises it against a real PostgreSQL.
 
 Proposed source layout:
 
@@ -1210,12 +1209,13 @@ per-subproject results for monorepos; BI export.
 | D16 | Repository content is obtained as an archive of the commit, not by `git clone`. | Removes `git` from the image and from the worker; history is not needed to evaluate a commit. |
 | D17 | Recipe isolation is enforced by the operating system, not by the runtime; three isolation levels. | Bun has no permission model, and a runtime-level one would not be a real security boundary anyway. |
 | D18 | HTTP serving and job execution are separate roles of the same executable, co-located only in the single-process `all` mode. | Small installs stay trivial; large installs isolate load, failures and credentials. |
+| D19 | The license is MIT. | Chosen by the project owner: the simplest permissive license. |
 
 ### 11.2 Open questions
 
 | # | Question | Default assumed in this document |
 |---|---|---|
-| Q1 | Which open-source license? | Apache-2.0 (permissive, with a patent grant). |
+| Q1 | ~~Which open-source license?~~ | Decided: MIT (D19). |
 | Q2 | Should a `blocked` recipe count as a failure in the score? | No — the root cause is counted once. Could be a configuration switch. |
 | Q3 | Monorepos: should a recipe be able to report per sub-project? | Repository-level only in v1; evidence lists the affected paths. |
 | Q4 | For failures without a fix, should the engine open an issue in the repository? | Not in v1; notifications only. |
@@ -1229,7 +1229,7 @@ if it fails. Outcomes are recorded in [validations/](validations/README.md).
 
 | # | To validate | Fallback | Outcome |
 |---|---|---|---|
-| V1 | An OS-level sandbox for recipe code that works from inside an unprivileged worker container (the `sandbox` isolation level, §8.5). | `container` becomes the production default; `sandbox` is offered only where the platform allows it. | Not run yet. |
+| V1 | An OS-level sandbox for recipe code that works from inside an unprivileged worker container (the `sandbox` isolation level, §8.5). | `container` becomes the production default; `sandbox` is offered only where the platform allows it. | **Still open.** M1 built the `sandbox` level on bubblewrap (Linux) and `sandbox-exec` (macOS) and verified the macOS one. The Linux one has not been executed yet, in a container or outside one; the server refuses to start at that level where the mechanism does not work. |
 | V2 | The catalog build — installing the control repo's dependencies and bundling recipes — can run from inside the compiled executable. | Ship the `bun` executable next to ours in the image, or build the catalog in the control repo's CI (`lr build`) and have the server fetch the built artifact. | **Passed.** The executable installs and bundles on its own; no fallback. |
 | V3 | A compiled executable can load recipe bundles from disk at run time. | The `sandbox` role runs under the `bun` executable instead of the compiled one. | **Passed**, including bundles that carry their own copy of the SDK. |
-| V4 | The Node.js libraries the design names behave correctly on Bun under load: pg-boss, the PostgreSQL driver under Kysely, Octokit. | Bun's built-in PostgreSQL client; a minimal queue on `SELECT … FOR UPDATE SKIP LOCKED`; plain `fetch` against the GitHub API. | **Octokit confirmed** (see §8.3 on GraphQL). pg-boss and the PostgreSQL driver not run yet. |
+| V4 | The Node.js libraries the design names behave correctly on Bun under load: pg-boss, the PostgreSQL driver under Kysely, Octokit. | Bun's built-in PostgreSQL client; a minimal queue on `SELECT … FOR UPDATE SKIP LOCKED`; plain `fetch` against the GitHub API. | **Closed in M1.** The PostgreSQL driver is confirmed. The two fallbacks were taken for the queue and for the GitHub client (§8.7). |

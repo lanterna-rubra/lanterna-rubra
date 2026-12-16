@@ -8,17 +8,26 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "biome check .",
-    "format": "biome check --write .",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
     "test": "bun test",
-    "check": "bun run typecheck && bun run lint && bun test",
+    "check": "bun run typecheck && bun run format:check && bun test",
     "build:cli": "bun run scripts/build-cli.ts",
+    "build:server": "bun run scripts/build-server.ts",
     "e2e": "bun run scripts/e2e.ts",
+    "scale": "bun run packages/server/scripts/scale.ts",
     "pack": "bun run scripts/pack.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.11",
     "@types/bun": "^1.4.5",
     "typescript": "^7.0.2"
-  }
+  },
+  "license": "MIT",
+  "trustedDependencies": [
+    "@embedded-postgres/darwin-arm64",
+    "@embedded-postgres/darwin-x64",
+    "@embedded-postgres/linux-x64",
+    "@embedded-postgres/linux-arm64",
+    "@embedded-postgres/windows-x64"
+  ]
 }

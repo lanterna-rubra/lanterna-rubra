@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { codeRecipe, controlRepo, git, linkSdk, lr, tempDir, write, yamlRecipe } from "./helpers.ts";
 
 describe("skeleton", () => {
@@ -9,7 +10,18 @@ describe("skeleton", () => {
     expect((await lr(["--version"], cwd)).stdout).toMatch(/^\d+\.\d+\.\d+$/);
     const help = await lr(["--help"], cwd);
     expect(help.code).toBe(0);
-    for (const command of ["init", "recipe new", "run", "fix", "test", "validate"]) {
+    for (const command of [
+      "init",
+      "recipe new",
+      "run",
+      "fix",
+      "test",
+      "validate",
+      "server status",
+      "server run",
+      "server rescan",
+      "server results",
+    ]) {
       expect(help.stdout).toContain(`  ${command}`);
       const own = await lr([...command.split(" "), "--help"], cwd);
       expect(own.code).toBe(0);
@@ -257,7 +269,8 @@ describe("lr run", () => {
       headSha: git(repo, "rev-parse", "HEAD").trim(),
     });
     expect(json.controlRepo).toBe(root);
-    expect(json.summary).toEqual({ pass: 3, fail: 6, error: 1, blocked: 2, not_applicable: 1, skipped: 2 });
+    // Skipped: the recipes that read settings or the organization, which a checkout does not carry.
+    expect(json.summary).toEqual({ pass: 3, fail: 6, error: 1, blocked: 2, not_applicable: 1, skipped: 7 });
     const failed = json.results.find((r: { recipeId: string }) => r.recipeId === "b-fail");
     expect(Object.keys(failed).sort()).toEqual(
       [
@@ -468,7 +481,7 @@ describe("lr validate", () => {
     const result = await lr(["validate"], root);
     expect(result.code).toBe(1);
     const problems = [
-      /error\s+lanterna-rubra\.yml: kind must be "Config", got "Recipe"/,
+      /error\s+lanterna-rubra\.yml kind: expected "Config"/,
       /error\s+recipes\/schema\.yml:10 spec\.check\.fileExistz: unknown field/,
       /error\s+Recipe id "dup" is defined in both recipes\/dup-one\.yml and recipes\/dup-two\.yml/,
       /error\s+Recipe "unknown-dep" depends on "ghost", which is not in the catalog/,
@@ -510,7 +523,7 @@ describe("lr validate", () => {
     });
     const result = await lr(["validate"], root);
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe(`Valid. 3 recipes in ${root}, 8 from the standard catalog, 1 warning.`);
+    expect(result.stdout).toBe(`Valid. 3 recipes in ${root}, 13 from the standard catalog, 1 warning.`);
 
     const json = (await lr(["validate", "--format", "json"], root)).json();
     expect(json.valid).toBe(true);

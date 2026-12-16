@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
+
 import type { AttributeValue, RepoInfo } from "./model/index.ts";
 
 function git(dir: string, args: string[]): string | undefined {

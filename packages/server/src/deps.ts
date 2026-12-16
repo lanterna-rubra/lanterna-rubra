@@ -1,0 +1,74 @@
+import type { MaterializeLimits, MaterializeResult, RepositoryToken, ScmProvider } from "@lanterna-rubra/core";
+import type { Db } from "@lanterna-rubra/store";
+
+import type { Logger } from "./log.ts";
+
+/** A connection as the server knows it: which provider, which organization. */
+export interface ConnectionRef {
+  id: string;
+  provider: string;
+  organization: string;
+  apiUrl?: string | null;
+}
+
+export interface ContentRequest {
+  fullName: string;
+  sha: string;
+  directory: string;
+  token: string;
+  limits?: Partial<MaterializeLimits>;
+}
+
+/**
+ * The seam between the server and source-control providers. The rest of the server is written
+ * against this and imports no provider.
+ */
+export interface ProviderKit {
+  /**
+   * The provider of a connection, with the installation's own credentials. Used where those
+   * credentials live: the scheduler. Throws when this process holds none.
+   */
+  provider(connection: ConnectionRef): ScmProvider;
+  /**
+   * Download the content of one commit using a token obtained from the broker. Used by workers,
+   * which hold no credentials of their own.
+   */
+  fetchContent(connection: ConnectionRef, request: ContentRequest): Promise<MaterializeResult>;
+  /**
+   * What fetching one repository's content costs against the provider's per-minute limit, the
+   * token included, in the provider's own points. Default 1.
+   */
+  contentCost?(connection: ConnectionRef): number;
+}
+
+/** Where a worker gets the read token for the repository of the job it holds. */
+export interface TokenBroker {
+  tokenFor(job: { id: number; workerId: string }): Promise<RepositoryToken>;
+}
+
+/** A resolved state of the control repo: what it is, and how to obtain its files. */
+export interface ControlSnapshot {
+  /** Identifies the content: equal keys mean equal files. */
+  key: string;
+  /** The commit, when the control repo is under version control. */
+  commit?: string;
+  /**
+   * True when the files are someone's working directory: dependencies are already installed
+   * there and nothing is installed by the server.
+   */
+  preinstalled: boolean;
+  /** Put the files under `directory`, or return the directory they already are in. */
+  fetch(directory: string): Promise<string>;
+}
+
+export interface ControlSource {
+  describe(): string;
+  resolve(): Promise<ControlSnapshot>;
+}
+
+export interface CoreDeps {
+  db: Db;
+  log: Logger;
+  /** Scratch space for builds and workspaces. Everything under it may be deleted. */
+  workDir: string;
+}

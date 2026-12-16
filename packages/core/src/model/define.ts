@@ -1,3 +1,4 @@
+import { parseDuration } from "./duration.ts";
 import {
   type CheckResult,
   type Evidence,
@@ -6,8 +7,8 @@ import {
   type ParamsSchema,
   type PassResult,
   PROVIDER_IDS,
-  RECIPE_BRAND,
   type Recipe,
+  RECIPE_BRAND,
   type RecipeDefinition,
   SEVERITIES,
 } from "./types.ts";
@@ -103,6 +104,13 @@ export function defineRecipe<const S extends ParamsSchema | undefined = undefine
     }
   }
 
+  if (def.ttl !== undefined && parseDuration(def.ttl) === undefined) {
+    throw bad("ttl", `must be a duration such as "12h" or "7d", got ${JSON.stringify(def.ttl)}`);
+  }
+  if (inputs.includes("external") && def.ttl === undefined) {
+    throw bad("ttl", 'is required when inputs contains "external": say how long a result stays valid, for example "24h"');
+  }
+
   if (def.params !== undefined && typeof (def.params as { safeParse?: unknown })?.safeParse !== "function") {
     throw bad("params", "must be a schema with a safeParse method (for example a Zod schema)");
   }
@@ -125,7 +133,7 @@ export function defineRecipe<const S extends ParamsSchema | undefined = undefine
     network: network.map((h) => h.toLowerCase()),
     check: def.check,
   };
-  for (const field of ["category", "docsUrl", "providers", "params", "appliesTo", "fix"] as const) {
+  for (const field of ["category", "docsUrl", "providers", "ttl", "params", "appliesTo", "fix"] as const) {
     if (def[field] !== undefined) recipe[field] = def[field];
   }
   return Object.freeze(recipe) as unknown as Recipe;

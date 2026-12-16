@@ -2,6 +2,12 @@
   "name": "@lanterna-rubra/sdk",
   "version": "0.1.0",
   "description": "Lanterna Rubra recipe SDK",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
+    "directory": "packages/sdk"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

@@ -2,6 +2,12 @@
   "name": "@lanterna-rubra/standard-catalog",
   "version": "0.1.0",
   "description": "Lanterna Rubra standard recipe catalog",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
+    "directory": "packages/standard-catalog"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

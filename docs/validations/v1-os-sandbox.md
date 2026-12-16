@@ -1,8 +1,23 @@
 # V1 — OS-level sandbox from an unprivileged container
 
-**Status: not run.** It needs a Linux container runtime. None was running on the machine M0 was
-built on (the Docker CLI is installed; no daemon, and Colima has no instance), and creating a
-virtual machine was not something to do unasked. This validation still gates M1.
+**Status: not run on Linux (2026-12-16).** M1 built the `sandbox` level without waiting for
+this: bubblewrap on Linux, `sandbox-exec` on macOS (`packages/server/src/isolation.ts`), with a
+suite of hostile recipes that tries each escape (`packages/server/test/hostile.test.ts`).
+
+- **macOS: verified.** The suite passes at the `sandbox` level: no network, no reads outside
+  the workspace, no writes inside it, no child processes, no environment.
+- **Linux: written, never executed.** No Linux machine or container runtime was available
+  where M1 was built. The CI job `sandbox-linux` installs bubblewrap, allows unprivileged user
+  namespaces on the runner and runs the whole server suite at the `sandbox` level, failing if
+  the sandbox cannot start; it has not run yet. Two things are known in advance: bubblewrap
+  does not stop a sandboxed process from starting a copy of itself — only the programs it can
+  see are limited, and the job's timeout and memory cap still apply — and Docker's default seccomp profile is likely to refuse the user namespaces bubblewrap
+  needs, which is the question this validation exists to answer.
+- **Consequence:** the Compose files default to `LR_ISOLATION=process`, and the server refuses
+  to start at `sandbox` where the mechanism does not work (R11) rather than run with less.
+
+The procedure below still stands for the part that is open: which mechanism works from inside
+an unprivileged container.
 
 ## Question
 
@@ -38,9 +53,3 @@ Measure start-up overhead per job (median and p95 over 200 runs) against a plain
   default Kubernetes settings, `container` (one short-lived pod or container per job) is the
   default and `sandbox` is documented as requiring a relaxed seccomp profile.
 - The measured overhead, which feeds the worker sizing in SPEC §8.8.
-
-## What M0 does in the meantime
-
-Recipes run in-process behind a serializing transport boundary (decision P1 in
-[m0-tasks.md](../m0-tasks.md)). That is appropriate for `lr` on an author's machine running
-their own organization's recipes, and it is not a security boundary.

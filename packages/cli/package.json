@@ -2,6 +2,12 @@
   "name": "@lanterna-rubra/cli",
   "version": "0.1.0",
   "description": "Lanterna Rubra command line interface (lr)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
+    "directory": "packages/cli"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -13,6 +19,7 @@
   "dependencies": {
     "@lanterna-rubra/core": "workspace:*",
     "@lanterna-rubra/declarative": "workspace:*",
+    "@lanterna-rubra/provider-github": "workspace:*",
     "@lanterna-rubra/sdk": "workspace:*",
     "@lanterna-rubra/standard-catalog": "workspace:*",
     "diff": "^9.0.0",

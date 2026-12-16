@@ -8,7 +8,7 @@ In short: be respectful, assume good faith, criticize ideas and code rather than
 accept that maintainers may edit or remove contributions and comments that do not meet this
 standard.
 
-## Reporting
+## Enforcement
 
-A reporting contact will be named here before the project is opened to outside contributors.
-Reports will be handled confidentially, as the Covenant describes.
+The maintainers enforce this code of conduct at their discretion. The project has no separate
+reporting channel.

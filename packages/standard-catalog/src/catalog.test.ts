@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+
 import { evaluateRepository, MemoryContent, validateCatalog } from "@lanterna-rubra/core";
+
 import { standardRecipes, standardTemplates } from "./index.ts";
 
 test("the standard catalog is structurally valid", () => {
@@ -12,10 +14,15 @@ test("the standard catalog is structurally valid", () => {
     "codeowners-exists",
     "codeowners-members-valid",
     "codeowners-syntax-valid",
+    "default-branch-name",
+    "default-branch-protected",
+    "default-branch-requires-review",
     "gitignore-exists",
     "license-exists",
     "no-large-binaries",
     "readme-exists",
+    "recently-active",
+    "repo-has-description",
     "security-policy-exists",
   ]);
 });
@@ -48,6 +55,24 @@ test("an empty repository fails or blocks on everything that applies, and errors
     "readme-exists": "fail",
     "security-policy-exists": "fail",
   });
-  // Needs the organization directory, which a bare evaluation does not have.
-  expect(report.skipped.map((s) => s.recipeId)).toEqual(["codeowners-members-valid"]);
+  // These need the organization directory or repository settings, which a bare evaluation does not have.
+  expect(report.skipped.map((s) => s.recipeId)).toEqual([
+    "codeowners-members-valid",
+    "default-branch-name",
+    "default-branch-protected",
+    "default-branch-requires-review",
+    "recently-active",
+    "repo-has-description",
+  ]);
+});
+
+test("recipes that read only settings do not ask for repository content", () => {
+  const settingsOnly = standardRecipes.filter((recipe) => !recipe.inputs.includes("content")).map((recipe) => recipe.id);
+  expect(settingsOnly).toEqual([
+    "default-branch-name",
+    "default-branch-protected",
+    "default-branch-requires-review",
+    "recently-active",
+    "repo-has-description",
+  ]);
 });

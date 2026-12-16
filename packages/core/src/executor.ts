@@ -47,9 +47,24 @@ export interface EvaluateOptions {
   timeoutMs?: number;
   now?: Date;
   fetch?: typeof fetch;
+  /**
+   * Where a recipe's context calls go, instead of the in-process host built from the options
+   * above. This is how the sandbox process reaches the worker that holds the data.
+   */
+  transportFor?: (recipe: Recipe) => ContextTransport;
+  /** Inputs this environment can supply. Default: derived from `settings`, `org` and `allowNetwork`. */
+  availableInputs?: readonly InputKind[];
+  /** Called just before a recipe's own code starts to run. */
+  onStart?: (recipeId: string) => void;
+  /** Called with each outcome as soon as it is known. */
+  onOutcome?: (outcome: RecipeOutcome) => void;
 }
 
-export type ErrorKind = "exception" | "timeout" | "invalid_result" | "invalid_params";
+/**
+ * Why an evaluation ended in `error`. The first four are the recipe's doing; `provider` means
+ * the repository could not be obtained, and `infrastructure` that the engine itself failed.
+ */
+export type ErrorKind = "exception" | "timeout" | "invalid_result" | "invalid_params" | "provider" | "infrastructure";
 
 export interface RecipeOutcome {
   recipeId: string;
@@ -203,10 +218,13 @@ export async function evaluateWithInternals(options: EvaluateOptions): Promise<E
   const now = (options.now ?? new Date()).toISOString();
   const loopback = options.transport === "loopback";
 
-  const available = new Set<InputKind>(["content", "clock"]);
-  if (options.settings) available.add("settings");
-  if (options.org) available.add("org");
-  if (options.allowNetwork) available.add("external");
+  const available = new Set<InputKind>(options.availableInputs ?? ["content", "clock"]);
+  if (!options.availableInputs) {
+    if (options.settings) available.add("settings");
+    if (options.org) available.add("org");
+    if (options.allowNetwork) available.add("external");
+  }
+  const transportFor = options.transportFor ?? ((recipe: Recipe) => makeTransport(options.transport, hostFor(recipe, options)));
 
   // Raw status and data per recipe, as dependents see them.
   const known = new Map<string, DependencyResult>(Object.entries(fakeDeps));
@@ -252,6 +270,7 @@ export async function evaluateWithInternals(options: EvaluateOptions): Promise<E
       Object.assign(outcome, extra, { status, durationMs: Math.round(performance.now() - started) });
       known.set(recipe.id, { status, data: outcome.data });
       outcomes.push(outcome);
+      options.onOutcome?.(outcome);
     };
     const fail = (kind: ErrorKind, message: string) => finish("error", { error: { kind, message } });
 
@@ -286,8 +305,9 @@ export async function evaluateWithInternals(options: EvaluateOptions): Promise<E
     if (loopback) payload = roundTrip(payload);
     payloads.set(recipe.id, payload);
 
-    const transport = makeTransport(options.transport, hostFor(recipe, options));
+    const transport = transportFor(recipe);
     const ctx = createCheckContext(payload, transport, logs, recipe.dependsOn);
+    options.onStart?.(recipe.id);
 
     try {
       // 4. Intrinsic applicability.

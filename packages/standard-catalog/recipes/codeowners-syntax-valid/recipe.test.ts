@@ -1,4 +1,5 @@
 import { testRecipe } from "@lanterna-rubra/sdk/testing";
+
 import codeownersExists from "../codeowners-exists/recipe.ts";
 import recipe from "./recipe.ts";
 

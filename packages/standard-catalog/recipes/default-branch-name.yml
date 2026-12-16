@@ -1,0 +1,24 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: default-branch-name
+  version: 1.0.0
+  title: Default branch has the expected name
+  description: >-
+    Tooling, documentation and automation assume one default branch name across the
+    organization. A repository that uses another one breaks those assumptions quietly.
+  severity: low
+  category: conventions
+spec:
+  params:
+    name:
+      type: string
+      default: main
+      description: The expected name of the default branch.
+  check:
+    setting:
+      path: defaultBranch.name
+      equals: "{{params.name}}"
+  failureMessage: >-
+    The default branch is not named "{{params.name}}". Rename it in the repository settings;
+    the provider redirects existing references.

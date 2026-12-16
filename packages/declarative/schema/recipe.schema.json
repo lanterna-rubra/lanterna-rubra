@@ -146,6 +146,19 @@
             ]
           }
         },
+        "network": {
+          "description": "Hosts the recipe may call.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "ttl": {
+          "description": "How long a result that depends on the `external` input stays valid.",
+          "type": "string",
+          "pattern": "^[1-9]\\d*(s|m|h|d|w)$"
+        },
         "params": {
           "type": "object",
           "propertyNames": {
@@ -801,6 +814,82 @@
           ],
           "additionalProperties": false,
           "description": "An assertion about a value inside a structured file."
+        },
+        "setting": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Location in the repository settings, e.g. \"defaultBranch.protected\" or \"visibility\"."
+            },
+            "exists": {
+              "description": "Whether a value must be present at the path.",
+              "type": "boolean"
+            },
+            "equals": {
+              "description": "The value must equal this."
+            },
+            "matches": {
+              "description": "The value must be a string matching this regular expression.",
+              "type": "string"
+            },
+            "oneOf": {
+              "description": "The value must equal one of these.",
+              "minItems": 1,
+              "type": "array",
+              "items": {}
+            },
+            "gt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "gte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "lt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "lte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false,
+          "description": "An assertion about a repository setting. Adds the `settings` input to the recipe."
         },
         "allOf": {
           "description": "Every check must hold.",

@@ -1,0 +1,329 @@
+# Operations
+
+How a running installation behaves, how to read what it tells you, and how to size and change
+it. For bringing one up, see [Installation](installation.md); for every setting,
+[Configuration](configuration.md).
+
+- [What a run does](#what-a-run-does) · [Kinds of run](#kinds-of-run) ·
+  [Reading a run](#reading-a-run)
+- [When something goes wrong](#when-something-goes-wrong)
+- [Roles and deployments](#roles-and-deployments) · [Isolation levels](#isolation-levels)
+- [The provider's rate limits](#the-providers-rate-limits) · [Sizing](#sizing) ·
+  [Storage](#storage)
+- [Upgrading](#upgrading) · [Logs](#logs) · [Troubleshooting](#troubleshooting)
+
+## What a run does
+
+A run goes through five stages. Each is recorded on the run with when it started and finished
+and what it did; a run that is interrupted continues from the stage it was in.
+
+| Stage | What happens |
+|---|---|
+| `catalog` | The control repo is resolved to a commit. If that commit was not built before, its dependencies are installed from the lockfile, every recipe is bundled and the whole catalog is validated. A catalog with any error fails the run here; nothing else changes. |
+| `inventory` | Each connection's repositories are listed with their settings, and the organization's members and teams are read. Repositories that disappeared are marked deleted; their results are kept. |
+| `plan` | For every repository in scope and every recipe, a fingerprint of what the result depends on is compared with the fingerprint of the stored result. Pairs whose fingerprint is unchanged are **carried forward** without any work. The rest become jobs — one per repository. |
+| `evaluate` | Workers take the jobs. A job downloads the repository's default branch at its head commit — only if a stale recipe reads files — evaluates the stale recipes in a separate process, and stores the results. |
+| `finalize` | The run's health is computed and stored; evaluation records past their retention are removed. |
+
+A result is evaluated again when something it declared to depend on changed: the repository's
+head commit (`content`), its settings (`settings`), the organization's members and teams
+(`org`), the date (`clock`), the recipe's `ttl` running out (`external`), the recipe itself, a
+recipe it depends on, or the repository's attributes. Otherwise it is carried forward. A night
+on which nothing changed evaluates nothing and downloads nothing.
+
+## Kinds of run
+
+| Kind | Started by | What it evaluates |
+|---|---|---|
+| `incremental` | The schedule; `lr server run`; `POST /runs` | What changed. |
+| `full` | The schedule, when the last full run is `schedule.fullRunEveryDays` old; the first run of a new installation; `lr server run --full` | Everything, ignoring fingerprints. Every result that was about to be carried forward is compared with its fresh evaluation; a difference is a **cache inconsistency**. |
+| `rescan` | `lr server rescan <repository>`; `POST /repositories/{id}/rescan` | Every recipe on one repository. |
+| `recipe` | `POST /recipes/{id}/run` | One recipe, and the recipes that depend on it, on every repository. |
+
+One run is in progress at a time. A run that is asked for meanwhile waits. A scheduled run that
+comes due while another is still in progress is recorded as `skipped` and not made up for.
+
+## Reading a run
+
+`lr server status`, or `GET /api/v1/runs/{id}`. The `health` of a finished run:
+
+| Field | Meaning |
+|---|---|
+| `repositories.inScope` | Repositories that are evaluated at all. |
+| `repositories.planned` | Repositories that had work to do in this run. |
+| `repositories.evaluated` / `failed` | Of those, how many were completed, and how many were given up — see below. |
+| `repositories.carriedForward` | Repositories with nothing to do. |
+| `pairs` | The same in (repository, recipe) pairs: `total`, `stale`, `carriedForward`. |
+| `downloads` | Repository archives fetched. |
+| `evaluations` | Evaluations made, by status. |
+| `errors` | Evaluations that ended in `error`, by kind. |
+| `suspendedRecipes` | Recipes the circuit breaker stopped. |
+| `inconsistencies` | Per recipe, how many carried-forward results a full run or rescan found wrong. |
+| `inventoryErrors` | Connections whose inventory could not be read. |
+| `apiCalls` | Per connection, requests made to the provider, by kind. |
+| `durationsMs` | Time spent per stage. |
+
+A healthy night has `failed: 0`, no `errors`, no `suspendedRecipes` and no `inconsistencies`.
+
+**A cache inconsistency means a recipe's result depends on something it did not declare** —
+most often a recipe that reads the date without `clock`, or calls another system without
+`external`. The entry names the recipe; fix its `inputs`.
+
+## When something goes wrong
+
+The rule throughout: **one bad thing costs only itself, and a failure never replaces good data
+with nothing.**
+
+| What happens | What the installation does |
+|---|---|
+| A recipe throws, times out or returns nonsense | That evaluation is `error` with the reason; the other recipes of the repository are unaffected. |
+| A recipe errors on many repositories | After `circuitBreaker.minSample` evaluations with more than `circuitBreaker.errorRatio` of them errors, the recipe — and what depends on it — is **suspended** for the rest of the run. Its earlier results stay. |
+| A repository cannot be downloaded | The job is retried with a growing delay, up to `execution.maxAttempts`. Then the recipes that needed files get `error` of kind `provider`; recipes that read only settings are evaluated all the same. The repository counts as `failed` in the run. |
+| A repository is larger than `execution.maxArchiveMb`, or its archive is malformed | The same, without retries. |
+| The provider's rate limit is reached | Work on that connection pauses until the limit resets. Nothing fails. |
+| A worker dies | Its jobs are taken by other workers once their lease runs out — about a minute. Results already stored are not evaluated again. |
+| A job kills every worker that touches it | After `execution.maxAttempts` starts it is given up, with `error` of kind `infrastructure`. |
+| The scheduler dies | Another scheduler, if one is running, takes over when the lease runs out and continues the run from its current stage. Otherwise the run continues when the scheduler is back. |
+| The database is unreachable | Everything waits and retries. No state is kept outside the database. |
+| The control repo is invalid | The run fails in `catalog`. The API keeps serving the results of the last good run. |
+| The inventory of a connection cannot be read | That connection keeps its previous inventory for this run; the run goes on, and `inventoryErrors` names it. |
+
+## Roles and deployments
+
+`lanterna-rubra` is one executable; its first argument says which part of the server it is.
+
+| Role | What it does | Holds |
+|---|---|---|
+| `scheduler` | Starts runs and drives them through their stages. Issues repository tokens to workers. | The provider credentials. |
+| `worker` | Evaluates repositories. | Nothing but the database address and the shared secret. |
+| `api` | Serves the REST API. Never talks to the provider, never runs a recipe. | The API tokens. |
+| `migrate` | Brings the database schema up to date, then exits. | |
+| `all` | Scheduler, worker and API in one process; migrates at start-up. | Everything. |
+
+Two deployments are provided in [`deploy/compose`](../deploy/compose):
+
+- **`compose.yml`** — one `all` container and PostgreSQL. The place to start.
+- **`compose.roles.yml`** — `migrate`, one `scheduler`, any number of `worker`s
+  (`--scale worker=N`) and one `api`. The roles share nothing but the database; workers also
+  need to reach the scheduler, to ask for tokens.
+
+More than one scheduler may run: one leads, the others stand by and take over within about
+half a minute if it disappears. More than one `api` process may run behind a load balancer.
+
+Every process answers `GET /healthz` (it is up) and `GET /readyz` (it can reach a database with
+a current schema); `lanterna-rubra healthcheck` asks the latter from inside a container.
+
+## Isolation levels
+
+Recipes are code, and the repositories they read are not under your control. Each repository is
+evaluated in a **separate process** that is started for it and ends with it. At every level:
+
+- the process has **no credentials** — no provider token, no database address — and an empty
+  environment;
+- it gets the repository's files, settings and organization data **from the worker**, on
+  request, and `ctx.http` requests are made by the worker, only to hosts the recipe declares;
+- the worker enforces the time limits and stops a process that exceeds its memory limit;
+- what a recipe returns is checked, cut to size, and scanned for secrets before it is stored.
+
+What differs is what the operating system lets that process do besides.
+
+| | `process` | `sandbox` |
+|---|---|---|
+| Open network connections | **yes** | no |
+| Read files outside the recipe protocol | **whatever the worker's user can read** | system libraries and the executable only |
+| Write files | **wherever the worker's user can write** | nowhere |
+| Start other programs | **yes** | no |
+
+**`process` is not a security boundary.** A hostile recipe, or a recipe tricked by a hostile
+repository, can read what the worker's operating-system user can read. Use it when recipes are
+reviewed like the rest of your code and the worker holds nothing else of value — which is the
+case for a `worker` container in `compose.roles.yml`, less so for an `all` container, which
+holds the App's key.
+
+**`sandbox`** uses the operating system's own mechanism: `sandbox-exec` on macOS, and
+[bubblewrap](https://github.com/containers/bubblewrap) on Linux, where the process runs in new
+namespaces with no network, a read-only view of the system libraries and the executable, and
+no capabilities. A worker that is told to use `sandbox` and cannot — bubblewrap is missing, or
+is not allowed to create namespaces — **refuses to start** and says why; it never falls back
+silently.
+
+Things to know:
+
+- **In a container, `sandbox` usually needs a change to the container's security settings.**
+  bubblewrap creates user namespaces, which Docker's default seccomp profile does not permit.
+  The image contains bubblewrap; whether it works under your runtime's settings is shown at
+  start-up. The Compose files therefore default to `LR_ISOLATION=process`. This combination has
+  not been validated by the project yet ([validation V1](validations/v1-os-sandbox.md)).
+- **On Linux the sandbox does not stop a recipe from forking copies of itself.** The copies are
+  as confined as the original, and the memory and time limits apply to all of them together.
+- **The memory limit is enforced by the worker**, which measures the process a few times a
+  second. A recipe can exceed it briefly before it is stopped.
+- **The recipes of one repository share one process.** The sandbox protects the installation
+  from recipes, not recipes from each other.
+- **Building the catalog** installs the control repo's dependencies in the scheduler, exactly as
+  the lockfile lists them and without running any package's install scripts. The scheduler's
+  own network access is not restricted by the server; if the registry must be the only
+  reachable host, enforce that in your network.
+
+Set `execution.isolation: sandbox` in `lanterna-rubra.yml` to make the control repo insist: a
+worker at `process` then refuses its jobs.
+
+## The provider's rate limits
+
+GitHub limits an App installation in two ways, and the server respects both without being told.
+
+**Per hour.** An installation may make 5,000 requests an hour, plus 50 for each repository and
+each organization member beyond twenty, up to 12,500; GraphQL has a budget of the same size in
+points.[^limits] The server reads the remaining budget from every response. When it runs out,
+work on that connection pauses until the hour's window starts afresh, then continues; the run
+record shows the requests made, and the connection shows the state of its budget.
+
+**Per minute.** GitHub also allows no more than 900 "points" a minute, where a read costs 1 and
+a write 5.[^limits] Evaluating a repository costs 6: creating its token (a write) and
+downloading its files (a read). The scheduler therefore hands out tokens at a measured pace —
+`LR_PROVIDER_POINTS_PER_MINUTE`, default 700, per connection. This is what bounds a large run:
+
+| | Requests | At the default pace |
+|---|---|---|
+| Inventory of 10,000 repositories | 100 GraphQL queries of 3 points each, 100 requests for attributes, a handful for members and teams | under a minute |
+| Evaluating one repository | 1 token + 1 download = 6 points | 116 repositories a minute |
+| A night with 1,000 changed repositories | 1,000 + 1,000 | 9 minutes |
+| A full run of 10,000 repositories | 10,000 + 10,000 | 86 minutes |
+
+A full run of 10,000 repositories makes 10,000 downloads. An installation with that many
+repositories has the maximum hourly budget of 12,500 by GitHub's rule, and the per-minute pace
+spreads the downloads at about 7,000 an hour, so the run fits without pausing. Should an
+hourly budget run out all the same, the run pauses until the next hour and then continues.
+
+Repositories whose stale recipes read only settings are never downloaded and cost nothing here.
+
+With several schedulers, the pace applies to each; only the leading one hands out tokens in
+practice, since workers are pointed at one address.
+
+[^limits]: [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+    and [for the GraphQL API](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api),
+    as published in December 2026. GitHub does not publish a limit for creating installation
+    tokens specifically; the server treats it as any other write.
+
+## Sizing
+
+How long a run takes is decided by two things, and for a GitHub organization of any size the
+first one wins.
+
+**The provider's pace.** With a GitHub App, at the default pace, the server fetches 116
+repositories a minute. That is the ceiling however many workers there are.
+
+| Repositories with something to evaluate | Time |
+|---|---|
+| 100 (a quiet night in a large organization) | a minute |
+| 1,000 | 9 minutes |
+| 10,000 (a full run) | 86 minutes |
+
+**The engine.** Measured against a stand-in for GitHub that answers immediately, on one
+11-core laptop that also ran PostgreSQL, with four workers of four jobs each and 200 recipes
+in the catalog ([the record](validations/m1-scale.md)):
+
+| | |
+|---|---|
+| Evaluating a repository | about 22 a second: 1,300 a minute |
+| A night on which nothing changed, 10,000 repositories | 3 seconds, no downloads |
+| A night with 1% changed | 8 seconds |
+| A night with 10% changed | 49 seconds |
+| A full run of 10,000 repositories × 200 recipes | 7.5 minutes |
+| Deciding what is stale among 2 million results | under 3 seconds |
+| An API request during a full run | 3 ms median, 10 ms at the 95th percentile |
+| Starting the sandbox process of a job | about 60 ms |
+
+So the engine is some eleven times faster than GitHub lets it fetch, and what follows from
+that is simple:
+
+- **One `all` container is enough** for an organization of thousands of repositories. Its four
+  job slots already evaluate faster than the pace allows on repositories of ordinary size.
+- **Add workers when recipes are slow or repositories are large**, not when there are many
+  repositories. A job holds a slot for as long as it downloads, unpacks and evaluates one
+  repository; if that takes a few seconds, sixteen slots keep up with the pace, and more are
+  idle. `lr server status` shows which it is: jobs waiting for a slot (`queued` stays high while
+  `active` equals the number of slots), or for the provider (`active` stays below the number
+  of slots while `queued` drains at the pace).
+- **Memory:** a worker needs its own 150 MB or so, plus what the recipes of each job in
+  progress use — bounded by `execution.memoryLimitMb` per job, and in practice a small part of
+  it. Unpacking does not hold the repository in memory: a 2 GB archive is unpacked with 70 MB
+  ([the record](validations/v5-archive.md)).
+- **Disk:** a worker holds, under `LR_WORK_DIR`, the unpacked repositories of the jobs in
+  progress and nothing else. Size it as slots × the largest repository you evaluate;
+  `execution.maxArchiveMb` bounds the latter.
+- **The scheduler and the API server** are small: a few hundred megabytes of memory, and CPU
+  only while a run is planned.
+
+The measurements are of one machine and of small generated repositories; treat them as an
+order of magnitude. The Linux sandbox has not been measured yet.
+
+## Storage
+
+PostgreSQL holds everything. Measured at 10,000 repositories × 200 recipes, which is 1.9
+million results:
+
+| | Size |
+|---|---|
+| After the first full run | 1.9 GB |
+| Each night with 1% of repositories changed | + 11 MB |
+| Each night on which nothing changed | nothing but the run's own record |
+| Each full run | + 700 MB, until retention removes it |
+
+The size follows the number of results — repositories × recipes — so 1,000 repositories with
+the same catalog need a tenth of it.
+
+What the tables are, in order of size:
+
+| Table | Holds | Grows with |
+|---|---|---|
+| `evaluation` | One record per evaluation that actually ran: status, duration, the recipe's log lines. | What is evaluated. Rows older than `retention.evaluationDays` (default 90) are removed at the end of every run. |
+| `result_state` | The current result of every (repository, recipe) pair, with its evidence. | Repositories × recipes. Updated in place. |
+| `result_transition` | One row for every time a result changed status. The history. | Changes of status. Never pruned: it is what past states are reconstructed from. |
+| `repository`, `catalog_version`, `run`, `job` and the rest | Inventory, catalogs, runs, and one small row per repository a run evaluated. | Slowly: about 5 MB for a full run of 10,000 repositories. |
+
+Full runs are what to watch. A full run evaluates every pair and writes an `evaluation` row
+for each, changed or not; with the default of one full run a week and 90 days of retention,
+thirteen of them are kept at a time — about 9 GB at the scale above, against 2 GB for
+everything else. To keep less, lower `retention.evaluationDays`: the records are diagnostic
+(how long an evaluation took, what the recipe logged), and neither the current results nor
+their history depend on them.
+
+Plan for PostgreSQL's ordinary overhead on top: `result_state` is updated in place, which
+leaves space that autovacuum reclaims for reuse rather than returning it to the disk.
+
+Back up the database as any PostgreSQL database. Nothing else is state: workers and schedulers
+can be discarded and started afresh at any time. A database that is lost can also be rebuilt
+by a full run — current results come back; the history of when they changed does not.
+
+## Upgrading
+
+1. Stop the processes. A run in progress is left as it is.
+2. Run `lanterna-rubra migrate` with the new version. (`all` does this itself at start-up.)
+3. Start the new version. The run continues from the stage it was in; jobs that were being
+   evaluated are evaluated again.
+
+A process other than `all` refuses to start against a database whose schema is behind, and says
+so. After an upgrade, every result is evaluated again on the next run: the version of the
+engine is part of every recipe's digest, so that a change in the engine can never leave a stale
+result standing.
+
+## Logs
+
+Every process writes one JSON object per line to standard output: `time`, `level`, `message`,
+and whatever identifies the subject — `run`, `job`, `repository`, `recipe`, `worker`,
+`connection`. To follow one run: filter on `run`. Tokens and keys are removed from everything
+that is logged or stored, and a recipe's own output is kept with its evaluation record
+(`GET /evaluations`), not in the server's log.
+
+## Troubleshooting
+
+| Symptom | Where to look |
+|---|---|
+| A run stays in `evaluate` | `lr server status`: are there workers? Is the queue moving? A connection paused for its rate limit shows in `GET /connections`. |
+| Many `error` results of kind `provider` | The run's `apiCalls` and the worker logs for `repository`: the App may have lost access, or repositories exceed `execution.maxArchiveMb`. |
+| Many `error` results of kind `infrastructure` | The worker logs. With "isolation level" in the message: the worker's level is below what the control repo requires. |
+| A recipe is in `suspendedRecipes` | `GET /evaluations?recipeId=<id>&status=error` shows the error and the recipe's own log output. |
+| A result looks stale | `lr server rescan <repository>`. If the fresh result differs, the run's `inconsistencies` names the recipe whose `inputs` are incomplete. |
+| Results differ from `lr run` on a checkout | A checkout has untracked files and no settings; the server sees a commit. Compare with `lr run --repo <url>`, which evaluates exactly what the server does. |
+| Nothing happens at night | `GET /runs?status=skipped`: an earlier run may still have been in progress. `GET /catalog-versions/<latest>` shows the schedule in force. |

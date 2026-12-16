@@ -1,6 +1,7 @@
 import type { CheckContext, Evidence } from "@lanterna-rubra/core/model";
-import { type ParseError, parse as parseJsonc, printParseErrorCode } from "jsonc-parser";
+import { parse as parseJsonc, type ParseError, printParseErrorCode } from "jsonc-parser";
 import { parse as parseYaml } from "yaml";
+
 import { interpolate } from "./interpolate.ts";
 import { deepEqual, getAtPath, parseDocumentPath } from "./paths.ts";
 import type { CheckNode } from "./schema.ts";
@@ -49,7 +50,7 @@ function lineOf(text: string, index: number): number {
   return line;
 }
 
-type Assertion = NonNullable<CheckNode["jsonPath"]>;
+type Assertion = Omit<NonNullable<CheckNode["jsonPath"]>, "file">;
 
 /** What is wrong with the value, or null when every operator holds. */
 function assertValue(assertion: Assertion, value: unknown): string | null {
@@ -87,7 +88,12 @@ function assertValue(assertion: Assertion, value: unknown): string | null {
   return null;
 }
 
-async function evaluatePath(format: Format, raw: Assertion, ctx: CheckContext<unknown>, scope: Scope): Promise<NodeResult> {
+async function evaluatePath(
+  format: Format,
+  raw: NonNullable<CheckNode["jsonPath"]>,
+  ctx: CheckContext<unknown>,
+  scope: Scope,
+): Promise<NodeResult> {
   const assertion = interpolate(raw, scope);
   const text = await readIfExists(ctx, assertion.file);
   if (text === null) return failed(`File not found: ${assertion.file}`, [{ path: assertion.file, detail: "file not found" }]);
@@ -101,6 +107,13 @@ async function evaluatePath(format: Format, raw: Assertion, ctx: CheckContext<un
   const problem = assertValue(assertion, getAtPath(document, parseDocumentPath(assertion.path)));
   if (problem === null) return OK;
   return failed(`${assertion.file}: ${assertion.path} ${problem}`, [{ path: assertion.file, detail: `${assertion.path} ${problem}` }]);
+}
+
+async function evaluateSetting(raw: NonNullable<CheckNode["setting"]>, ctx: CheckContext<unknown>, scope: Scope): Promise<NodeResult> {
+  const assertion = interpolate(raw, scope);
+  const problem = assertValue(assertion, getAtPath(await ctx.settings.get(), parseDocumentPath(assertion.path)));
+  if (problem === null) return OK;
+  return failed(`Setting ${assertion.path} ${problem}`, [{ detail: `${assertion.path} ${problem}` }]);
 }
 
 type FileMatch = NonNullable<CheckNode["fileMatches"]>;
@@ -122,7 +135,7 @@ async function evaluateMatch(raw: FileMatch, mustMatch: boolean, ctx: CheckConte
 
 /** A short description of what a check requires, for messages about combinators. */
 export function describeCheck(node: CheckNode): string {
-  const describeAssertion = (a: Assertion) => {
+  const describeAssertion = (a: Assertion & { file?: string }) => {
     const parts: string[] = [];
     if (a.exists !== undefined) parts.push(a.exists ? "exists" : "is absent");
     if (a.equals !== undefined) parts.push(`equals ${show(a.equals)}`);
@@ -136,7 +149,7 @@ export function describeCheck(node: CheckNode): string {
     ] as const) {
       if (a[operator] !== undefined) parts.push(`${sign} ${a[operator]}`);
     }
-    return `${a.file}: ${a.path} ${parts.join(" and ")}`;
+    return `${a.file === undefined ? "setting" : `${a.file}:`} ${a.path} ${parts.join(" and ")}`;
   };
   if (node.fileExists !== undefined) return `${node.fileExists} exists`;
   if (node.fileAbsent !== undefined) return `${node.fileAbsent} is absent`;
@@ -145,6 +158,7 @@ export function describeCheck(node: CheckNode): string {
   if (node.jsonPath) return describeAssertion(node.jsonPath);
   if (node.yamlPath) return describeAssertion(node.yamlPath);
   if (node.tomlPath) return describeAssertion(node.tomlPath);
+  if (node.setting) return describeAssertion(node.setting);
   if (node.allOf) return `all of (${node.allOf.map(describeCheck).join("; ")})`;
   if (node.anyOf) return `any of (${node.anyOf.map(describeCheck).join(" | ")})`;
   if (node.not) return `not (${describeCheck(node.not)})`;
@@ -171,6 +185,7 @@ async function evaluateBare(node: CheckNode, ctx: CheckContext<unknown>, scope: 
   if (node.jsonPath) return evaluatePath("json", node.jsonPath, ctx, scope);
   if (node.yamlPath) return evaluatePath("yaml", node.yamlPath, ctx, scope);
   if (node.tomlPath) return evaluatePath("toml", node.tomlPath, ctx, scope);
+  if (node.setting) return evaluateSetting(node.setting, ctx, scope);
 
   if (node.allOf) {
     const results: NodeResult[] = [];

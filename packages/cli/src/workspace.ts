@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+
 import {
   type AttributeValue,
   type Catalog,
@@ -14,6 +15,7 @@ import {
 import { compileRecipe } from "@lanterna-rubra/declarative";
 import { standardRecipes, standardTemplates } from "@lanterna-rubra/standard-catalog";
 import { parse as parseYaml } from "yaml";
+
 import { UsageError } from "./io.ts";
 
 export const CONFIG_FILE = "lanterna-rubra.yml";

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
+
 import {
   type ChangeSet,
-  type FixOptions,
   fail,
+  type FixOptions,
   generateFix,
-  MemoryContent,
   mapTemplates,
+  MemoryContent,
   pass,
   type Recipe,
   renderTemplate,

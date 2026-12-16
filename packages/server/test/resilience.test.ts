@@ -1,0 +1,449 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+
+import { MemoryProvider } from "@lanterna-rubra/core";
+import { FakeGitHub, generateEstate } from "@lanterna-rubra/provider-github/fake";
+import { createRun, getRun, type RunRow } from "@lanterna-rubra/store";
+
+import { createApp } from "../src/api/app.ts";
+import { BrokerRefusedError, httpBroker, issueToken, Pacer } from "../src/broker.ts";
+import { Scheduler } from "../src/scheduler.ts";
+import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
+import { githubKit, rateLimitReporter } from "../src/wiring.ts";
+import { appKeys, INTERNAL_TOKEN, until } from "./support.ts";
+
+const slow = (ms: number) => `export default {
+  id: "slow-check", version: "1.0.0", title: "Slow check", description: "Takes a while.", severity: "low", inputs: ["content"],
+  async check(ctx) {
+    await new Promise((resolve) => setTimeout(resolve, ${ms}));
+    return (await ctx.files.exists("README.md")) ? { status: "pass" } : { status: "fail", message: "No README" };
+  },
+};
+`;
+const throws = `export default {
+  id: "always-throws", version: "1.0.0", title: "Always throws", description: "Broken.", severity: "low", inputs: ["settings"],
+  async check() { throw new Error("this recipe is broken"); },
+};
+`;
+const settingsOnly = `apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata: { id: is-private, version: 1.0.0, title: Repository is private, description: Private only., severity: low }
+spec:
+  check:
+    setting: { path: visibility, equals: private }
+  failureMessage: Not private
+`;
+
+const estate = (count: number) =>
+  new MemoryProvider("acme", {
+    repositories: Array.from({ length: count }, (_, index) => ({
+      name: `repo-${String(index).padStart(2, "0")}`,
+      files: (index % 2 === 0 ? { "README.md": "# hi" } : { "main.go": "package main" }) as Record<string, string>,
+      settings: { visibility: "private" } as never,
+    })),
+  });
+
+let installation: TestInstallation | undefined;
+let control: string | undefined;
+const cleanup: Array<() => Promise<unknown>> = [];
+afterEach(async () => {
+  for (const step of cleanup.splice(0)) await step().catch(() => {});
+  await installation?.close();
+  installation = undefined;
+  if (control) await rm(control, { recursive: true, force: true });
+});
+
+/** Start a run and keep a scheduler working on it in the background. */
+function drive(target: TestInstallation, scheduler = target.scheduler) {
+  let stopped = false;
+  const loop = (async () => {
+    while (!stopped) {
+      await scheduler.tick().catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  })();
+  return {
+    stop: async () => {
+      stopped = true;
+      await loop;
+    },
+  };
+}
+const doneJobs = async (target: TestInstallation, runId: number) =>
+  Number(
+    (
+      await target.db
+        .selectFrom("job")
+        .select((eb) => eb.fn.countAll<number>().as("n"))
+        .where("run_id", "=", runId)
+        .where("status", "=", "done")
+        .executeTakeFirstOrThrow()
+    ).n,
+  );
+const finishedRun = (target: TestInstallation, runId: number) =>
+  until(async () => {
+    const run = (await getRun(target.db, runId)) as RunRow;
+    return run.status === "completed" || run.status === "failed" ? run : undefined;
+  }, 90_000);
+const evaluationsPerPair = async (target: TestInstallation, runId: number) =>
+  (
+    await target.db
+      .selectFrom("evaluation")
+      .select(["repository_id", "recipe_id", (eb) => eb.fn.countAll<number>().as("n")])
+      .where("run_id", "=", runId)
+      .groupBy(["repository_id", "recipe_id"])
+      .execute()
+  ).map((row) => Number(row.n));
+
+describe("a run survives what goes wrong around it", () => {
+  test("a worker that is killed mid-run loses nothing and repeats nothing that was finished", async () => {
+    control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "recipes/slow-check.ts": slow(150),
+    });
+    installation = await testInstallation({
+      control,
+      kit: providerKit({ main: estate(16) }),
+      workers: 2,
+      worker: { concurrency: 2, leaseMs: 900 },
+    });
+    const run = await createRun(installation.db, { kind: "incremental", trigger: "api" });
+    const driver = drive(installation);
+    await until(async () => (await doneJobs(installation as TestInstallation, run.id)) >= 3);
+    const victim = installation.workers[0] as TestInstallation["workers"][number];
+    await victim.kill();
+    const inFlight = await installation.db
+      .selectFrom("job")
+      .select("id")
+      .where("run_id", "=", run.id)
+      .where("worker_id", "=", victim.id)
+      .where("status", "=", "active")
+      .execute();
+
+    const finished = await finishedRun(installation, run.id);
+    await driver.stop();
+    expect(finished.status).toBe("completed");
+    expect((finished.health as { repositories: object }).repositories).toMatchObject({ planned: 16, evaluated: 16, failed: 0 });
+    // Exactly one evaluation per pair: finished repositories were not evaluated again, and the
+    // ones the dead worker held were evaluated once, by the other worker.
+    const counts = await evaluationsPerPair(installation, run.id);
+    expect(counts).toEqual(Array(16).fill(1));
+    expect(inFlight.length).toBeGreaterThan(0);
+    const rescued = await installation.db
+      .selectFrom("job")
+      .select(["attempts", "worker_id"])
+      .where(
+        "id",
+        "in",
+        inFlight.map((job) => job.id),
+      )
+      .execute();
+    expect(rescued.every((job) => job.attempts === 2 && job.worker_id !== victim.id)).toBe(true);
+  }, 120_000);
+
+  test("a worker that joins mid-run takes its share; one that is asked to stop finishes what it holds", async () => {
+    control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "recipes/slow-check.ts": slow(120),
+    });
+    installation = await testInstallation({ control, kit: providerKit({ main: estate(16) }), workers: 1, worker: { concurrency: 1 } });
+    const run = await createRun(installation.db, { kind: "incremental", trigger: "api" });
+    const driver = drive(installation);
+    await until(async () => (await doneJobs(installation as TestInstallation, run.id)) >= 2);
+    const joined = await installation.addWorker({ concurrency: 3 });
+    await until(async () => joined.completed >= 2);
+    const first = installation.workers[0] as TestInstallation["workers"][number];
+    await first.stop();
+    // Nothing was left behind by the worker that stopped.
+    expect(
+      await installation.db.selectFrom("job").select("id").where("worker_id", "=", first.id).where("status", "=", "active").execute(),
+    ).toEqual([]);
+    const finished = await finishedRun(installation, run.id);
+    await driver.stop();
+    expect(finished.status).toBe("completed");
+    expect(await evaluationsPerPair(installation, run.id)).toEqual(Array(16).fill(1));
+    expect(first.completed + joined.completed).toBe(16);
+  }, 120_000);
+
+  test("a scheduler that disappears is replaced, and the run continues from where it was", async () => {
+    control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "recipes/slow-check.ts": slow(150),
+    });
+    const provider = estate(14);
+    installation = await testInstallation({
+      control,
+      kit: providerKit({ main: provider }),
+      workers: 1,
+      worker: { concurrency: 2 },
+      scheduler: { leaseMs: 800, tickMs: 20, pollMs: 20 },
+    });
+    const run = await createRun(installation.db, { kind: "incremental", trigger: "api" });
+    const first = drive(installation);
+    await until(async () => (await doneJobs(installation as TestInstallation, run.id)) >= 2);
+    const before = (await getRun(installation.db, run.id)) as RunRow;
+    const inventoryCalls = provider.requests.inventory;
+    await installation.scheduler.kill();
+    await first.stop();
+    expect(((await getRun(installation.db, run.id)) as RunRow).status).toBe("running");
+
+    const standby = new Scheduler(installation.deps, { leaseMs: 800, tickMs: 20, pollMs: 20 });
+    // The lease of the scheduler that vanished is still valid: nobody else may lead yet.
+    expect(await standby.tick()).toBe("standby");
+    const second = drive(installation, standby);
+    const finished = await finishedRun(installation, run.id);
+    await second.stop();
+    expect(finished.status).toBe("completed");
+    // The stages that were done stayed done: same records, no second inventory, no second plan.
+    expect(finished.stages.catalog).toEqual(before.stages.catalog as never);
+    expect(finished.stages.inventory).toEqual(before.stages.inventory as never);
+    expect(finished.stages.plan).toEqual(before.stages.plan as never);
+    expect(provider.requests.inventory).toBe(inventoryCalls);
+    expect(await evaluationsPerPair(installation, run.id)).toEqual(Array(14).fill(1));
+    expect(
+      installation.logs.filter((line) => line.message === "stage started" && line.stage === "evaluate").map((line) => line.resumed),
+    ).toEqual([false, true]);
+  }, 120_000);
+
+  test("losing every database connection mid-run delays the run and loses nothing", async () => {
+    control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "recipes/slow-check.ts": slow(120),
+    });
+    installation = await testInstallation({
+      control,
+      kit: providerKit({ main: estate(16) }),
+      workers: 2,
+      worker: { concurrency: 2, leaseMs: 900 },
+    });
+    const run = await createRun(installation.db, { kind: "incremental", trigger: "api" });
+    const driver = drive(installation);
+    await until(async () => (await doneJobs(installation as TestInstallation, run.id)) >= 3);
+    const killed = await installation.database.terminateConnections();
+    expect(killed).toBeGreaterThan(0);
+
+    const finished = await finishedRun(installation, run.id);
+    await driver.stop();
+    expect(finished.status).toBe("completed");
+    expect((finished.health as { repositories: object }).repositories).toMatchObject({ evaluated: 16, failed: 0 });
+    expect(await evaluationsPerPair(installation, run.id)).toEqual(Array(16).fill(1));
+  }, 120_000);
+
+  test("a repository that cannot be fetched and a recipe that always throws do not fail the run", async () => {
+    control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml(
+        "catalog:\n  standard: false\nexecution:\n  maxAttempts: 2\ncircuitBreaker:\n  minSample: 5\n  errorRatio: 0.2\n",
+      ),
+      "recipes/slow-check.ts": slow(1),
+      "recipes/always-throws.ts": throws,
+      "recipes/is-private.yml": settingsOnly,
+    });
+    const provider = estate(14);
+    provider.unavailable.add("repo-03");
+    installation = await testInstallation({ control, kit: providerKit({ main: provider }), workers: 1, worker: { concurrency: 1 } });
+    const run = await installation.run();
+    expect(run.status).toBe("completed");
+    const health = run.health as { repositories: Record<string, number>; errors: Record<string, number>; suspendedRecipes: string[] };
+    expect(health.repositories).toMatchObject({ planned: 14, evaluated: 13, failed: 1 });
+    expect(health.suspendedRecipes).toEqual(["always-throws"]);
+
+    const rows = await installation.db
+      .selectFrom("result_state")
+      .innerJoin("repository", "repository.id", "result_state.repository_id")
+      .select(["repository.name", "recipe_id", "raw_status", "error"])
+      .execute();
+    const of = (name: string, recipeId: string) => rows.find((row) => row.name === name && row.recipe_id === recipeId);
+    // The provider's failure is recorded as such, after the retries, on the recipes that needed content...
+    expect(of("repo-03", "slow-check")).toMatchObject({ raw_status: "error", error: { kind: "provider" } });
+    expect(of("repo-03", "slow-check")?.error?.message).toContain("repo-03");
+    // ...while the recipe that reads only settings was evaluated all the same.
+    expect(of("repo-03", "is-private")).toMatchObject({ raw_status: "pass" });
+    const job = await installation.db
+      .selectFrom("job")
+      .select(["status", "attempts", "last_error"])
+      .where("run_id", "=", run.id)
+      .where("status", "=", "dead")
+      .executeTakeFirstOrThrow();
+    expect(job).toMatchObject({ status: "dead", attempts: 2 });
+
+    // The broken recipe was stopped once it had erred on five evaluations; the rest of the
+    // estate never ran it, and nothing else was suspended — provider errors do not count.
+    const thrown = rows.filter((row) => row.recipe_id === "always-throws");
+    expect(thrown.length).toBeGreaterThanOrEqual(5);
+    expect(thrown.length).toBeLessThan(14);
+    expect(thrown.every((row) => row.raw_status === "error" && row.error?.kind === "exception")).toBe(true);
+    expect(rows.filter((row) => row.recipe_id === "is-private").length).toBe(14);
+    expect(installation.logs.some((line) => String(line.message).startsWith("recipe suspended") && line.recipe === "always-throws")).toBe(
+      true,
+    );
+    expect(health.errors).toEqual({ exception: thrown.length, provider: 1 });
+  }, 120_000);
+
+  test("when the provider's rate limit runs out, jobs wait for it instead of failing, and the limit is never exceeded", async () => {
+    const fake = new FakeGitHub({ owner: "acme", rateLimit: { core: 30, graphql: 5000 }, rateWindowMs: 2_000 }).start();
+    cleanup.push(() => fake.stop());
+    generateEstate(fake, 45);
+    control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "recipes/slow-check.ts": slow(1),
+    });
+    installation = await testInstallation({
+      control,
+      kit: (db) =>
+        githubKit({ credentials: { kind: "token", token: "fake-personal-token" }, apiUrl: fake.url, onRateLimit: rateLimitReporter(db) }),
+      workers: 2,
+      worker: { concurrency: 3 },
+    });
+    const run = await installation.run();
+    expect(run.status).toBe("completed");
+    const health = run.health as { repositories: Record<string, number>; errors: object; apiCalls: Record<string, Record<string, number>> };
+    // 45 generated repositories, none of them archived or a fork at this size.
+    expect(health.repositories).toMatchObject({ planned: 45, evaluated: 45, failed: 0 });
+    expect(health.errors).toEqual({});
+    // More archives than one window allows were downloaded, so the run waited at least once...
+    expect(fake.requests["rest.tarball"]).toBe(45);
+    expect(installation.logs.some((line) => String(line.message).startsWith("rate limit reached"))).toBe(true);
+    // ...and the provider never had to refuse a request.
+    expect(fake.requests.rate_limited ?? 0).toBe(0);
+    const connection = await installation.db
+      .selectFrom("connection")
+      .select(["rate_limits", "paused_until"])
+      .where("id", "=", "main")
+      .executeTakeFirstOrThrow();
+    expect(connection.rate_limits.core).toMatchObject({ limit: 30 });
+    expect(connection.paused_until).not.toBeNull();
+    expect(health.apiCalls.main?.["content.archive"]).toBe(45);
+  }, 180_000);
+});
+
+describe("pacing", () => {
+  test("no minute sees more than a quarter over the budget, however the requests arrive", () => {
+    let now = 1_000_000;
+    const pacer = new Pacer(700, () => now);
+    const granted: number[] = [];
+    // Ten minutes of a crowd of workers asking as fast as they can, 6 points a time.
+    for (; now < 1_000_000 + 600_000; now += 20) if (pacer.take("main", 6) === undefined) granted.push(now);
+    let worst = 0;
+    for (let start = 0, end = 0; end < granted.length; end++) {
+      while ((granted[end] as number) - (granted[start] as number) >= 60_000) start++;
+      worst = Math.max(worst, (end - start + 1) * 6);
+    }
+    expect(worst).toBeLessThanOrEqual(700 * 1.25);
+    expect(worst).toBeLessThan(900); // GitHub's secondary limit
+    // The budget is used, not merely respected: ten minutes grant close to ten budgets.
+    expect(granted.length * 6).toBeGreaterThan(700 * 10 * 0.95);
+    // A refusal says when to come back, and coming back then succeeds.
+    const wait = new Pacer(60, () => now);
+    expect(wait.take("main", 15)).toBeUndefined();
+    const until = wait.take("main", 15) as Date;
+    expect(until.getTime() - now).toBe(15_000);
+    now = until.getTime();
+    expect(wait.take("main", 15)).toBeUndefined();
+    // Connections do not share a budget, and 0 means no pacing.
+    expect(wait.take("other", 15)).toBeUndefined();
+    expect(new Pacer(0).take("main", 1_000_000)).toBeUndefined();
+  });
+
+  test("a run larger than the budget is slowed down, not failed, and every token is accounted for", async () => {
+    const keys = appKeys();
+    const fake = new FakeGitHub({ owner: "acme", appPublicKey: keys.publicKey }).start();
+    cleanup.push(() => fake.stop());
+    generateEstate(fake, 45);
+    control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "recipes/slow-check.ts": slow(1),
+    });
+    let kit: ReturnType<typeof githubKit> | undefined;
+    // 1,200 points a minute; a repository costs 6 with an App: 50 at once, then 3.3 a second.
+    const pacer = new Pacer(1_200);
+    installation = await testInstallation({
+      control,
+      kit: (db) => {
+        kit = githubKit({
+          credentials: { kind: "app", appId: "7", privateKey: keys.privateKey },
+          apiUrl: fake.url,
+          onRateLimit: rateLimitReporter(db),
+        });
+        return kit;
+      },
+      broker: { tokenFor: (job) => issueToken((installation as TestInstallation).db, kit as ReturnType<typeof githubKit>, job, pacer) },
+      workers: 2,
+      worker: { concurrency: 4 },
+    });
+    const started = Date.now();
+    const run = await installation.run();
+    expect(run.status).toBe("completed");
+    const health = run.health as { repositories: Record<string, number>; errors: object };
+    expect(health.repositories).toMatchObject({ planned: 45, evaluated: 45, failed: 0 });
+    expect(health.errors).toEqual({});
+    // 45 repositories are 270 points: 300 were there at the start, so nothing had to wait...
+    // One token per repository, and the installation's own, which the inventory was read with.
+    expect(fake.requests["app.token"]).toBe(1 + 45);
+    expect(installation.logs.some((line) => String(line.message).startsWith("rate limit reached"))).toBe(false);
+
+    // ...and a second helping right away finds the budget nearly spent, and waits for it.
+    for (let index = 0; index < 45; index++) fake.push(`service-${String(index).padStart(5, "0")}`, { "CHANGES.md": "more\n" });
+    const second = await installation.run();
+    expect(second.status).toBe("completed");
+    expect((second.health as typeof health).repositories).toMatchObject({ planned: 45, evaluated: 45, failed: 0 });
+    expect((second.health as typeof health).errors).toEqual({});
+    expect(fake.requests["app.token"]).toBe(1 + 90);
+    expect(installation.logs.some((line) => String(line.message).startsWith("rate limit reached"))).toBe(true);
+    // 540 points in all, 300 at the start and 20 a second after: at least 12 seconds.
+    expect(Date.now() - started).toBeGreaterThan(11_000);
+  }, 180_000);
+});
+
+describe("the token broker", () => {
+  test("a worker gets the token of the repository of the job it holds, and of no other", async () => {
+    control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "recipes/slow-check.ts": slow(400),
+    });
+    const provider = estate(2);
+    const kit = providerKit({ main: provider });
+    let brokerUrl = "";
+    // The worker has no provider credentials: it asks the scheduler's endpoint, over HTTP.
+    const broker = httpBroker("http://placeholder", INTERNAL_TOKEN, ((_input: unknown, init?: RequestInit) =>
+      fetch(`${brokerUrl}/internal/v1/token`, init)) as typeof fetch);
+    installation = await testInstallation({ control, kit, broker, workers: 1, worker: { concurrency: 1 } });
+    const app = createApp({ db: installation.db, log: installation.log, broker: { kit, internalToken: INTERNAL_TOKEN } });
+    const http = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
+    cleanup.push(() => http.stop(true));
+    brokerUrl = `http://127.0.0.1:${http.port}`;
+
+    const run = await createRun(installation.db, { kind: "incremental", trigger: "api" });
+    const driver = drive(installation);
+    const active = await until(async () =>
+      installation?.db
+        .selectFrom("job")
+        .select(["id", "worker_id"])
+        .where("run_id", "=", run.id)
+        .where("status", "=", "active")
+        .executeTakeFirst(),
+    );
+    const ask = (body: unknown, token = INTERNAL_TOKEN) =>
+      fetch(`${brokerUrl}/internal/v1/token`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    expect((await ask({ jobId: active.id, workerId: active.worker_id }, "wrong-secret-wrong-secret")).status).toBe(401);
+    expect((await ask({ jobId: active.id, workerId: "someone-else" })).status).toBe(403);
+    expect((await ask({ jobId: 999_999, workerId: active.worker_id })).status).toBe(403);
+    expect((await ask({ repository: "acme/repo-01" })).status).toBe(400);
+    const direct = httpBroker(brokerUrl, INTERNAL_TOKEN);
+    expect(direct.tokenFor({ id: active.id, workerId: "someone-else" })).rejects.toBeInstanceOf(BrokerRefusedError);
+    // The API is not served by this app, and the broker is not reachable with an API token.
+    expect((await fetch(`${brokerUrl}/api/v1/status`)).status).toBe(404);
+
+    const finished = await finishedRun(installation, run.id);
+    await driver.stop();
+    expect(finished.status).toBe("completed");
+    expect((finished.health as { repositories: object }).repositories).toMatchObject({ evaluated: 2, failed: 0 });
+    // A finished job no longer entitles anyone to a token.
+    expect((await ask({ jobId: active.id, workerId: active.worker_id })).status).toBe(403);
+    expect(JSON.stringify(installation.logs)).not.toContain("memory-token:");
+  }, 120_000);
+});

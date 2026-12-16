@@ -1,0 +1,94 @@
+# Lanterna Rubra with each role in its own container: one scheduler, any number of workers,
+# one API server.
+#
+#   cp .env.example .env    # and fill it in, LR_INTERNAL_TOKEN included
+#   docker compose -f compose.roles.yml up -d --scale worker=4
+#
+# Only the scheduler holds the GitHub App's key. Workers get a token per job from it, and the
+# API server never talks to GitHub. See docs/operations.md.
+name: lanterna-rubra
+
+x-server: &server
+  image: ${LR_IMAGE:-ghcr.io/lanterna-rubra/lanterna-rubra:latest}
+  build:
+    context: ../..
+  restart: unless-stopped
+
+x-database: &database
+  LR_DATABASE_URL: postgres://lanterna:${POSTGRES_PASSWORD}@postgres:5432/lanterna
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lanterna
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: lanterna
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lanterna -d lanterna"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Brings the database schema up to date, then exits. The other roles wait for it.
+  migrate:
+    <<: *server
+    command: ["migrate"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *database
+
+  scheduler:
+    <<: *server
+    command: ["scheduler"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *database
+      LR_CONTROL_REPO: ${LR_CONTROL_REPO:?Set LR_CONTROL_REPO in .env}
+      LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
+      LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
+      LR_INTERNAL_TOKEN: ${LR_INTERNAL_TOKEN:?Set LR_INTERNAL_TOKEN in .env}
+    secrets:
+      - github_private_key
+
+  worker:
+    <<: *server
+    command: ["worker"]
+    depends_on:
+      scheduler:
+        condition: service_healthy
+    environment:
+      <<: *database
+      LR_BROKER_URL: http://scheduler:8080
+      LR_INTERNAL_TOKEN: ${LR_INTERNAL_TOKEN:?Set LR_INTERNAL_TOKEN in .env}
+      LR_WORKER_CONCURRENCY: ${LR_WORKER_CONCURRENCY:-4}
+      LR_ISOLATION: ${LR_ISOLATION:-process}
+
+  api:
+    <<: *server
+    command: ["api"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *database
+      LR_API_TOKENS: ${LR_API_TOKENS:?Set LR_API_TOKENS in .env}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+secrets:
+  github_private_key:
+    file: ${LR_GITHUB_PRIVATE_KEY_PATH:-./github-app.pem}
+
+volumes:
+  postgres: {}

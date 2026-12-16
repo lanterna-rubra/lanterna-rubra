@@ -1,0 +1,194 @@
+{
+  "$id": "https://lanterna-rubra/schemas/config.schema.json",
+  "title": "Lanterna Rubra configuration",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "lanterna-rubra/v1"
+    },
+    "kind": {
+      "type": "string",
+      "const": "Config"
+    },
+    "connections": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Name of the connection. Never reused for a different organization."
+          },
+          "provider": {
+            "type": "string",
+            "enum": ["github", "azure-devops"]
+          },
+          "organization": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The organization (or user) whose repositories are evaluated."
+          },
+          "apiUrl": {
+            "description": "API base URL. Set for GitHub Enterprise Server; defaults to https://api.github.com.",
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": ["id", "provider", "organization"],
+        "additionalProperties": false
+      }
+    },
+    "schedule": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "cron": {
+          "default": "0 1 * * *",
+          "description": "Five-field cron expression for the nightly run.",
+          "type": "string",
+          "minLength": 1
+        },
+        "timezone": {
+          "default": "UTC",
+          "description": "IANA time zone the cron expression is read in.",
+          "type": "string",
+          "minLength": 1
+        },
+        "fullRunEveryDays": {
+          "default": 7,
+          "description": "A scheduled run ignores fingerprints when the last full run is at least this old. 0 turns scheduled full runs off.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    },
+    "scope": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "archived": {
+              "default": true,
+              "type": "boolean"
+            },
+            "disabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "empty": {
+              "default": true,
+              "type": "boolean"
+            },
+            "forks": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "catalog": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "standard": {
+          "default": true,
+          "description": "Whether the standard catalog is evaluated.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "isolation": {
+          "description": "The least isolation recipe code may run at. With \"sandbox\", a worker started at the \"process\" level refuses every job.",
+          "type": "string",
+          "enum": ["process", "sandbox"]
+        },
+        "recipeTimeoutSeconds": {
+          "default": 60,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "jobTimeoutSeconds": {
+          "default": 600,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "memoryLimitMb": {
+          "default": 1024,
+          "description": "Memory a sandbox process may use before it is stopped.",
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 9007199254740991
+        },
+        "maxArchiveMb": {
+          "default": 4096,
+          "description": "Largest repository, uncompressed, that is downloaded.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "maxAttempts": {
+          "default": 3,
+          "description": "How often a job is tried before its repository is given up for the run.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "additionalProperties": false
+    },
+    "retention": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "evaluationDays": {
+          "default": 90,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    },
+    "circuitBreaker": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "errorRatio": {
+          "default": 0.2,
+          "description": "A recipe erroring on more than this share of its evaluations in a run is suspended.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minSample": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["apiVersion", "kind"],
+  "additionalProperties": false
+}

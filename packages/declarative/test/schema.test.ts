@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+
 import { compileRecipe, DeclarativeError, recipeJsonSchema } from "../src/index.ts";
 import { checkDoc, doc } from "./helpers.ts";
 
@@ -61,7 +62,7 @@ spec:
       '7|metadata.severity|expected one of "critical"|"high"|"medium"|"low"',
       "8|metadata.owner|unknown field",
       "11|spec.check.fileExist|unknown field",
-      "11|spec.check|needs exactly one check: fileExists, fileAbsent, fileMatches, fileNotMatches, jsonPath, yamlPath, tomlPath, allOf, anyOf, not",
+      "11|spec.check|needs exactly one check: fileExists, fileAbsent, fileMatches, fileNotMatches, jsonPath, yamlPath, tomlPath, setting, allOf, anyOf, not",
     ]);
   });
 

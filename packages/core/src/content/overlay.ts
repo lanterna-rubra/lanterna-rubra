@@ -1,6 +1,6 @@
 import { FileNotFoundError } from "../errors.ts";
 import type { FileEntry } from "../model/index.ts";
-import { type ContentSource, comparePaths } from "./types.ts";
+import { comparePaths, type ContentSource } from "./types.ts";
 
 /**
  * A content source with a set of file changes laid over it. Nothing is written anywhere: this is

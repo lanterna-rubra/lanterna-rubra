@@ -1,9 +1,11 @@
-import { type ParseArgsConfig, parseArgs } from "node:util";
+import { parseArgs, type ParseArgsConfig } from "node:util";
+
 import pkg from "../package.json" with { type: "json" };
 import { fixCommand } from "./commands/fix.ts";
 import { initCommand } from "./commands/init.ts";
 import { recipeNewCommand } from "./commands/recipe.ts";
 import { runCommand } from "./commands/run.ts";
+import { serverRescanCommand, serverResultsCommand, serverRunCommand, serverStatusCommand } from "./commands/server.ts";
 import { testCommand } from "./commands/test.ts";
 import { validateCommand } from "./commands/validate.ts";
 import { EXIT, type Io, UsageError } from "./io.ts";
@@ -23,7 +25,16 @@ const TARGET_OPTIONS: Options = {
   format: { type: "string" },
 };
 
-const TARGET_HELP = `      --repo <path>          The checkout to evaluate. Default: the current directory.
+const SERVER_OPTIONS: Options = { server: { type: "string" }, format: { type: "string" } };
+
+const SERVER_HELP = `      --server <url>         The server. Default: the LR_SERVER_URL environment variable.
+      --format <human|json>  Output format. Default: human.
+
+The token is read from the LR_API_TOKEN environment variable.`;
+
+const TARGET_HELP = `      --repo <path|url>      The checkout to evaluate, or the URL of a repository at GitHub,
+                             which is read with the token in GITHUB_TOKEN: its files,
+                             settings and organization. Default: the current directory.
       --control-repo <path>  The control repo. Default: found from the current directory;
                              without one, only the standard catalog is used.
       --params <file>        YAML or JSON mapping recipe ids to parameter overrides.
@@ -67,8 +78,8 @@ templates/, and a package.json that depends on the recipe SDK.
     run: (values, positionals, _rest, io) => recipeNewCommand(values, positionals, io),
   },
   run: {
-    summary: "Evaluate a local checkout against the catalog",
-    usage: "lr run [--repo <path>] [--recipe <id>]... [options]",
+    summary: "Evaluate a checkout, or a repository at GitHub, against the catalog",
+    usage: "lr run [--repo <path|url>] [--recipe <id>]... [options]",
     help: `Evaluates the organization's recipes together with the standard catalog.
 
       --recipe <id>          Only this recipe and what it depends on. Repeatable.
@@ -80,13 +91,13 @@ Exit code: 0 when nothing failed, 1 when a recipe failed, 2 when a recipe errore
   },
   fix: {
     summary: "Show or apply the fix a recipe proposes",
-    usage: "lr fix --recipe <id> [--repo <path>] [--dry-run | --apply] [options]",
+    usage: "lr fix --recipe <id> [--repo <path|url>] [--dry-run | --apply] [options]",
     help: `Produces the recipe's fix and verifies it: the check must pass with the changes applied.
 Prints the changes as a diff; nothing is written unless --apply is given.
 
       --recipe <id>          The recipe to fix. Required.
       --dry-run              Print the diff and write nothing. The default.
-      --apply                Write the changes to the working tree.
+      --apply                Write the changes to the working tree. Local checkouts only.
       --force                With --apply: overwrite files that have uncommitted changes.
 ${TARGET_HELP}`,
     options: {
@@ -107,6 +118,49 @@ With ids, only the tests of those recipes. Anything after -- is passed to the ru
       --control-repo <path>  The control repo. Default: found from the current directory.`,
     options: { "control-repo": { type: "string" } },
     run: (values, positionals, rest, io) => testCommand(values, positionals, rest, io),
+  },
+  "server status": {
+    summary: "Show what a server is doing",
+    usage: "lr server status [--server <url>]",
+    help: `Prints the active catalog version, the scheduler and workers, the inventory, the queue,
+and the run in progress and the last one that finished.
+
+${SERVER_HELP}`,
+    options: SERVER_OPTIONS,
+    run: (values, _positionals, _rest, io) => serverStatusCommand(values, io),
+  },
+  "server run": {
+    summary: "Ask a server to start a run",
+    usage: "lr server run [--full] [--wait] [--server <url>]",
+    help: `Starts a run. It waits behind a run that is already in progress.
+
+      --full                 Ignore fingerprints: evaluate every recipe on every repository.
+      --wait                 Wait for the run to end. Exit code 2 when it failed.
+${SERVER_HELP}`,
+    options: { ...SERVER_OPTIONS, full: { type: "boolean" }, wait: { type: "boolean" } },
+    run: (values, _positionals, _rest, io) => serverRunCommand(values, io),
+  },
+  "server rescan": {
+    summary: "Ask a server to evaluate one repository again",
+    usage: "lr server rescan <owner>/<name> [--wait] [--server <url>]",
+    help: `Evaluates every recipe on one repository, ignoring fingerprints.
+
+      --wait                 Wait for the run to end. Exit code 2 when it failed.
+${SERVER_HELP}`,
+    options: { ...SERVER_OPTIONS, wait: { type: "boolean" } },
+    run: (values, positionals, _rest, io) => serverRescanCommand(values, positionals, io),
+  },
+  "server results": {
+    summary: "Show a repository's results as a server has them",
+    usage: "lr server results <owner>/<name> [--status <status>]... [--server <url>]",
+    help: `Prints the current result of every recipe for one repository.
+
+      --status <status>      Only results with this status. Repeatable.
+${SERVER_HELP}
+
+Exit code: 0 when nothing failed, 1 when a recipe failed, 2 when a recipe errored.`,
+    options: { ...SERVER_OPTIONS, status: { type: "string", multiple: true } },
+    run: (values, positionals, _rest, io) => serverResultsCommand(values, positionals, io),
   },
   validate: {
     summary: "Check the whole catalog for problems",
@@ -196,7 +250,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       io.out(commandHelp(name));
       return EXIT.ok;
     }
-    const positionalsAllowed = name === "init" || name === "recipe new" || name === "test";
+    const positionalsAllowed = ["init", "recipe new", "test", "server rescan", "server results"].includes(name);
     if (!positionalsAllowed && parsed.positionals.length > 0) {
       throw new UsageError(`Unexpected argument ${JSON.stringify(parsed.positionals[0])}`);
     }

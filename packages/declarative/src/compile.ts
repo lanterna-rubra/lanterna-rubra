@@ -1,8 +1,10 @@
 import { defineRecipe, fail, type ParamsSchema, pass, type Recipe } from "@lanterna-rubra/core/model";
 import { isMap, isScalar, LineCounter, type Node, parseDocument } from "yaml";
 import type { z } from "zod";
+
 import { evaluateCheck } from "./check.ts";
 import { applyFixSteps } from "./fix.ts";
+import { interpolate } from "./interpolate.ts";
 import { parseDocumentPath } from "./paths.ts";
 import { type CheckNode, FIX_KEYS, type FixStep, type RecipeDocument, recipeDocument } from "./schema.ts";
 
@@ -109,6 +111,10 @@ export function parseRecipeDocument(text: string, file = "<inline>"): RecipeDocu
       docPath([...at, key, "path"], assertion.path);
       if (assertion.matches !== undefined) regex([...at, key, "matches"], assertion.matches);
     }
+    if (node.setting) {
+      docPath([...at, "setting", "path"], node.setting.path);
+      if (node.setting.matches !== undefined) regex([...at, "setting", "matches"], node.setting.matches);
+    }
     node.allOf?.forEach((child, index) => void walk(child, [...at, "allOf", index]));
     node.anyOf?.forEach((child, index) => void walk(child, [...at, "anyOf", index]));
     if (node.not) walk(node.not, [...at, "not"]);
@@ -168,6 +174,31 @@ function fixSteps(fix: NonNullable<RecipeDocument["spec"]["fix"]>): FixStep[] {
   return [step as FixStep];
 }
 
+function usesSettings(node: CheckNode): boolean {
+  if (node.setting) return true;
+  return [...(node.allOf ?? []), ...(node.anyOf ?? []), ...(node.not ? [node.not] : [])].some(usesSettings);
+}
+
+const FILE_CHECKS = ["fileExists", "fileAbsent", "fileMatches", "fileNotMatches", "jsonPath", "yamlPath", "tomlPath"] as const;
+
+function usesContent(node: CheckNode): boolean {
+  if (FILE_CHECKS.some((key) => node[key] !== undefined)) return true;
+  return [...(node.allOf ?? []), ...(node.anyOf ?? []), ...(node.not ? [node.not] : [])].some(usesContent);
+}
+
+/**
+ * The inputs of a declarative recipe. What the checks read is known, so it is derived rather
+ * than left to the author: a `setting` check adds `settings`, and a recipe that reads no file
+ * does not ask for `content` (its repositories need not be downloaded at all).
+ */
+function inferInputs(spec: RecipeDocument["spec"]): RecipeDocument["spec"]["inputs"] {
+  const settings = usesSettings(spec.check);
+  if (spec.inputs !== undefined) return settings && !spec.inputs.includes("settings") ? [...spec.inputs, "settings"] : spec.inputs;
+  if (!settings) return undefined;
+  const readsFiles = usesContent(spec.check) || spec.appliesTo?.fileExists !== undefined || spec.fix !== undefined;
+  return readsFiles ? ["content", "settings"] : ["settings"];
+}
+
 /** Templates a declarative recipe's fix renders. Names built from parameters cannot be known statically and are left out. */
 export function referencedTemplates(text: string, file = "<inline>"): string[] {
   const fix = parseRecipeDocument(text, file).spec.fix;
@@ -189,8 +220,10 @@ export function compileRecipe(text: string, file = "<inline>"): Recipe {
       ...metadata,
       description,
       dependsOn: spec.dependsOn,
-      inputs: spec.inputs,
+      inputs: inferInputs(spec),
       providers: spec.providers,
+      network: spec.network,
+      ttl: spec.ttl,
       appliesTo: spec.appliesTo,
       params: spec.params ? paramsSchema(spec.params) : undefined,
 
@@ -198,7 +231,8 @@ export function compileRecipe(text: string, file = "<inline>"): Recipe {
         const scope = { params: ctx.params, repo: ctx.repo };
         const result = await evaluateCheck(spec.check, ctx, scope);
         if (result.ok) return pass();
-        return fail({ message: spec.failureMessage ?? result.message, evidence: result.evidence });
+        const message = spec.failureMessage === undefined ? result.message : interpolate(spec.failureMessage, scope);
+        return fail({ message, evidence: result.evidence });
       },
 
       ...(fix

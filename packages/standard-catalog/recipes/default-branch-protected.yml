@@ -1,0 +1,20 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: default-branch-protected
+  version: 1.0.0
+  title: Default branch is protected
+  description: >-
+    An unprotected default branch can be rewritten or deleted by anyone with write access, and
+    changes can reach it without review. Protection is what makes every other rule about the
+    branch enforceable.
+  severity: high
+  category: branch-protection
+spec:
+  check:
+    setting:
+      path: defaultBranch.protected
+      equals: true
+  failureMessage: >-
+    The default branch is not protected. Add a branch protection rule or a ruleset that
+    requires pull requests, or at least blocks force pushes and deletion.

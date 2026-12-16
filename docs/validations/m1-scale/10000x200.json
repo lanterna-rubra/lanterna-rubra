@@ -1,0 +1,2124 @@
+{
+  "takenAt": "2026-12-16T14:32:42.519Z",
+  "machine": {
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "memoryGb": 36,
+    "os": "darwin 27.2.0"
+  },
+  "deployment": {
+    "workers": 4,
+    "concurrencyPerWorker": 4,
+    "isolation": "sandbox",
+    "server": "sources",
+    "restLimitPerHour": 12500
+  },
+  "estate": {
+    "repositories": 10000,
+    "recipes": 200
+  },
+  "runs": [
+    {
+      "label": "first run (full)",
+      "id": 1,
+      "kind": "full",
+      "status": "completed",
+      "error": null,
+      "seconds": 445,
+      "stageSeconds": {
+        "plan": 0.2,
+        "catalog": 0.3,
+        "evaluate": 443.6,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 9699,
+        "evaluated": 9699,
+        "carriedForward": 0
+      },
+      "pairs": {
+        "stale": 1939800,
+        "total": 1939800,
+        "carriedForward": 0
+      },
+      "evaluations": {
+        "fail": 554467,
+        "pass": 1221100,
+        "blocked": 164233
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 9699,
+          "total": 19602,
+          "inventory.page": 100,
+          "content.archive": 9699,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 9699
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 438,
+        "p50": 3,
+        "p95": 10
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "incremental, nothing changed",
+      "id": 2,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 3,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 0,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 0,
+        "evaluated": 0,
+        "carriedForward": 9699
+      },
+      "pairs": {
+        "stale": 0,
+        "total": 1939800,
+        "carriedForward": 1939800
+      },
+      "evaluations": {},
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "total": 204,
+          "inventory.page": 100,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 7,
+        "p50": 3,
+        "p95": 8
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "incremental, 10% of repositories changed",
+      "id": 3,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 49.3,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 46.1,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 989,
+        "evaluated": 989,
+        "carriedForward": 8710
+      },
+      "pairs": {
+        "stale": 197800,
+        "total": 1939800,
+        "carriedForward": 1742000
+      },
+      "evaluations": {
+        "fail": 51601,
+        "pass": 132689,
+        "blocked": 13510
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 989,
+          "total": 2182,
+          "inventory.page": 100,
+          "content.archive": 989,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 989
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 55,
+        "p50": 3,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 1, 1% changed",
+      "id": 4,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8.4,
+      "stageSeconds": {
+        "plan": 2.7,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6006,
+        "pass": 11781,
+        "blocked": 2013
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 8
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 2, 1% changed",
+      "id": 5,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 6,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4159,
+        "pass": 14288,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 3,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 3, 1% changed",
+      "id": 6,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6047,
+        "pass": 11739,
+        "blocked": 2014
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 14
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 4, 1% changed",
+      "id": 7,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 6,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6040,
+        "pass": 12407,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 4,
+        "p95": 15
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 5, 1% changed",
+      "id": 8,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6107,
+        "pass": 11680,
+        "blocked": 2013
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 2,
+        "p95": 6
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 6, 1% changed",
+      "id": 9,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.9,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4159,
+        "pass": 14288,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 12
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 7, 1% changed",
+      "id": 10,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6265,
+        "pass": 11523,
+        "blocked": 2012
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 9
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 8, 1% changed",
+      "id": 11,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6297,
+        "pass": 12131,
+        "blocked": 1372
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 6
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 9, 1% changed",
+      "id": 12,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.9,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6343,
+        "pass": 11443,
+        "blocked": 2014
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 6,
+        "p95": 10
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 10, 1% changed",
+      "id": 13,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4159,
+        "pass": 14288,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 11, 1% changed",
+      "id": 14,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6007,
+        "pass": 11780,
+        "blocked": 2013
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 12,
+        "p50": 3,
+        "p95": 6
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 12, 1% changed",
+      "id": 15,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6178,
+        "pass": 12288,
+        "blocked": 1334
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 13, 1% changed",
+      "id": 16,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6006,
+        "pass": 11781,
+        "blocked": 2013
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 9
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 14, 1% changed",
+      "id": 17,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4061,
+        "pass": 14386,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 19
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 15, 1% changed",
+      "id": 18,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.9,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6106,
+        "pass": 11681,
+        "blocked": 2013
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 6
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 16, 1% changed",
+      "id": 19,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6100,
+        "pass": 12328,
+        "blocked": 1372
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 17, 1% changed",
+      "id": 20,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6264,
+        "pass": 11524,
+        "blocked": 2012
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 8
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 18, 1% changed",
+      "id": 21,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8.1,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4394,
+        "pass": 14072,
+        "blocked": 1334
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 4
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 19, 1% changed",
+      "id": 22,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6305,
+        "pass": 11482,
+        "blocked": 2013
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 8
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 20, 1% changed",
+      "id": 23,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0,
+        "evaluate": 6,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6139,
+        "pass": 12308,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 3,
+        "p95": 10
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 21, 1% changed",
+      "id": 24,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6068,
+        "pass": 11718,
+        "blocked": 2014
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 6
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 22, 1% changed",
+      "id": 25,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4179,
+        "pass": 14268,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 23, 1% changed",
+      "id": 26,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6026,
+        "pass": 11761,
+        "blocked": 2013
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 24, 1% changed",
+      "id": 27,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.9,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6059,
+        "pass": 12388,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 8
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 25, 1% changed",
+      "id": 28,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6086,
+        "pass": 11702,
+        "blocked": 2012
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 11
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 26, 1% changed",
+      "id": 29,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.9,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4141,
+        "pass": 14287,
+        "blocked": 1372
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 8
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 27, 1% changed",
+      "id": 30,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6363,
+        "pass": 11423,
+        "blocked": 2014
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 6
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 28, 1% changed",
+      "id": 31,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6358,
+        "pass": 12089,
+        "blocked": 1353
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 29, 1% changed",
+      "id": 32,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.3,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.6
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6323,
+        "pass": 11464,
+        "blocked": 2013
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 7
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 30, 1% changed",
+      "id": 33,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 8,
+      "stageSeconds": {
+        "plan": 2.4,
+        "catalog": 0,
+        "evaluate": 5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4217,
+        "pass": 14249,
+        "blocked": 1334
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 402,
+          "inventory.page": 100,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 3,
+        "p95": 8
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "full run on demand",
+      "id": 34,
+      "kind": "full",
+      "status": "completed",
+      "error": null,
+      "seconds": 439,
+      "stageSeconds": {
+        "plan": 0.1,
+        "catalog": 0,
+        "evaluate": 437.5,
+        "inventory": 0.5
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 9699,
+        "evaluated": 9699,
+        "carriedForward": 0
+      },
+      "pairs": {
+        "stale": 1939800,
+        "total": 1939800,
+        "carriedForward": 0
+      },
+      "evaluations": {
+        "fail": 554467,
+        "pass": 1221100,
+        "blocked": 164233
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 9699,
+          "total": 19602,
+          "inventory.page": 100,
+          "content.archive": 9699,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 100,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 9699
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 441,
+        "p50": 3,
+        "p95": 9
+      },
+      "errorLogLines": 0
+    }
+  ],
+  "storage": [
+    {
+      "label": "the first run",
+      "totalMb": 1923,
+      "tables": {
+        "evaluation": 713,
+        "result_state": 668,
+        "result_transition": 518,
+        "repository": 17,
+        "job": 5,
+        "run_recipe_stat": 1
+      }
+    },
+    {
+      "label": "the incremental runs",
+      "totalMb": 2090,
+      "tables": {
+        "evaluation": 787,
+        "result_state": 730,
+        "result_transition": 518,
+        "repository": 48,
+        "job": 5,
+        "run_recipe_stat": 1
+      }
+    },
+    {
+      "label": "30 more nights",
+      "totalMb": 2430,
+      "tables": {
+        "evaluation": 1009,
+        "result_state": 819,
+        "result_transition": 518,
+        "repository": 74,
+        "job": 6,
+        "run_recipe_stat": 2
+      }
+    },
+    {
+      "label": "the full run",
+      "totalMb": 3230,
+      "tables": {
+        "evaluation": 1710,
+        "result_state": 914,
+        "result_transition": 518,
+        "repository": 74,
+        "job": 11,
+        "run_recipe_stat": 2
+      }
+    }
+  ],
+  "postgres": {
+    "version": "18.7",
+    "sharedBuffers": "128MB",
+    "fsync": "on",
+    "synchronousCommit": "on"
+  },
+  "provider": {
+    "peakRequestsPerSecond": 206,
+    "refusedByRateLimit": 0,
+    "totals": {
+      "rest.properties": 3400,
+      "graphql.inventory": 3400,
+      "rest.members": 34,
+      "rest.teams": 34,
+      "rest.team_members": 68,
+      "rest.tarball": 23357
+    }
+  },
+  "totalSeconds": 1349
+}

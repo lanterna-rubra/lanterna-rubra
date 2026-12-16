@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+
 import { testRecipe } from "@lanterna-rubra/sdk/testing";
+
 import recipe, { baseImage, isPinned } from "./recipe.ts";
 
 testRecipe(recipe, {

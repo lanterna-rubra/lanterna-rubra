@@ -1,0 +1,74 @@
+import { Kysely, PostgresDialect, sql, type Transaction } from "kysely";
+import { type MigrationResult, Migrator } from "kysely/migration";
+import pg from "pg";
+
+import { type Database, MIGRATIONS } from "./schema.ts";
+
+// 64-bit integers arrive as strings by default. Every such column here is an identifier or a
+// counter far below 2^53, so plain numbers are safe and much easier to work with.
+pg.types.setTypeParser(20, Number);
+
+export type Db = Kysely<Database>;
+export type Tx = Transaction<Database>;
+export type Querier = Db | Tx;
+
+export interface OpenOptions {
+  /** `postgres://user:password@host:port/database` */
+  url: string;
+  /** Connections in the pool. Each worker slot needs one at a time; the scheduler needs a few. */
+  poolSize?: number;
+  applicationName?: string;
+}
+
+/** Open a connection pool. The caller closes it with `db.destroy()`. */
+export function openDatabase(options: OpenOptions): Db {
+  const pool = new pg.Pool({
+    connectionString: options.url,
+    max: options.poolSize ?? 10,
+    application_name: options.applicationName ?? "lanterna-rubra",
+    // A connection that broke while idle must not take the process down; the next query gets a new one.
+    idleTimeoutMillis: 30_000,
+  });
+  pool.on("error", () => {});
+  return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+}
+
+/** Apply every migration that has not been applied yet. Safe to run repeatedly and concurrently. */
+export async function migrate(db: Db): Promise<{ applied: string[] }> {
+  const migrator = new Migrator({ db, provider: { getMigrations: async () => MIGRATIONS } });
+  const { error, results } = await migrator.migrateToLatest();
+  const applied = (results ?? []).filter((result: MigrationResult) => result.status === "Success").map((result) => result.migrationName);
+  if (error) throw error instanceof Error ? error : new Error(String(error));
+  return { applied };
+}
+
+/** Names of migrations the database has not seen. Empty when it is up to date. */
+export async function pendingMigrations(db: Db): Promise<string[]> {
+  const migrator = new Migrator({ db, provider: { getMigrations: async () => MIGRATIONS } });
+  try {
+    return (await migrator.getMigrations()).filter((migration) => migration.executedAt === undefined).map((migration) => migration.name);
+  } catch {
+    return Object.keys(MIGRATIONS);
+  }
+}
+
+export async function ping(db: Db): Promise<boolean> {
+  try {
+    await sql`select 1`.execute(db);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A value for a `jsonb` column. Arrays in particular must not reach the driver as arrays. */
+export function json(value: unknown): string {
+  return JSON.stringify(value ?? null);
+}
+
+/** Split a list so that no statement carries more bind parameters than PostgreSQL accepts. */
+export function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let start = 0; start < items.length; start += size) out.push(items.slice(start, start + size));
+  return out;
+}

@@ -1,6 +1,11 @@
 # V4 — Node.js libraries on Bun
 
-**Status: partly run (2026-12-16, Bun 1.4.5, macOS arm64).**
+**Status: superseded in part (2026-12-16, Bun 1.4.5, macOS arm64).** M1 took both fallbacks of
+SPEC §11.3: its own queue on `SELECT … FOR UPDATE SKIP LOCKED` instead of pg-boss, and its own
+client over `fetch` instead of Octokit. The PostgreSQL driver under Kysely is confirmed by the
+server's test suite, which runs against a real PostgreSQL 18. What follows is the record of
+what was tried before that decision; the finding about Octokit's GraphQL spacing is one of the
+reasons for it.
 
 | Library | Status |
 |---|---|

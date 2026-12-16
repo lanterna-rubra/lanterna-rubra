@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import {
   type EvaluateOptions,
   evaluateRepository,
@@ -310,6 +311,7 @@ describe("outbound HTTP", () => {
   const lookup = (url: string) =>
     recipe("registry-lookup", {
       inputs: ["external"],
+      ttl: "1h",
       network: ["registry.example.com", "*.internal.example"],
       check: async (ctx) => {
         const response = await ctx.http.fetch(url);

@@ -19,23 +19,37 @@ const numberOrReference = z.union([z.number(), z.string().regex(/^\{\{\s*[A-Za-z
 
 const OPERATORS = ["exists", "equals", "matches", "oneOf", "gt", "gte", "lt", "lte"] as const;
 
+const operatorShape = {
+  exists: z.boolean().optional().describe("Whether a value must be present at the path."),
+  equals: z.unknown().optional().describe("The value must equal this."),
+  matches: z.string().optional().describe("The value must be a string matching this regular expression."),
+  oneOf: z.array(z.unknown()).min(1).optional().describe("The value must equal one of these."),
+  gt: numberOrReference.optional(),
+  gte: numberOrReference.optional(),
+  lt: numberOrReference.optional(),
+  lte: numberOrReference.optional(),
+};
+const needsOperator = [
+  (value: Record<string, unknown>) => OPERATORS.some((operator) => value[operator] !== undefined),
+  { message: `needs at least one of: ${OPERATORS.join(", ")}` },
+] as const;
+
 const pathAssertion = z
   .strictObject({
     file: z.string().min(1).describe("File to parse."),
     path: z.string().min(1).describe('Location in the document, e.g. "scripts.test" or "jobs.build.steps[0].uses".'),
-    exists: z.boolean().optional().describe("Whether a value must be present at the path."),
-    equals: z.unknown().optional().describe("The value must equal this."),
-    matches: z.string().optional().describe("The value must be a string matching this regular expression."),
-    oneOf: z.array(z.unknown()).min(1).optional().describe("The value must equal one of these."),
-    gt: numberOrReference.optional(),
-    gte: numberOrReference.optional(),
-    lt: numberOrReference.optional(),
-    lte: numberOrReference.optional(),
+    ...operatorShape,
   })
-  .refine((value) => OPERATORS.some((operator) => value[operator] !== undefined), {
-    message: `needs at least one of: ${OPERATORS.join(", ")}`,
-  })
+  .refine(...needsOperator)
   .describe("An assertion about a value inside a structured file.");
+
+const settingAssertion = z
+  .strictObject({
+    path: z.string().min(1).describe('Location in the repository settings, e.g. "defaultBranch.protected" or "visibility".'),
+    ...operatorShape,
+  })
+  .refine(...needsOperator)
+  .describe("An assertion about a repository setting. Adds the `settings` input to the recipe.");
 
 export const CHECK_KEYS = [
   "fileExists",
@@ -45,6 +59,7 @@ export const CHECK_KEYS = [
   "jsonPath",
   "yamlPath",
   "tomlPath",
+  "setting",
   "allOf",
   "anyOf",
   "not",
@@ -59,6 +74,7 @@ export interface CheckNode {
   jsonPath?: z.infer<typeof pathAssertion>;
   yamlPath?: z.infer<typeof pathAssertion>;
   tomlPath?: z.infer<typeof pathAssertion>;
+  setting?: z.infer<typeof settingAssertion>;
   allOf?: CheckNode[];
   anyOf?: CheckNode[];
   not?: CheckNode;
@@ -90,6 +106,7 @@ export const checkNode: z.ZodType<CheckNode> = z.lazy(() =>
       jsonPath: pathAssertion.optional(),
       yamlPath: pathAssertion.optional(),
       tomlPath: pathAssertion.optional(),
+      setting: settingAssertion.optional(),
       allOf: z.array(checkNode).min(1).optional().describe("Every check must hold."),
       anyOf: z.array(checkNode).min(1).optional().describe("At least one check must hold."),
       not: checkNode.optional().describe("The check must not hold."),
@@ -192,6 +209,12 @@ export const recipeDocument = z.strictObject({
     dependsOn: z.array(id).optional(),
     inputs: z.array(z.enum(INPUT_KINDS)).min(1).optional(),
     providers: z.array(z.enum(PROVIDER_IDS)).min(1).optional(),
+    network: z.array(z.string().min(1)).optional().describe("Hosts the recipe may call."),
+    ttl: z
+      .string()
+      .regex(/^[1-9]\d*(s|m|h|d|w)$/, 'must be a duration such as "12h" or "7d"')
+      .optional()
+      .describe("How long a result that depends on the `external` input stays valid."),
     params: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), param).optional(),
     check: checkNode,
     failureMessage: z.string().min(1).optional().describe("Replaces the generated failure message."),

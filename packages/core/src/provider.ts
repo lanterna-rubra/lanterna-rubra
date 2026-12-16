@@ -1,0 +1,227 @@
+import { hashOf } from "./canonical.ts";
+import { EngineError } from "./errors.ts";
+import type { OrgDirectory } from "./host.ts";
+import type { AttributeValue, NormalizedSettings, ProviderId, RepoInfo } from "./model/index.ts";
+
+/** A repository as a provider reports it during inventory. */
+export interface ProviderRepository {
+  /** The provider's immutable identifier: it survives renames and transfers. */
+  id: string;
+  owner: string;
+  name: string;
+  fullName: string;
+  url: string;
+  defaultBranch?: string;
+  /** Head commit of the default branch. Absent for an empty repository. */
+  headSha?: string;
+  visibility: string;
+  archived: boolean;
+  disabled: boolean;
+  empty: boolean;
+  fork: boolean;
+  topics: string[];
+  languages: string[];
+  /** Provider-defined properties (GitHub custom properties), under their own names. */
+  properties: Record<string, AttributeValue>;
+  createdAt?: string;
+  pushedAt?: string;
+  settings: NormalizedSettings;
+}
+
+export interface ProviderCapabilities {
+  /** Whether `mintToken` returns a token restricted to one repository. */
+  scopedTokens: boolean;
+  customProperties: boolean;
+  /** Whether fix delivery is implemented. Not in M1. */
+  pullRequests: boolean;
+}
+
+export interface MaterializeLimits {
+  /** Total uncompressed size of the files written. */
+  maxBytes: number;
+  maxEntries: number;
+}
+
+export const DEFAULT_MATERIALIZE_LIMITS: MaterializeLimits = { maxBytes: 4 * 1024 * 1024 * 1024, maxEntries: 500_000 };
+
+export interface MaterializeResult {
+  files: number;
+  bytes: number;
+  /** Entries that were not written, and why (links, special files). */
+  skipped: Array<{ path: string; reason: string }>;
+}
+
+export interface RepositoryToken {
+  token: string;
+  /** ISO timestamp. Absent when the token does not expire by itself. */
+  expiresAt?: string;
+}
+
+export interface RateLimit {
+  resource: string;
+  limit: number;
+  remaining: number;
+  /** ISO timestamp at which `remaining` returns to `limit`. */
+  resetAt: string;
+}
+
+export interface ProviderUsage {
+  /** Requests sent since the provider object was created, by kind. */
+  requests: Record<string, number>;
+  /** The latest rate limit the provider reported, per resource. */
+  rateLimits: RateLimit[];
+}
+
+export interface MaterializeOptions {
+  /** Use this token instead of the provider's own credentials. */
+  token?: string;
+  limits?: Partial<MaterializeLimits>;
+}
+
+/**
+ * Everything the engine needs from a source-control provider (SPEC §8.2).
+ * The engine and the server are written against this interface and import no provider.
+ */
+export interface ScmProvider {
+  readonly id: ProviderId;
+  readonly capabilities: ProviderCapabilities;
+  /** Every repository of the connection, in pages, with settings. */
+  listRepositories(): AsyncIterable<ProviderRepository[]>;
+  /** One repository by `owner/name`, or null when it does not exist or cannot be seen. */
+  getRepository(fullName: string): Promise<ProviderRepository | null>;
+  getSettings(fullName: string): Promise<NormalizedSettings>;
+  getDirectorySnapshot(): Promise<OrgDirectory>;
+  /** The commit a branch, tag or commit-ish points at. */
+  resolveCommit(fullName: string, ref: string): Promise<string>;
+  /** Write the files of an exact commit under `directory`. */
+  materialize(target: { fullName: string; sha: string }, directory: string, options?: MaterializeOptions): Promise<MaterializeResult>;
+  /** A short-lived token that can read one repository. */
+  mintToken(fullName: string): Promise<RepositoryToken>;
+  usage(): ProviderUsage;
+  /** Fix delivery (SPEC §6). Declared so that the seam exists; implemented in M3. */
+  openPullRequest(request: unknown): Promise<never>;
+}
+
+export class NotImplementedError extends EngineError {
+  constructor(what: string) {
+    super("NotImplementedError", `${what} is not implemented yet`);
+  }
+}
+
+export class ProviderError extends EngineError {
+  constructor(
+    message: string,
+    readonly status?: number,
+    /** True when the same request may succeed later. */
+    readonly transient = false,
+  ) {
+    super("ProviderError", message);
+  }
+}
+
+/** Raised when the provider says to stop until a given time. */
+export class RateLimitedError extends EngineError {
+  constructor(
+    readonly resource: string,
+    readonly resetAt: Date,
+  ) {
+    super("RateLimitedError", `Rate limit for ${resource} is exhausted until ${resetAt.toISOString()}`);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Attributes, scope, descriptors
+// ---------------------------------------------------------------------------------------------
+
+/** Where repository attributes come from (SPEC §4.4, §8.11). */
+export interface AttributeSource {
+  resolve(repository: ProviderRepository, connection: { id: string; organization?: string }): Record<string, AttributeValue>;
+}
+
+/**
+ * The only attribute source in v1: the provider's own metadata. Custom properties appear under
+ * their own names and never replace a built-in attribute.
+ */
+export const providerMetadataAttributes: AttributeSource = {
+  resolve(repository, connection) {
+    const attributes: Record<string, AttributeValue> = { ...repository.properties };
+    attributes.connection = connection.id;
+    attributes.org = connection.organization ?? repository.owner;
+    attributes.archived = repository.archived;
+    attributes.fork = repository.fork;
+    // The moment of creation never changes; the moment of the last push is not an attribute a
+    // result may silently depend on, so it is offered through settings (`lastPushAt`) instead.
+    if (repository.createdAt !== undefined) attributes.created_at = repository.createdAt;
+    return attributes;
+  },
+};
+
+export function repoInfoOf(provider: ProviderId, repository: ProviderRepository, attributes: Record<string, AttributeValue>): RepoInfo {
+  const info: RepoInfo = {
+    name: repository.name,
+    fullName: repository.fullName,
+    provider,
+    visibility: repository.visibility,
+    topics: [...repository.topics].sort(),
+    languages: [...repository.languages],
+    attributes,
+  };
+  if (repository.defaultBranch !== undefined) info.defaultBranch = repository.defaultBranch;
+  if (repository.headSha !== undefined) info.headSha = repository.headSha;
+  return info;
+}
+
+export interface ScopeExclusions {
+  archived: boolean;
+  disabled: boolean;
+  empty: boolean;
+  forks: boolean;
+}
+
+export const DEFAULT_SCOPE_EXCLUSIONS: ScopeExclusions = { archived: true, disabled: true, empty: true, forks: true };
+
+/** Why a repository is not evaluated, or null when it is in scope (SPEC §4.5). */
+export function exclusionReason(repository: ProviderRepository, exclusions: ScopeExclusions = DEFAULT_SCOPE_EXCLUSIONS): string | null {
+  if (exclusions.archived && repository.archived) return "archived";
+  if (exclusions.disabled && repository.disabled) return "disabled";
+  if (exclusions.empty && (repository.empty || repository.headSha === undefined)) return "empty";
+  if (exclusions.forks && repository.fork) return "fork";
+  return null;
+}
+
+/** Stable hash of a settings snapshot: the `settings` input version. */
+export function settingsHash(settings: NormalizedSettings): string {
+  return hashOf(settings);
+}
+
+/** Stable hash of a directory snapshot: the `org` input version. Order and case do not matter. */
+export function directoryHash(directory: OrgDirectory): string {
+  const teams: Record<string, string[]> = {};
+  for (const [slug, members] of Object.entries(directory.teams ?? {})) {
+    teams[slug.toLowerCase()] = members.map((member) => member.toLowerCase()).sort();
+  }
+  return hashOf({ members: directory.members.map((member) => member.toLowerCase()).sort(), teams });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Access control seam
+// ---------------------------------------------------------------------------------------------
+
+export interface Subject {
+  /** Stable identifier of who is asking: a token name in M1, a user once sign-in exists. */
+  id: string;
+  kind: "token" | "user" | "system";
+}
+
+export interface AccessResource {
+  type: string;
+  id?: string;
+}
+
+/** Every API handler asks this before acting (SPEC §8.9). Roles arrive with M2. */
+export interface AccessPolicy {
+  can(subject: Subject, action: string, resource: AccessResource): boolean | Promise<boolean>;
+}
+
+/** The v1 policy: whoever is authenticated may do everything the API offers. */
+export const allowAuthenticated: AccessPolicy = { can: () => true };

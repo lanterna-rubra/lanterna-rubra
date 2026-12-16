@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { appendLine, setJsonPath, setYamlPath } from "../src/index.ts";
 import { doc, fix, fixedFiles } from "./helpers.ts";
 

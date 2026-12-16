@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+
 import { type Io, main } from "../src/index.ts";
 
 export const SDK_DIR = resolve(import.meta.dir, "../../sdk");
@@ -33,11 +34,11 @@ export interface Result {
   code: number;
   stdout: string;
   stderr: string;
-  // biome-ignore lint/suspicious/noExplicitAny: test assertions index freely into parsed output
+  // Test assertions index freely into parsed output.
   json<T = Record<string, any>>(): T;
 }
 
-export async function lr(args: string[], cwd: string): Promise<Result> {
+export async function lr(args: string[], cwd: string, env: Record<string, string | undefined> = {}): Promise<Result> {
   const out: string[] = [];
   const err: string[] = [];
   const io: Io = {
@@ -45,7 +46,15 @@ export async function lr(args: string[], cwd: string): Promise<Result> {
     err: (text) => void err.push(text),
     color: false,
     cwd,
-    env: process.env,
+    env: {
+      ...process.env,
+      GITHUB_TOKEN: undefined,
+      GH_TOKEN: undefined,
+      LR_GITHUB_API_URL: undefined,
+      LR_SERVER_URL: undefined,
+      LR_API_TOKEN: undefined,
+      ...env,
+    },
     captureChildren: true,
   };
   const code = await main(args, io);

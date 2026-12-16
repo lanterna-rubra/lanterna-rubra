@@ -1,4 +1,5 @@
 import { testRecipe } from "@lanterna-rubra/sdk/testing";
+
 import recipe from "./recipe.ts";
 
 testRecipe(recipe, {

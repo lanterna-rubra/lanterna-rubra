@@ -1,0 +1,30 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: readme-exists
+  version: 1.0.0
+  title: Repository has a README
+  description: >-
+    A README at the repository root tells a newcomer what the repository is for, how to run it
+    and who to ask.
+  severity: medium
+  category: documentation
+spec:
+  check:
+    anyOf:
+      - fileExists: README.md
+      - fileExists: README.rst
+      - fileExists: README.adoc
+      - fileExists: README.txt
+      - fileExists: README
+  failureMessage: No README found at the repository root. Add a README.md that says what this repository is for.
+  fix:
+    title: Add a README
+    body: |-
+      This repository has no README.
+
+      This pull request adds a starter `README.md`. Please replace the placeholders before
+      merging: what the repository is for, how to run it, and who owns it.
+    createFile:
+      path: README.md
+      template: readme.md.hbs

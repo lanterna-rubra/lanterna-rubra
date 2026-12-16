@@ -1,0 +1,25 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: gitignore-exists
+  version: 1.0.0
+  title: Repository has a .gitignore
+  description: >-
+    A .gitignore keeps build output, dependencies, editor files and local secrets out of
+    version control.
+  severity: low
+  category: hygiene
+spec:
+  check:
+    fileExists: .gitignore
+  failureMessage: No .gitignore found at the repository root.
+  fix:
+    title: Add a .gitignore
+    body: |-
+      This repository has no `.gitignore`.
+
+      This pull request adds a minimal one that covers operating-system and editor files and
+      local environment files. Extend it for the languages and tools the repository uses.
+    createFile:
+      path: .gitignore
+      template: gitignore.hbs

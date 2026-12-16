@@ -1,0 +1,81 @@
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { EXIT, type Io, painter, UsageError } from "../io.ts";
+import { CHANGELOG_TEMPLATE, configFile, GITIGNORE, type LocalSdk, packageJson, readme, recipeFiles, tsconfigJson } from "../scaffold.ts";
+import { CONFIG_FILE } from "../workspace.ts";
+
+export async function writeFiles(root: string, files: Record<string, string>): Promise<void> {
+  for (const [path, text] of Object.entries(files)) {
+    const target = join(root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await Bun.write(target, text);
+  }
+}
+
+/** Packed SDK tarballs in a directory (`bun run pack`), for trying a build that is not on the registry. */
+function localSdk(dir: string): LocalSdk {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new UsageError(`--sdk: not a directory: ${dir}`);
+  const entries = readdirSync(dir);
+  const tarball = (name: string): string => {
+    const file = entries
+      .filter((entry) => new RegExp(`^lanterna-rubra-${name}-\\d.*\\.tgz$`).test(entry))
+      .sort()
+      .at(-1);
+    if (!file)
+      throw new UsageError(
+        `--sdk: no lanterna-rubra-${name}-*.tgz in ${dir}. Create the tarballs with \`bun run pack\` in the Lanterna Rubra repository.`,
+      );
+    return `file:${join(dir, file)}`;
+  };
+  return {
+    "@lanterna-rubra/sdk": tarball("sdk"),
+    "@lanterna-rubra/core": tarball("core"),
+    "@lanterna-rubra/declarative": tarball("declarative"),
+  };
+}
+
+export async function initCommand(flags: { force?: boolean; sdk?: string }, positionals: string[], io: Io): Promise<number> {
+  if (positionals.length > 1) throw new UsageError("lr init takes at most one directory");
+  const root = resolve(io.cwd, positionals[0] ?? ".");
+
+  if (existsSync(root)) {
+    if (!statSync(root).isDirectory()) throw new UsageError(`${root} exists and is not a directory`);
+    // A fresh `git init` is still an empty directory for this purpose.
+    const existing = readdirSync(root).filter((entry) => entry !== ".git");
+    if (existing.length > 0 && !flags.force) {
+      throw new UsageError(
+        `${root} is not empty (${existing.slice(0, 3).join(", ")}${existing.length > 3 ? ", …" : ""}). ` +
+          "Choose an empty directory, or pass --force to write into this one (existing files with the same names are overwritten).",
+      );
+    }
+  }
+
+  const name =
+    basename(root)
+      .toLowerCase()
+      .replace(/[^a-z0-9-_.]+/g, "-") || "control-repo";
+  const files: Record<string, string> = {
+    [CONFIG_FILE]: configFile(),
+    "package.json": packageJson(name, flags.sdk !== undefined ? localSdk(resolve(io.cwd, flags.sdk)) : undefined),
+    "tsconfig.json": tsconfigJson(),
+    ".gitignore": GITIGNORE,
+    "README.md": readme(name),
+    "templates/changelog.md.hbs": CHANGELOG_TEMPLATE,
+    // One worked example, so that `lr test` and `lr validate` have something to show.
+    ...recipeFiles({ id: "changelog-exists", example: true }, "yaml"),
+  };
+  await writeFiles(root, files);
+
+  const c = painter(io.color);
+  io.out(`${c.green("Created a control repo")} in ${root}`);
+  io.out("");
+  for (const path of Object.keys(files).sort()) io.out(c.dim(`  ${path}`));
+  io.out("");
+  io.out("Next:");
+  if (root !== resolve(io.cwd)) io.out(`  cd ${positionals[0]}`);
+  io.out("  bun install             # installs the recipe SDK");
+  io.out("  lr test                 # runs the example recipe's tests");
+  io.out("  lr recipe new <id>      # scaffolds your first recipe");
+  return EXIT.ok;
+}

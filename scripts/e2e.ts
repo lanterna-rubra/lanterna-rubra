@@ -1,0 +1,207 @@
+/**
+ * End-to-end check of the authoring loop (M0 exit condition X1), the way a user meets it:
+ * the compiled `lr` executable and the packed packages, in directories outside this repository.
+ *
+ *   bun run scripts/e2e.ts             # builds lr for this machine first
+ *   bun run scripts/e2e.ts --offline   # additionally runs every lr command with networking disabled (X8)
+ *   bun run scripts/e2e.ts --lr <path> # use an executable that is already built
+ *
+ * Installing the control repo's dependencies is the one step that may use the network.
+ */
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { hostTarget, outputPath } from "./build-cli.ts";
+
+const repoRoot = resolve(import.meta.dir, "..");
+const args = process.argv.slice(2);
+const offline = args.includes("--offline");
+const keep = args.includes("--keep");
+const lrArg = args.indexOf("--lr");
+
+function sh(cmd: string[], cwd: string, env: Record<string, string> = {}): { code: number; stdout: string; stderr: string } {
+  const result = Bun.spawnSync(cmd, { cwd, env: { ...process.env, NO_COLOR: "1", ...env }, stdout: "pipe", stderr: "pipe" });
+  return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+}
+
+function must(cmd: string[], cwd: string): string {
+  const result = sh(cmd, cwd);
+  if (result.code !== 0) throw new Error(`${cmd.join(" ")} (in ${cwd}) exited with ${result.code}\n${result.stdout}${result.stderr}`);
+  return result.stdout + result.stderr;
+}
+
+/** Prefix that runs a command with networking disabled, or undefined when this platform has none. */
+function noNetwork(): string[] | undefined {
+  if (process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec"))
+    return ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"];
+  if (process.platform === "linux" && Bun.which("unshare")) return ["unshare", "--map-root-user", "--net"];
+  return undefined;
+}
+
+let lrPath: string;
+if (lrArg !== -1 && args[lrArg + 1]) {
+  lrPath = resolve(args[lrArg + 1] as string);
+} else {
+  console.log("Building lr …");
+  must([process.execPath, "run", join(repoRoot, "scripts/build-cli.ts")], repoRoot);
+  lrPath = outputPath(hostTarget());
+}
+const prefix = offline ? noNetwork() : [];
+if (prefix === undefined) throw new Error("--offline: no way to disable networking on this platform (needs sandbox-exec or unshare)");
+if (offline) {
+  const probe = sh([...prefix, process.execPath, "-e", 'await fetch("https://example.com")'], repoRoot);
+  if (probe.code === 0) throw new Error("--offline: the network is still reachable inside the sandbox");
+}
+
+let step = 0;
+function lr(cwd: string, lrArgs: string[], expect: { code?: number; out?: Array<string | RegExp> } = {}): string {
+  const result = sh([...(prefix as string[]), lrPath, ...lrArgs], cwd);
+  const output = result.stdout + result.stderr;
+  const label = `lr ${lrArgs.join(" ")}`;
+  if (result.code !== (expect.code ?? 0))
+    throw new Error(`${label}: expected exit code ${expect.code ?? 0}, got ${result.code}\n${output}`);
+  for (const wanted of expect.out ?? []) {
+    const found = typeof wanted === "string" ? output.includes(wanted) : wanted.test(output);
+    if (!found) throw new Error(`${label}: output does not contain ${String(wanted)}\n${output}`);
+  }
+  console.log(`  ${String(++step).padStart(2)}. ${label}  → ${result.code}`);
+  return output;
+}
+
+const work = realpathSync(mkdtempSync(join(tmpdir(), "lr-e2e-")));
+try {
+  // 1. Pack the packages as they would be published.
+  console.log("Packing packages …");
+  const tarballs: Record<string, string> = {};
+  const packDir = join(work, "packages");
+  mkdirSync(packDir);
+  for (const name of ["core", "declarative", "sdk", "standard-catalog", "cli"]) {
+    must([process.execPath, "pm", "pack", "--destination", packDir], join(repoRoot, "packages", name));
+    const file = readdirSync(packDir).find((entry) => entry.startsWith(`lanterna-rubra-${name}-`) && entry.endsWith(".tgz"));
+    if (!file) throw new Error(`bun pm pack produced no tarball for ${name}`);
+    tarballs[`@lanterna-rubra/${name}`] = `file:${join(packDir, file)}`;
+  }
+
+  /** Point a control repo at the packed SDK instead of the registry, and install. */
+  const install = (root: string) => {
+    const file = join(root, "package.json");
+    const pkg = JSON.parse(readFileSync(file, "utf8"));
+    pkg.devDependencies["@lanterna-rubra/sdk"] = tarballs["@lanterna-rubra/sdk"];
+    pkg.overrides = {
+      "@lanterna-rubra/core": tarballs["@lanterna-rubra/core"],
+      "@lanterna-rubra/declarative": tarballs["@lanterna-rubra/declarative"],
+    };
+    writeFileSync(file, `${JSON.stringify(pkg, null, 2)}\n`);
+    must([process.execPath, "install", "--ignore-scripts"], root);
+    const installed = join(root, "node_modules", "@lanterna-rubra", "sdk");
+    if (realpathSync(installed).startsWith(repoRoot))
+      throw new Error(`${installed} resolves into the workspace; the test must use the packed package`);
+    if (lstatSync(join(installed, "package.json")).isFile() === false) throw new Error("the SDK was not installed");
+  };
+
+  // 2. A new control repo, from nothing.
+  console.log(`\nA new control repo (${lrPath}${offline ? ", networking disabled" : ""})`);
+  lr(work, ["--version"], { out: [/^\d+\.\d+\.\d+/] });
+  // The documented way to use a build that is not on the registry: lr init --sdk <tarballs>.
+  lr(work, ["init", "control", "--sdk", packDir], { out: ["Created a control repo"] });
+  const control = join(work, "control");
+  must([process.execPath, "install", "--ignore-scripts"], control);
+  if (realpathSync(join(control, "node_modules", "@lanterna-rubra", "sdk")).startsWith(repoRoot))
+    throw new Error("the SDK resolves into the workspace");
+  lr(control, ["recipe", "new", "e2e-code"], { out: ["Created recipe e2e-code (TypeScript)"] });
+  lr(control, ["recipe", "new", "e2e-yaml", "--yaml"], { out: ["Created recipe e2e-yaml (declarative)"] });
+  lr(control, ["test"], { out: ["6 pass", "0 fail"] });
+  lr(control, ["test", "e2e-code"], { out: ["2 pass", "Ran 2 tests across 1 file"] });
+  lr(control, ["validate"], { out: ["Valid. 3 recipes in"] });
+
+  // A checkout to evaluate: a copy of a fixture, so that --apply has something to write to.
+  const checkout = join(work, "checkout");
+  cpSync(join(control, "recipes/e2e-code/fixtures/failing"), checkout, { recursive: true });
+  lr(control, ["run", "--repo", checkout], {
+    code: 1,
+    out: [/FAIL\s+e2e-code/, /FAIL\s+e2e-yaml/, /pass\s+readme-exists/, /skipped\s+codeowners-members-valid/],
+  });
+  const first = lr(control, ["run", "--repo", checkout, "--format", "json"], { code: 1, out: ['"schemaVersion": 1'] });
+  const second = lr(control, ["run", "--repo", checkout, "--format", "json"], { code: 1 });
+  const timeless = (text: string) => text.replace(/"durationMs": [\d.]+/g, '"durationMs": 0');
+  if (timeless(first) !== timeless(second)) throw new Error("two consecutive runs produced different JSON");
+
+  lr(control, ["fix", "--repo", checkout, "--recipe", "e2e-code", "--dry-run"], {
+    out: ["+++ b/CHANGELOG.md", "Dry run — nothing was written"],
+  });
+  if (existsSync(join(checkout, "CHANGELOG.md"))) throw new Error("--dry-run wrote a file");
+  lr(control, ["fix", "--repo", checkout, "--recipe", "e2e-code", "--apply"], { out: ["Applied to"] });
+  lr(control, ["run", "--repo", checkout, "--recipe", "e2e-code", "--recipe", "e2e-yaml"], { out: ["2 passed, 0 failed"] });
+
+  // 3. The example control repo from this repository, installed the same way.
+  console.log("\nexamples/control-repo");
+  const example = join(work, "example");
+  cpSync(join(repoRoot, "examples/control-repo"), example, {
+    recursive: true,
+    filter: (source) => !/node_modules|\.lanterna-rubra/.test(source.slice(repoRoot.length)),
+  });
+  install(example);
+  lr(example, ["validate"], { out: ["Valid. 4 recipes in"] });
+  lr(example, ["test"], { out: ["0 fail"] });
+  lr(
+    example,
+    ["run", "--repo", join(example, "recipes/dockerfile-pins-base-image/fixtures/unpinned"), "--recipe", "dockerfile-pins-base-image"],
+    {
+      code: 1,
+      out: ["Dockerfile:7  nginx:latest is not pinned to a version"],
+    },
+  );
+  lr(
+    example,
+    ["fix", "--repo", join(example, "recipes/package-json-declares-license/fixtures/missing"), "--recipe", "package-json-declares-license"],
+    {
+      out: ['+    "license": "UNLICENSED"'],
+    },
+  );
+
+  // 4. Every package installs from its tarball and imports cleanly (task A5).
+  console.log("\nPacked packages in a scratch project");
+  const scratch = join(work, "scratch");
+  mkdirSync(scratch);
+  writeFileSync(
+    join(scratch, "package.json"),
+    `${JSON.stringify({ name: "scratch", private: true, type: "module", dependencies: tarballs, overrides: tarballs }, null, 2)}\n`,
+  );
+  must([process.execPath, "install", "--ignore-scripts"], scratch);
+  const imported = must(
+    [
+      process.execPath,
+      "-e",
+      'import { defineRecipe } from "@lanterna-rubra/sdk"; import { parseCodeowners } from "@lanterna-rubra/sdk/parsers"; import { evaluateRepository } from "@lanterna-rubra/core"; import { compileRecipe } from "@lanterna-rubra/declarative"; import { standardRecipes } from "@lanterna-rubra/standard-catalog"; import { VERSION } from "@lanterna-rubra/cli"; console.log([typeof defineRecipe, typeof parseCodeowners, typeof evaluateRepository, typeof compileRecipe, standardRecipes.length, VERSION].join(" "));',
+    ],
+    scratch,
+  );
+  if (!/^function function function function 9 \d+\.\d+\.\d+/.test(imported.trim()))
+    throw new Error(`unexpected import result: ${imported}`);
+  const binVersion = must([process.execPath, join(scratch, "node_modules/.bin/lr"), "--version"], scratch);
+  console.log(`  all five packages import; node_modules/.bin/lr --version → ${binVersion.trim()}`);
+
+  // 5. No control repo at all: the standard catalog embedded in the executable.
+  console.log("\nNo control repo");
+  lr(checkout, ["run", "--recipe", "readme-exists", "--recipe", "gitignore-exists"], {
+    code: 1,
+    out: [/pass\s+readme-exists/, /FAIL\s+gitignore-exists/, "standard catalog only"],
+  });
+  lr(checkout, ["fix", "--recipe", "gitignore-exists"], { out: ["+++ b/.gitignore", "+.DS_Store"] });
+
+  console.log(`\nEnd-to-end: ${step} commands behaved as expected.`);
+} finally {
+  if (keep) console.log(`Kept ${work}`);
+  else rmSync(work, { recursive: true, force: true });
+}

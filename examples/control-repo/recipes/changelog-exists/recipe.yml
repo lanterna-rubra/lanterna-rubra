@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/lanterna-rubra/lanterna-rubra/main/packages/declarative/schema/recipe.schema.json
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: changelog-exists
+  version: 0.1.0
+  title: "Repository has a changelog"
+  description: >-
+    A changelog lets the people who depend on a repository see what changed between versions without reading the commit log.
+  severity: low # low | medium | high | critical
+  category: documentation
+spec:
+  # The rule. Replace it with your own: fileExists, fileAbsent, fileMatches, fileNotMatches,
+  # jsonPath, yamlPath, tomlPath, combined with allOf / anyOf / not.
+  check:
+    fileExists: CHANGELOG.md
+  failureMessage: No CHANGELOG.md found at the repository root.
+  # Optional. What a fix pull request changes; the engine verifies that the check passes
+  # with these changes applied before it proposes them.
+  fix:
+    title: Add a changelog
+    createFile:
+      path: CHANGELOG.md
+      template: changelog.md.hbs

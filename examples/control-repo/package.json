@@ -1,0 +1,13 @@
+{
+  "name": "control-repo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "lr test",
+    "validate": "lr validate"
+  },
+  "devDependencies": {
+    "@lanterna-rubra/sdk": "^0.1.0",
+    "@types/bun": "latest"
+  }
+}

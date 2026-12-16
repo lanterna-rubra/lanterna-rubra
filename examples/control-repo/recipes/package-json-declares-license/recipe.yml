@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/lanterna-rubra/lanterna-rubra/main/packages/declarative/schema/recipe.schema.json
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: package-json-declares-license
+  version: 1.0.0
+  title: package.json declares a license
+  description: >-
+    Without a license field, package tooling reports the package as having no license at all,
+    and nobody downstream can tell whether they may use it.
+  severity: low
+  category: legal
+spec:
+  # Only repositories that have a package.json; the others are "not applicable".
+  appliesTo:
+    fileExists: package.json
+  params:
+    license:
+      type: string
+      default: UNLICENSED
+      description: The license the fix writes. UNLICENSED is npm's marker for proprietary code.
+  check:
+    jsonPath:
+      file: package.json
+      path: license
+      exists: true
+  failureMessage: package.json has no "license" field.
+  fix:
+    title: Declare a license in package.json
+    body: |-
+      `package.json` has no `license` field.
+
+      This pull request sets it to the organization's default. If this package is published
+      under a different license, change the value before merging.
+    setJsonPath:
+      file: package.json
+      path: license
+      value: "{{params.license}}"

@@ -1,0 +1,20 @@
+{
+  "name": "@lanterna-rubra/sdk",
+  "version": "0.1.0",
+  "description": "Lanterna Rubra recipe SDK",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./parsers": "./src/parsers/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@lanterna-rubra/core": "workspace:*",
+    "@lanterna-rubra/declarative": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

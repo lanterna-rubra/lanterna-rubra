@@ -1,0 +1,834 @@
+{
+  "$id": "https://lanterna-rubra/schemas/recipe.schema.json",
+  "title": "Lanterna Rubra declarative recipe",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "lanterna-rubra/v1"
+    },
+    "kind": {
+      "type": "string",
+      "const": "Recipe"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "description": "Defaults to the title.",
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "category": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "docsUrl": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "title",
+        "severity"
+      ],
+      "additionalProperties": false
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "appliesTo": {
+          "type": "object",
+          "properties": {
+            "attributes": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            "fileExists": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          }
+        },
+        "inputs": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "content",
+              "settings",
+              "org",
+              "external",
+              "clock"
+            ]
+          }
+        },
+        "providers": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "github",
+              "azure-devops"
+            ]
+          }
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "default": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "default"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "check": {
+          "$ref": "#/$defs/__schema0"
+        },
+        "failureMessage": {
+          "description": "Replaces the generated failure message.",
+          "type": "string",
+          "minLength": 1
+        },
+        "fix": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "description": "Pull request title.",
+              "type": "string",
+              "minLength": 1
+            },
+            "body": {
+              "description": "Pull request body.",
+              "type": "string",
+              "minLength": 1
+            },
+            "steps": {
+              "description": "Several fix steps, applied in order.",
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "createFile": {
+                    "description": "Create a file unless it already exists.",
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "template": {
+                        "description": "Template under templates/, rendered with repo, params and vars.",
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "content": {
+                        "description": "Literal content. Use instead of template.",
+                        "type": "string"
+                      },
+                      "vars": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "deleteFile": {
+                    "description": "Delete a file if it exists.",
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "setJsonPath": {
+                    "description": "Set a value in a JSON file, preserving its formatting.",
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "value": {}
+                    },
+                    "required": [
+                      "file",
+                      "path",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "setYamlPath": {
+                    "description": "Set a value in a YAML file, preserving comments and order.",
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "value": {}
+                    },
+                    "required": [
+                      "file",
+                      "path",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "appendLine": {
+                    "description": "Append a line unless the file already contains it.",
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "line": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "file",
+                      "line"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "replaceRegex": {
+                    "description": "Replace every match of a regular expression.",
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "pattern": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "flags": {
+                        "description": "Default \"gm\".",
+                        "type": "string"
+                      },
+                      "replacement": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "file",
+                      "pattern",
+                      "replacement"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "createFile": {
+              "description": "Create a file unless it already exists.",
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "template": {
+                  "description": "Template under templates/, rendered with repo, params and vars.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "content": {
+                  "description": "Literal content. Use instead of template.",
+                  "type": "string"
+                },
+                "vars": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "deleteFile": {
+              "description": "Delete a file if it exists.",
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "setJsonPath": {
+              "description": "Set a value in a JSON file, preserving its formatting.",
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {}
+              },
+              "required": [
+                "file",
+                "path",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "setYamlPath": {
+              "description": "Set a value in a YAML file, preserving comments and order.",
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {}
+              },
+              "required": [
+                "file",
+                "path",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "appendLine": {
+              "description": "Append a line unless the file already contains it.",
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "line": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "line"
+              ],
+              "additionalProperties": false
+            },
+            "replaceRegex": {
+              "description": "Replace every match of a regular expression.",
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "pattern": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "flags": {
+                  "description": "Default \"gm\".",
+                  "type": "string"
+                },
+                "replacement": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "pattern",
+                "replacement"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "type": "object",
+      "properties": {
+        "fileExists": {
+          "description": "A path or glob that must match at least one file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "fileAbsent": {
+          "description": "A path or glob that must match no file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "fileMatches": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "File to read."
+            },
+            "pattern": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Regular expression."
+            },
+            "flags": {
+              "description": "Regular expression flags. Default \"m\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "pattern"
+          ],
+          "additionalProperties": false,
+          "description": "A regular expression tested against a file's content."
+        },
+        "fileNotMatches": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "File to read."
+            },
+            "pattern": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Regular expression."
+            },
+            "flags": {
+              "description": "Regular expression flags. Default \"m\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "pattern"
+          ],
+          "additionalProperties": false,
+          "description": "A regular expression tested against a file's content."
+        },
+        "jsonPath": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1,
+              "description": "File to parse."
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Location in the document, e.g. \"scripts.test\" or \"jobs.build.steps[0].uses\"."
+            },
+            "exists": {
+              "description": "Whether a value must be present at the path.",
+              "type": "boolean"
+            },
+            "equals": {
+              "description": "The value must equal this."
+            },
+            "matches": {
+              "description": "The value must be a string matching this regular expression.",
+              "type": "string"
+            },
+            "oneOf": {
+              "description": "The value must equal one of these.",
+              "minItems": 1,
+              "type": "array",
+              "items": {}
+            },
+            "gt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "gte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "lt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "lte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            }
+          },
+          "required": [
+            "file",
+            "path"
+          ],
+          "additionalProperties": false,
+          "description": "An assertion about a value inside a structured file."
+        },
+        "yamlPath": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1,
+              "description": "File to parse."
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Location in the document, e.g. \"scripts.test\" or \"jobs.build.steps[0].uses\"."
+            },
+            "exists": {
+              "description": "Whether a value must be present at the path.",
+              "type": "boolean"
+            },
+            "equals": {
+              "description": "The value must equal this."
+            },
+            "matches": {
+              "description": "The value must be a string matching this regular expression.",
+              "type": "string"
+            },
+            "oneOf": {
+              "description": "The value must equal one of these.",
+              "minItems": 1,
+              "type": "array",
+              "items": {}
+            },
+            "gt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "gte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "lt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "lte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            }
+          },
+          "required": [
+            "file",
+            "path"
+          ],
+          "additionalProperties": false,
+          "description": "An assertion about a value inside a structured file."
+        },
+        "tomlPath": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1,
+              "description": "File to parse."
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Location in the document, e.g. \"scripts.test\" or \"jobs.build.steps[0].uses\"."
+            },
+            "exists": {
+              "description": "Whether a value must be present at the path.",
+              "type": "boolean"
+            },
+            "equals": {
+              "description": "The value must equal this."
+            },
+            "matches": {
+              "description": "The value must be a string matching this regular expression.",
+              "type": "string"
+            },
+            "oneOf": {
+              "description": "The value must equal one of these.",
+              "minItems": 1,
+              "type": "array",
+              "items": {}
+            },
+            "gt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "gte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "lt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            },
+            "lte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}$"
+                }
+              ]
+            }
+          },
+          "required": [
+            "file",
+            "path"
+          ],
+          "additionalProperties": false,
+          "description": "An assertion about a value inside a structured file."
+        },
+        "allOf": {
+          "description": "Every check must hold.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        "anyOf": {
+          "description": "At least one check must hold.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        "not": {
+          "description": "The check must not hold.",
+          "$ref": "#/$defs/__schema0"
+        },
+        "message": {
+          "description": "Replaces the generated failure message of this check.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

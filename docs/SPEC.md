@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.3 |
+| **Status** | Draft v0.4 |
 | **Date** | 2026-12-16 |
 | **Distribution** | Open source, self-hosted |
 | **Scope** | Product definition, functional specification, architecture, delivery plan |
@@ -858,6 +858,12 @@ interface ScmProvider {
 | Applying a change set | Git Data / GraphQL commit API (signed as the App) | Pushes API |
 | Pull requests | Pull request API | Pull request API |
 
+**GraphQL is a batch interface.** GitHub's client library spaces GraphQL requests about one
+second apart to stay clear of secondary rate limits (measured in validation V4). Anything done
+once per repository over GraphQL therefore costs a second per repository. Inventory and the
+signals that feed fingerprints (§5.2) are fetched in pages of about a hundred repositories per
+query; per-repository reads that cannot be batched, such as content, use REST.
+
 **Normalization.** `ctx.settings` exposes a provider-neutral model — for example
 `defaultBranch.requiredApprovals`, `defaultBranch.requiresStatusChecks`,
 `defaultBranch.allowsForcePush` — so most recipes work on both providers unchanged. The raw
@@ -1218,12 +1224,12 @@ per-subproject results for monorepos; BI export.
 
 ### 11.3 Technical validations
 
-Assumptions that the design depends on and that have not yet been proven. Each is a short spike
-to run before M1, with a fallback if it fails.
+Assumptions that the design depends on. Each is a short spike to run before M1, with a fallback
+if it fails. Outcomes are recorded in [validations/](validations/README.md).
 
-| # | To validate | Fallback |
-|---|---|---|
-| V1 | An OS-level sandbox for recipe code that works from inside an unprivileged worker container (the `sandbox` isolation level, §8.5). | `container` becomes the production default; `sandbox` is offered only where the platform allows it. |
-| V2 | The catalog build — installing the control repo's dependencies and bundling recipes — can run from inside the compiled executable. | Ship the `bun` executable next to ours in the image, or build the catalog in the control repo's CI (`lr build`) and have the server fetch the built artifact. |
-| V3 | A compiled executable can load recipe bundles from disk at run time. | The `sandbox` role runs under the `bun` executable instead of the compiled one. |
-| V4 | The Node.js libraries the design names behave correctly on Bun under load: pg-boss, the PostgreSQL driver under Kysely, Octokit. | Bun's built-in PostgreSQL client; a minimal queue on `SELECT … FOR UPDATE SKIP LOCKED`; plain `fetch` against the GitHub API. |
+| # | To validate | Fallback | Outcome |
+|---|---|---|---|
+| V1 | An OS-level sandbox for recipe code that works from inside an unprivileged worker container (the `sandbox` isolation level, §8.5). | `container` becomes the production default; `sandbox` is offered only where the platform allows it. | Not run yet. |
+| V2 | The catalog build — installing the control repo's dependencies and bundling recipes — can run from inside the compiled executable. | Ship the `bun` executable next to ours in the image, or build the catalog in the control repo's CI (`lr build`) and have the server fetch the built artifact. | **Passed.** The executable installs and bundles on its own; no fallback. |
+| V3 | A compiled executable can load recipe bundles from disk at run time. | The `sandbox` role runs under the `bun` executable instead of the compiled one. | **Passed**, including bundles that carry their own copy of the SDK. |
+| V4 | The Node.js libraries the design names behave correctly on Bun under load: pg-boss, the PostgreSQL driver under Kysely, Octokit. | Bun's built-in PostgreSQL client; a minimal queue on `SELECT … FOR UPDATE SKIP LOCKED`; plain `fetch` against the GitHub API. | **Octokit confirmed** (see §8.3 on GraphQL). pg-boss and the PostgreSQL driver not run yet. |

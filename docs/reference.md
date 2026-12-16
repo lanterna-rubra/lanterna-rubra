@@ -1,0 +1,610 @@
+# Reference
+
+What exists as of milestone M0: the recipe model, the declarative format, the test helpers and
+the `lr` command line. Everything here runs on a local checkout; the server arrives in M1.
+
+- [Recipes](#recipes) · [Results](#results) · [Applicability](#applicability) ·
+  [Dependencies](#dependencies) · [Parameters](#parameters)
+- [The context API](#the-context-api) · [Fixes](#fixes)
+- [Declarative recipes](#declarative-recipes)
+- [Testing recipes](#testing-recipes)
+- [The `lr` command line](#the-lr-command-line) · [JSON output](#json-output)
+- [Limits of M0](#limits-of-m0)
+
+## Recipes
+
+A recipe lives in the control repo under `recipes/`, in one of these places:
+
+| File | Kind |
+|---|---|
+| `recipes/<id>/recipe.ts` (or `.js`, `.mjs`) | TypeScript |
+| `recipes/<id>.ts` | TypeScript, single file |
+| `recipes/**/*.yml` or `.yaml` | Declarative |
+
+Files under a `fixtures/` directory and `*.test.*` files are never treated as recipes. Other
+modules next to a `recipe.ts` are helpers, free to be imported by it.
+
+A TypeScript recipe is the default export of its file:
+
+```ts title="recipes/branch-naming/recipe.ts"
+import { defineRecipe, fail, pass } from "@lanterna-rubra/sdk";
+
+export default defineRecipe({
+  id: "branch-naming",
+  version: "1.0.0",
+  title: "Default branch is called main",
+  description: "One name for the default branch means scripts and documentation work everywhere.",
+  severity: "low",
+  category: "hygiene",
+  tags: ["git"],
+  docsUrl: "https://example.com/standards/branch-naming",
+
+  async check(ctx) {
+    // Absent when the checkout is not a Git repository; never invented.
+    if (ctx.repo.defaultBranch === undefined || ctx.repo.defaultBranch === "main") return pass();
+    return fail({
+      message: `The default branch is "${ctx.repo.defaultBranch}"; rename it to "main".`,
+      evidence: [{ detail: `default branch: ${ctx.repo.defaultBranch}` }],
+    });
+  },
+});
+```
+
+### Manifest fields
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | Stable, unique, kebab-case. Never reuse one for a different rule. |
+| `version` | yes | Semver. Bump it when the rule changes meaning. |
+| `title` | yes | One line stating what must be true. |
+| `description` | yes | Why it matters, for the owner of a failing repository. |
+| `severity` | yes | `low`, `medium`, `high` or `critical`. |
+| `category`, `tags`, `docsUrl` | no | For grouping and for linking to the full standard. |
+| `appliesTo` | no | Which repositories the recipe is about. See [Applicability](#applicability). |
+| `dependsOn` | no | Recipe ids that must pass first. See [Dependencies](#dependencies). |
+| `inputs` | no | What the result depends on: `content`, `settings`, `org`, `external`, `clock`. Default `["content"]`. |
+| `providers` | no | Restrict to `github` and/or `azure-devops`. A local checkout is never excluded. |
+| `params` | no | A schema for parameters. See [Parameters](#parameters). |
+| `network` | no | Hosts the recipe may call through `ctx.http`. Default: none. |
+| `check` | yes | The rule. |
+| `fix` | no | The remedy. See [Fixes](#fixes). |
+
+`inputs` is a declaration, and it is enforced by what it enables: a recipe that does not declare
+`org` is still handed `ctx.org`, but on the server its result will not be re-evaluated when
+membership changes. Declare what the result depends on.
+
+An invalid manifest fails when the recipe is defined, naming the field.
+
+## Results
+
+`check` returns one of two things:
+
+```ts title="recipes/result-shapes/recipe.ts"
+import { defineRecipe, fail, pass } from "@lanterna-rubra/sdk";
+
+export default defineRecipe({
+  id: "result-shapes",
+  version: "1.0.0",
+  title: "No TODO markers in the README",
+  description: "Shows the two shapes a check can return.",
+  severity: "low",
+
+  async check(ctx) {
+    if (!(await ctx.files.exists("README.md"))) return pass();
+
+    const lines = (await ctx.files.read("README.md")).split("\n");
+    const todos = lines.flatMap((text, index) => (text.includes("TODO") ? [index + 1] : []));
+
+    // pass() may carry data for recipes that depend on this one.
+    if (todos.length === 0) return pass({ data: { lines: lines.length } });
+
+    // fail() needs a message; evidence points at where to look.
+    return fail({
+      message: `README.md still has ${todos.length} TODO marker${todos.length === 1 ? "" : "s"}.`,
+      evidence: todos.map((line) => ({ path: "README.md", line, detail: "TODO marker" })),
+      data: { todos },
+    });
+  },
+});
+```
+
+Everything else is decided by the engine, never returned by a recipe:
+
+| Status | When |
+|---|---|
+| `pass`, `fail` | What `check` returned. |
+| `not_applicable` | `appliesTo` did not match, or a dependency was not applicable. |
+| `blocked` | A dependency failed, errored or was itself blocked. |
+| `error` | The recipe threw, timed out (60 s), returned something malformed, or was given invalid parameters. |
+
+An `error` never stops the other recipes. Evidence larger than 64 KB is truncated and flagged.
+
+## Applicability
+
+`appliesTo` says which repositories a recipe is about. When it does not match, the result is
+`not_applicable` and `check` is not called.
+
+```ts title="recipes/applies-to/recipe.ts"
+import { defineRecipe, pass } from "@lanterna-rubra/sdk";
+
+export default defineRecipe({
+  id: "applies-to",
+  version: "1.0.0",
+  title: "Tier-1 Node services have a lockfile",
+  description: "Shows the declarative form of appliesTo.",
+  severity: "high",
+
+  appliesTo: {
+    // Every listed attribute must match; a list means "any of these".
+    attributes: { tier: [1, 2], language: "typescript" },
+    // And at least one of these paths or globs must exist.
+    fileExists: ["package.json", "packages/*/package.json"],
+  },
+
+  async check() {
+    return pass();
+  },
+});
+```
+
+Attributes that always exist: `provider`, `name`, `full_name`, `default_branch`, `visibility`,
+`topics`, `languages`. Others come from the provider (custom properties, topics) on the server,
+and from `--attr key=value` or a `--context` file locally. Values are compared as strings.
+
+`appliesTo` may also be a function `(ctx) => boolean | Promise<boolean>` for conditions the
+declarative form cannot express.
+
+## Dependencies
+
+`dependsOn: ["other-recipe"]` means: evaluate this recipe only if `other-recipe` passed.
+
+| The dependency… | This recipe is… |
+|---|---|
+| passed | evaluated |
+| was not applicable | `not_applicable` |
+| failed, errored or was blocked | `blocked` |
+
+`ctx.dep("other-recipe")` returns the dependency's `{ status, data }`, where `data` is whatever
+it passed to `pass({ data })`. This is how one recipe locates a file and others read it. Asking
+for a recipe that is not in `dependsOn` is an error. Cycles and unknown ids are rejected by
+`lr validate`.
+
+A recipe may depend on recipes from the standard catalog.
+
+## Parameters
+
+A recipe declares its parameters as a [Zod](https://zod.dev) schema; `z` is re-exported by the
+SDK. `ctx.params` is typed from it.
+
+```ts title="recipes/max-file-count/recipe.ts"
+import { defineRecipe, fail, pass, z } from "@lanterna-rubra/sdk";
+
+export default defineRecipe({
+  id: "max-file-count",
+  version: "1.0.0",
+  title: "Repository is not enormous",
+  description: "Very large repositories are slow to clone and usually hold generated files.",
+  severity: "low",
+  params: z.object({
+    maxFiles: z.number().int().positive().default(20_000),
+  }),
+
+  async check(ctx) {
+    const count = (await ctx.files.list()).length;
+    return count <= ctx.params.maxFiles ? pass() : fail({ message: `${count} files; the limit is ${ctx.params.maxFiles}.` });
+  },
+});
+```
+
+Every parameter needs a default: a recipe must run unconfigured, and `lr validate` rejects one
+that cannot. Invalid values produce `error` before `check` runs, naming the recipe and the key.
+Locally, values come from `--params <file>`; on the server they will come from policies.
+
+## The context API
+
+`check(ctx)` receives the only door a recipe has to the outside world. Calls that reach outside
+the recipe are asynchronous and exchange plain data, so that a recipe behaves identically when
+it runs in a separate process.
+
+| Member | What it is |
+|---|---|
+| `ctx.repo` | `name`, `fullName`, `provider`, `defaultBranch?`, `headSha?`, `visibility?`, `topics`, `languages`, `attributes`. |
+| `ctx.files.exists(pathOrGlob)` | True for a file or directory, or when a glob matches anything. |
+| `ctx.files.read(path)` | The file as text. Rejects if it is missing or larger than 5 MB. |
+| `ctx.files.readJson(path)`, `readYaml(path)` | Parsed content. |
+| `ctx.files.glob(patterns)` | Paths of matching files, sorted. |
+| `ctx.files.list(dir?)` | `{ path, size }` for every file, sorted. |
+| `ctx.settings.get()` | Provider-neutral repository settings, for example `defaultBranch.protected`. Needs the `settings` input. |
+| `ctx.org.exists(handle)`, `team(slug)`, `members(team)` | The organization directory. Needs the `org` input. |
+| `ctx.dep(id)` | `{ status, data }` of a recipe in `dependsOn`. |
+| `ctx.params` | Validated parameters. |
+| `ctx.http.fetch(url, init?)` | Outbound HTTP, only to hosts listed in `network`. Refused before connecting otherwise. Needs the `external` input. |
+| `ctx.clock.now()` | The evaluation time. Use it instead of `Date.now()`, and declare the `clock` input. |
+| `ctx.log.debug/info/warn(message, fields?)` | Diagnostics, kept with the result. |
+
+Paths are relative to the repository root and use `/`. Absolute paths, `..`, and anything under
+`.git/` are refused, as are symbolic links that point outside the repository. The view is
+read-only.
+
+## Fixes
+
+A recipe may implement `fix(ctx, result)`. It receives everything `check` has, plus:
+
+| Member | What it does |
+|---|---|
+| `ctx.changes.write(path, content)` | Create or replace a file. |
+| `ctx.changes.delete(path)` | Delete a file. |
+| `ctx.changes.move(from, to)` | Rename a file. |
+| `ctx.templates.render(name, vars?)` | Render `templates/<name>` (Handlebars). A missing template or variable is an error. |
+
+and returns the title and body of the pull request that will carry the changes.
+
+```ts title="recipes/nvmrc-exists/recipe.ts"
+import { defineRecipe, fail, pass } from "@lanterna-rubra/sdk";
+
+export default defineRecipe({
+  id: "nvmrc-exists",
+  version: "1.0.0",
+  title: "Node projects pin their Node version",
+  description: "An .nvmrc makes every developer and every CI job use the same Node.js version.",
+  severity: "medium",
+  appliesTo: { fileExists: "package.json" },
+
+  async check(ctx) {
+    return (await ctx.files.exists(".nvmrc")) ? pass() : fail({ message: "No .nvmrc found." });
+  },
+
+  async fix(ctx, result) {
+    // `result` is what check() returned: its message, evidence and data.
+    ctx.changes.write(".nvmrc", "22\n");
+    return { title: "Pin the Node.js version", body: `${result.message}\n\nThis adds an \`.nvmrc\` for Node.js 22.` };
+  },
+});
+```
+
+A fix does not write anything. It records a **change set**, and the engine:
+
+1. rejects it if it is empty, changes nothing, or touches a path outside the repository;
+2. applies it to a copy of the content in memory and re-runs the recipe's dependencies and the
+   check itself;
+3. discards it, as a recipe error, unless the check now passes.
+
+Only a verified change set is ever shown, written by `lr fix --apply`, or — from M3 — turned
+into a pull request.
+
+## Declarative recipes
+
+```yaml title="recipes/package-engines/recipe.yml"
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: package-engines
+  version: 1.0.0
+  title: package.json declares the Node version it needs
+  description: Tools warn about an unsupported Node.js version only if the package says which it supports.
+  severity: low            # low | medium | high | critical
+  category: hygiene        # optional, as are tags and docsUrl
+spec:
+  appliesTo:
+    fileExists: package.json
+  dependsOn: []
+  params:
+    range:
+      type: string         # string | number | boolean
+      default: ">=22"
+      description: The engines.node range the fix writes.
+  check:
+    jsonPath:
+      file: package.json
+      path: engines.node
+      exists: true
+  failureMessage: package.json does not declare engines.node.
+  fix:
+    title: Declare the supported Node.js version
+    body: Adds `engines.node` to package.json.
+    setJsonPath:
+      file: package.json
+      path: engines.node
+      value: "{{params.range}}"
+```
+
+A declarative recipe compiles to exactly what `defineRecipe` produces; the engine does not
+distinguish them. `metadata` and `appliesTo`, `dependsOn`, `inputs`, `providers` mean what they
+mean in TypeScript. `description` defaults to the title.
+
+String values may refer to `{{params.<name>}}` and `{{repo.<field>}}`. A value that is exactly
+one reference keeps the parameter's type.
+
+A JSON Schema for editors is published at
+[`packages/declarative/schema/recipe.schema.json`](../packages/declarative/schema/recipe.schema.json).
+Errors name the file, the YAML path and the line.
+
+### Checks
+
+A check is exactly one of the following. Any of them may carry `message:` to replace the
+generated failure text of that node; `spec.failureMessage` replaces the message of the whole
+recipe.
+
+```yaml check
+allOf:
+  - fileExists: "docs/**/*.md"          # a path or a glob
+  - fileAbsent: .env                    # no file may match
+  - fileMatches:                        # the file must exist and match
+      path: .nvmrc
+      pattern: '^22'
+      flags: m                          # optional; "m" is the default
+  - fileNotMatches:                     # passes when the file is missing
+      path: Dockerfile
+      pattern: ':latest\b'
+  - jsonPath: { file: package.json, path: private, equals: true }
+  - yamlPath: { file: .github/dependabot.yml, path: "updates[0].schedule.interval", oneOf: [daily, weekly] }
+  - tomlPath: { file: pyproject.toml, path: project.name, matches: '^acme-' }
+```
+
+`jsonPath`, `yamlPath` and `tomlPath` take a `file`, a `path` (`a.b[0].c`, or `a["dotted.key"]`)
+and exactly one operator:
+
+| Operator | Passes when |
+|---|---|
+| `exists: true` / `false` | The path is present / absent. |
+| `equals: <value>` | The value is deeply equal. |
+| `matches: <regex>` | The value is a string that matches. |
+| `oneOf: [<values>]` | The value equals one of them. |
+| `gt`, `gte`, `lt`, `lte: <number>` | The value is a number in range. |
+
+JSON files may contain comments. A missing or unparseable file fails the check with a message
+saying so; it is not an `error`.
+
+Combinators nest freely, and failure messages say which branch failed:
+
+```yaml check
+anyOf:
+  - fileExists: LICENSE
+  - allOf:
+      - fileExists: package.json
+      - not:
+          jsonPath: { file: package.json, path: private, equals: false }
+```
+
+### Fixes
+
+`spec.fix` has an optional `title` and `body`, and either one step inline or a list of `steps`
+applied in order:
+
+```yaml fix
+title: Tidy the package manifest
+body: Applies the organization's package.json conventions.
+steps:
+  - createFile:                         # does nothing if the file exists
+      path: .nvmrc
+      content: "22\n"                   # or `template: name.hbs`, with optional `vars:`
+  - deleteFile: { path: .npmrc }        # does nothing if it is missing
+  - setJsonPath: { file: package.json, path: private, value: true }
+  - setYamlPath: { file: .github/dependabot.yml, path: version, value: 2 }
+  - appendLine: { file: .gitignore, line: node_modules/ }
+  - replaceRegex: { file: Dockerfile, pattern: 'node:20', replacement: 'node:22' }
+```
+
+Every step is idempotent: applied to content that already complies, it changes nothing.
+`setJsonPath` keeps the file's indentation, key order, comments and final newline.
+`setYamlPath` keeps comments, key order and the formatting of everything it does not touch when
+it replaces a scalar or adds a key; replacing a whole list or mapping re-serializes the
+document, which keeps comments and order but may normalize spacing.
+
+Templates used by `createFile` see `repo`, `params` and the step's `vars`.
+
+## Testing recipes
+
+`@lanterna-rubra/sdk/testing` runs recipes through the real engine under `bun test`.
+
+```ts title="recipes/nvmrc-exists/recipe.test.ts"
+import { expect, test } from "bun:test";
+import { runRecipe, testRecipe } from "@lanterna-rubra/sdk/testing";
+import recipe from "./recipe.ts";
+
+// testRecipe registers one test per case.
+testRecipe(recipe, {
+  "passes when pinned": { files: { "package.json": "{}", ".nvmrc": "22\n" }, expect: "pass" },
+  "fails when not, and the fix pins it": {
+    files: { "package.json": "{}" },
+    expect: "fail",
+    message: "No .nvmrc found.",
+    fix: { files: { ".nvmrc": "22\n" } },
+  },
+  "does not apply outside Node projects": { files: { "go.mod": "module x" }, expect: "not_applicable" },
+});
+
+// runRecipe returns the outcome, for assertions testRecipe does not offer.
+test("the fix's pull request text quotes the failure", async () => {
+  const run = await runRecipe(recipe, { files: { "package.json": "{}" } });
+  const fix = await run.fix();
+  expect(fix.status).toBe("fixed");
+  if (fix.status === "fixed") expect(fix.body).toContain("No .nvmrc found.");
+});
+```
+
+`testRecipe(target, cases, options?)` — `target` is a recipe object, or the path of a YAML
+recipe relative to the test file.
+
+| Case field | Meaning |
+|---|---|
+| `fixture` | A directory holding a repository state, relative to the test file. |
+| `files` | The same, inline: `{ "path": "content" }`. Use one or the other. |
+| `expect` | The status the recipe must report. Required. |
+| `message` | Expected failure message: a string (exact) or a regular expression. |
+| `evidence` | Evidence items that must be present, matched on the fields given. |
+| `data` | Expected `data`. |
+| `fix` | `true`: a fix must be produced and must make the check pass. `{ files }` additionally asserts on resulting content (string, regular expression, or `null` for a deletion). |
+| `params` | Parameter values. |
+| `settings`, `org` | Stand-ins for the provider: settings, and `{ members, teams }`. |
+| `deps` | Results of dependencies, `{ "<id>": { status, data? } }`, instead of running them. |
+| `repo` | Overrides for `ctx.repo`, for example `{ name, attributes }`. |
+| `now` | The evaluation time. |
+
+| Option | Meaning |
+|---|---|
+| `with` | Real recipes this one depends on, run first against the same content. |
+| `templates` | A templates directory, or `{ name: text }`. Default: the control repo's `templates/`. |
+| `baseDir` | What relative paths resolve against. Default: the test file's directory. |
+
+Fixtures are read as they are and never modified, including by fixes.
+
+## The `lr` command line
+
+`lr` finds the control repo by looking for `lanterna-rubra.yml` in the current directory and its
+parents. Without one, `lr run` and `lr fix` use the standard catalog alone.
+
+| Command | What it does |
+|---|---|
+| `lr init [dir] [--force] [--sdk <dir>]` | Create a control repo with one worked example. |
+| `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. |
+| `lr run [--repo <path>] [--recipe <id>]…` | Evaluate a checkout. `--recipe` narrows to a recipe and what it depends on. |
+| `lr fix --recipe <id> [--repo <path>] [--apply]` | Show the verified fix as a diff; write it with `--apply`. |
+| `lr test [id]… [-- <bun test options>]` | Run recipe tests; exits with the test runner's code. |
+| `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults and templates. Reports every problem at once. |
+
+Options shared by `run` and `fix`:
+
+| Option | Meaning |
+|---|---|
+| `--repo <path>` | The checkout. Default: the current directory. Files ignored by Git are not part of it. |
+| `--control-repo <path>` | The control repo, when not found from the current directory. |
+| `--params <file>` | YAML or JSON mapping recipe ids to parameter values. |
+| `--context <file>` | YAML or JSON with `settings`, `org` (`members`, `teams`) and `attributes`. |
+| `--attr <key=value>` | Set a repository attribute. Repeatable. |
+| `--allow-network` | Let recipes reach the hosts they declare in `network`. |
+| `--no-standard` | Leave the standard catalog out. |
+| `--format <human\|json>` | Output format. |
+
+`lr fix --apply` refuses to overwrite files that have uncommitted changes unless `--force` is
+given. A local recipe with the id of a standard recipe replaces it; `lr validate` reports this
+as a warning.
+
+### Exit codes
+
+| Code | `lr run` | `lr fix` | `lr validate` |
+|---|---|---|---|
+| 0 | Nothing failed or errored | Fix shown or applied, or nothing to fix | No problems |
+| 1 | At least one recipe failed | — | Problems found |
+| 2 | At least one recipe errored, or a recipe could not be loaded | The fix was rejected, or the recipe could not be evaluated | — |
+| 3 | Usage error | Usage error | Usage error |
+
+## JSON output
+
+`--format json` is available on `run`, `fix` and `validate`. Every document carries
+`schemaVersion` (currently `1`) and `command`. Fields are only ever added within a schema
+version.
+
+`lr run --format json`:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "run",
+  "repository": {
+    "path": "/work/some-service",
+    "name": "some-service",
+    "fullName": "some-service",
+    "provider": "local",
+    "defaultBranch": "main",
+    "headSha": "4f2a91c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6",
+    "topics": [],
+    "languages": [],
+    "attributes": {}
+  },
+  "controlRepo": "/work/acme-standards",
+  "catalogIssues": [],
+  "results": [
+    {
+      "recipeId": "changelog-exists",
+      "version": "0.1.0",
+      "title": "Repository has a changelog",
+      "severity": "low",
+      "category": "documentation",
+      "docsUrl": null,
+      "status": "fail",
+      "message": "No CHANGELOG.md found at the repository root.",
+      "evidence": [{ "path": "CHANGELOG.md", "detail": "not found" }],
+      "evidenceTruncated": false,
+      "blockedBy": [],
+      "error": null,
+      "fixAvailable": true,
+      "logs": [],
+      "durationMs": 1
+    }
+  ],
+  "skipped": [
+    { "recipeId": "codeowners-members-valid", "title": "Everyone in CODEOWNERS is a current member of the organization", "reason": "input_unavailable", "missingInputs": ["org"] }
+  ],
+  "summary": { "pass": 0, "fail": 1, "error": 0, "blocked": 0, "not_applicable": 0, "skipped": 1 }
+}
+```
+
+`status` is one of `pass`, `fail`, `not_applicable`, `blocked`, `error`. `error`, when present,
+is `{ "kind": "exception" | "timeout" | "invalid_result" | "invalid_params", "message": "…" }`.
+Results and skipped recipes are sorted by id. Apart from `durationMs`, two runs on the same
+checkout with the same catalog produce identical output.
+
+`lr fix --format json`:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "fix",
+  "recipeId": "changelog-exists",
+  "status": "fixed",
+  "applied": false,
+  "title": "Add a changelog",
+  "body": "Repository has a changelog\n\nNo CHANGELOG.md found at the repository root.",
+  "changes": [{ "path": "CHANGELOG.md", "action": "create", "content": "# Changelog\n" }],
+  "diff": "--- /dev/null\n+++ b/CHANGELOG.md\n@@ -0,0 +1,1 @@\n+# Changelog\n"
+}
+```
+
+`status` is `fixed`, `not_failing`, `no_fix`, `skipped` or `rejected`; for all but `fixed` the
+document has `reason` and an empty `changes`. `action` is `create`, `modify` or `delete`;
+`content` is `null` for a deletion.
+
+`lr validate --format json`:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "validate",
+  "controlRepo": "/work/acme-standards",
+  "valid": false,
+  "recipes": [
+    {
+      "id": "changelog-exists",
+      "version": "0.1.0",
+      "kind": "yaml",
+      "origin": "local",
+      "file": "recipes/changelog-exists/recipe.yml",
+      "digest": "9f2c…",
+      "dependsOn": [],
+      "inputs": ["content"],
+      "hasFix": true
+    }
+  ],
+  "issues": [
+    { "severity": "error", "code": "unknown_dependency", "recipeId": "a", "file": "recipes/a.yml", "message": "Recipe \"a\" depends on \"b\", which is not in the catalog" }
+  ]
+}
+```
+
+`kind` is `code`, `yaml` or `standard`; `origin` is `local` or `standard`. Issue codes:
+`invalid_config`, `load_failed`, `duplicate_id`, `unknown_dependency`, `dependency_cycle`,
+`invalid_param_defaults`, `missing_template`, `dependencies_not_installed`, and the warning
+`shadows_standard`.
+
+## Limits of M0
+
+- **Recipes run inside the `lr` process.** That is fine for your own organization's recipes on
+  your own machine; it is not a security boundary. The 60-second timeout cannot interrupt a
+  recipe stuck in a synchronous loop. Process isolation arrives with the server in M1.
+- **Local data only.** `settings` and `org` exist only when supplied through `--context`.
+  There is no `setting` primitive in declarative recipes yet.
+- **No policies.** Every recipe in the catalog is evaluated with its default parameters unless
+  `--params` says otherwise. Enforcement levels, exemptions and scoring arrive in M2.
+- **No pull requests.** A fix can be shown and applied to a working tree; delivery as a pull
+  request arrives in M3.

@@ -1,0 +1,217 @@
+import { type ParseArgsConfig, parseArgs } from "node:util";
+import pkg from "../package.json" with { type: "json" };
+import { fixCommand } from "./commands/fix.ts";
+import { initCommand } from "./commands/init.ts";
+import { recipeNewCommand } from "./commands/recipe.ts";
+import { runCommand } from "./commands/run.ts";
+import { testCommand } from "./commands/test.ts";
+import { validateCommand } from "./commands/validate.ts";
+import { EXIT, type Io, UsageError } from "./io.ts";
+
+export const VERSION: string = pkg.version;
+
+type Options = NonNullable<ParseArgsConfig["options"]>;
+
+const TARGET_OPTIONS: Options = {
+  repo: { type: "string" },
+  "control-repo": { type: "string" },
+  "no-standard": { type: "boolean" },
+  params: { type: "string" },
+  context: { type: "string" },
+  attr: { type: "string", multiple: true },
+  "allow-network": { type: "boolean" },
+  format: { type: "string" },
+};
+
+const TARGET_HELP = `      --repo <path>          The checkout to evaluate. Default: the current directory.
+      --control-repo <path>  The control repo. Default: found from the current directory;
+                             without one, only the standard catalog is used.
+      --params <file>        YAML or JSON mapping recipe ids to parameter overrides.
+      --context <file>       YAML or JSON with data a checkout does not carry:
+                             settings, org (members, teams), attributes.
+      --attr <key=value>     Set a repository attribute. Repeatable.
+      --allow-network        Let recipes reach the hosts they declare in \`network\`.
+      --no-standard          Leave the standard catalog out.
+      --format <human|json>  Output format. Default: human.`;
+
+interface Command {
+  summary: string;
+  usage: string;
+  help: string;
+  options: Options;
+  run(values: Record<string, unknown>, positionals: string[], passthrough: string[], io: Io): Promise<number>;
+}
+
+const COMMANDS: Record<string, Command> = {
+  init: {
+    summary: "Create a control repo",
+    usage: "lr init [directory] [--force] [--sdk <dir>]",
+    help: `Scaffolds a control repo: lanterna-rubra.yml, recipes/ with one worked example,
+templates/, and a package.json that depends on the recipe SDK.
+
+      --force                Write into a directory that is not empty.
+      --sdk <dir>            Take the recipe SDK from packed tarballs in this directory
+                             instead of the npm registry (for builds that are not published).`,
+    options: { force: { type: "boolean" }, sdk: { type: "string" } },
+    run: (values, positionals, _rest, io) => initCommand(values, positionals, io),
+  },
+  "recipe new": {
+    summary: "Scaffold a recipe with a test and fixtures",
+    usage: "lr recipe new <id> [--yaml]",
+    help: `Creates recipes/<id>/ with a recipe, a test and two fixtures. The result passes
+\`lr test\` and \`lr validate\` as generated.
+
+      --yaml                 A declarative (YAML) recipe instead of TypeScript.
+      --control-repo <path>  The control repo. Default: found from the current directory.`,
+    options: { yaml: { type: "boolean" }, "control-repo": { type: "string" } },
+    run: (values, positionals, _rest, io) => recipeNewCommand(values, positionals, io),
+  },
+  run: {
+    summary: "Evaluate a local checkout against the catalog",
+    usage: "lr run [--repo <path>] [--recipe <id>]... [options]",
+    help: `Evaluates the organization's recipes together with the standard catalog.
+
+      --recipe <id>          Only this recipe and what it depends on. Repeatable.
+${TARGET_HELP}
+
+Exit code: 0 when nothing failed, 1 when a recipe failed, 2 when a recipe errored.`,
+    options: { ...TARGET_OPTIONS, recipe: { type: "string", multiple: true } },
+    run: (values, _positionals, _rest, io) => runCommand(values, io),
+  },
+  fix: {
+    summary: "Show or apply the fix a recipe proposes",
+    usage: "lr fix --recipe <id> [--repo <path>] [--dry-run | --apply] [options]",
+    help: `Produces the recipe's fix and verifies it: the check must pass with the changes applied.
+Prints the changes as a diff; nothing is written unless --apply is given.
+
+      --recipe <id>          The recipe to fix. Required.
+      --dry-run              Print the diff and write nothing. The default.
+      --apply                Write the changes to the working tree.
+      --force                With --apply: overwrite files that have uncommitted changes.
+${TARGET_HELP}`,
+    options: {
+      ...TARGET_OPTIONS,
+      recipe: { type: "string", multiple: true },
+      "dry-run": { type: "boolean" },
+      apply: { type: "boolean" },
+      force: { type: "boolean" },
+    },
+    run: (values, _positionals, _rest, io) => fixCommand(values, io),
+  },
+  test: {
+    summary: "Run recipe tests",
+    usage: "lr test [id]... [-- <bun test options>]",
+    help: `Runs the tests under recipes/ with Bun's test runner, and exits with its exit code.
+With ids, only the tests of those recipes. Anything after -- is passed to the runner.
+
+      --control-repo <path>  The control repo. Default: found from the current directory.`,
+    options: { "control-repo": { type: "string" } },
+    run: (values, positionals, rest, io) => testCommand(values, positionals, rest, io),
+  },
+  validate: {
+    summary: "Check the whole catalog for problems",
+    usage: "lr validate [--format json]",
+    help: `Checks lanterna-rubra.yml, every recipe's schema, unique ids, the dependency graph,
+parameter defaults and the templates fixes refer to. Reports every problem in one run.
+
+      --control-repo <path>  The control repo. Default: found from the current directory.
+      --format <human|json>  Output format. Default: human.
+
+Exit code: 0 only when there are no problems.`,
+    options: { "control-repo": { type: "string" }, format: { type: "string" } },
+    run: (values, _positionals, _rest, io) => validateCommand(values, io),
+  },
+};
+
+export function generalHelp(): string {
+  const width = Math.max(...Object.keys(COMMANDS).map((name) => name.length));
+  return `lr — Lanterna Rubra ${VERSION}
+Write, test and run repository recipes.
+
+Usage: lr <command> [options]
+
+Commands:
+${Object.entries(COMMANDS)
+  .map(([name, command]) => `  ${name.padEnd(width)}   ${command.summary}`)
+  .join("\n")}
+
+Options:
+  -h, --help       Show help, for lr or for a command
+  -v, --version    Show the version
+      --no-color   Plain output
+
+Run \`lr <command> --help\` for a command's options.`;
+}
+
+function commandHelp(name: string): string {
+  const command = COMMANDS[name] as Command;
+  return `${command.summary}.\n\nUsage: ${command.usage}\n\n${command.help}`;
+}
+
+export async function main(argv: string[], io: Io): Promise<number> {
+  // Everything after a bare `--` belongs to the wrapped tool (`lr test -- --watch`).
+  const split = argv.indexOf("--");
+  const own = split === -1 ? argv : argv.slice(0, split);
+  const passthrough = split === -1 ? [] : argv.slice(split + 1);
+
+  const args = own.filter((arg) => arg !== "--no-color");
+  if (args.length !== own.length) io = { ...io, color: false };
+
+  const first = args[0];
+  if (first === undefined || first === "-h" || first === "--help" || first === "help") {
+    const topic = first === "help" ? args.slice(1).join(" ") : "";
+    if (topic && COMMANDS[topic]) io.out(commandHelp(topic));
+    else io.out(generalHelp());
+    return EXIT.ok;
+  }
+  if (first === "-v" || first === "--version") {
+    io.out(VERSION);
+    return EXIT.ok;
+  }
+
+  const two = `${first} ${args[1] ?? ""}`.trim();
+  const name = COMMANDS[two] ? two : first;
+  const command = COMMANDS[name];
+  if (!command) {
+    const group = Object.keys(COMMANDS).filter((candidate) => candidate.startsWith(`${first} `));
+    io.err(
+      group.length > 0
+        ? `Usage: ${group.map((candidate) => (COMMANDS[candidate] as Command).usage).join("\n       ")}`
+        : `Unknown command "${first}".`,
+    );
+    io.err("");
+    io.err(group.length > 0 ? "Run `lr --help` for all commands." : generalHelp());
+    return EXIT.usage;
+  }
+  const rest = args.slice(name.split(" ").length);
+
+  try {
+    const parsed = parseArgs({
+      args: rest,
+      options: { ...command.options, help: { type: "boolean", short: "h" } },
+      allowPositionals: true,
+      strict: true,
+    });
+    if (parsed.values.help) {
+      io.out(commandHelp(name));
+      return EXIT.ok;
+    }
+    const positionalsAllowed = name === "init" || name === "recipe new" || name === "test";
+    if (!positionalsAllowed && parsed.positionals.length > 0) {
+      throw new UsageError(`Unexpected argument ${JSON.stringify(parsed.positionals[0])}`);
+    }
+    return await command.run(parsed.values as Record<string, unknown>, parsed.positionals, passthrough, io);
+  } catch (error) {
+    const usage = error instanceof UsageError || (error as { code?: string }).code?.startsWith("ERR_PARSE_ARGS");
+    if (!usage) {
+      io.err(`lr: unexpected error: ${(error as Error).stack ?? String(error)}`);
+      return EXIT.errors;
+    }
+    // parseArgs appends advice about positional arguments that only confuses here.
+    io.err(`lr ${name}: ${(error as Error).message.split(". To specify")[0]}`);
+    io.err("");
+    io.err(`Usage: ${command.usage}`);
+    io.err(`Run \`lr ${name} --help\` for details.`);
+    return EXIT.usage;
+  }
+}

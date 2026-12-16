@@ -1,0 +1,20 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: security-policy-exists
+  version: 1.0.0
+  title: Repository has a security policy
+  description: >-
+    A SECURITY.md tells someone who has found a vulnerability how to report it privately,
+    instead of opening a public issue.
+  severity: medium
+  category: security
+spec:
+  check:
+    anyOf:
+      - fileExists: SECURITY.md
+      - fileExists: .github/SECURITY.md
+      - fileExists: docs/SECURITY.md
+  failureMessage: >-
+    No SECURITY.md found (looked in the repository root, .github/ and docs/). Add one that says
+    how to report a vulnerability.

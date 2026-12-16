@@ -1,0 +1,21 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: ci-workflow-exists
+  version: 1.0.0
+  title: Repository has a CI pipeline
+  description: >-
+    A pipeline definition in the repository means changes are built and tested automatically.
+    GitHub Actions workflows and Azure Pipelines definitions are recognized.
+  severity: high
+  category: ci
+spec:
+  check:
+    anyOf:
+      - fileExists: ".github/workflows/*.{yml,yaml}"
+      - fileExists: "azure-pipelines.{yml,yaml}"
+      - fileExists: ".azure-pipelines/*.{yml,yaml}"
+      - fileExists: ".azuredevops/**/*.{yml,yaml}"
+  failureMessage: >-
+    No CI pipeline definition found. Expected a GitHub Actions workflow under .github/workflows/
+    or an Azure Pipelines definition (azure-pipelines.yml).

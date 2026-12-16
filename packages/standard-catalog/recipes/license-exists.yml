@@ -1,0 +1,21 @@
+apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: license-exists
+  version: 1.0.0
+  title: Repository has a license file
+  description: >-
+    A license file states under which terms the code may be used. Without one, nobody outside
+    the team can tell whether they are allowed to use it.
+  severity: medium
+  category: legal
+spec:
+  check:
+    anyOf:
+      - fileExists: "LICENSE{,.md,.txt}"
+      - fileExists: "LICENCE{,.md,.txt}"
+      - fileExists: "COPYING{,.md,.txt}"
+      - fileExists: UNLICENSE
+  failureMessage: >-
+    No license file found at the repository root. Add a LICENSE file with the license your
+    organization uses for this kind of repository.

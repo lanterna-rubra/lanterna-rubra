@@ -1,0 +1,10 @@
+# Lanterna Rubra control repo.
+#
+# This file marks the root of the control repo: `lr` looks for it in the current directory
+# and its parents. Recipes live under recipes/, templates for fixes under templates/.
+#
+# Connections to GitHub / Azure DevOps, the schedule, scoring and notifications are
+# configured here once the server is in use; none of them is needed to write, test and run
+# recipes locally.
+apiVersion: lanterna-rubra/v1
+kind: Config

@@ -1,0 +1,22 @@
+{
+  "name": "@lanterna-rubra/standard-catalog",
+  "version": "0.1.0",
+  "description": "Lanterna Rubra standard recipe catalog",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "recipes",
+    "templates",
+    "README.md"
+  ],
+  "dependencies": {
+    "@lanterna-rubra/sdk": "workspace:*",
+    "@lanterna-rubra/declarative": "workspace:*"
+  },
+  "devDependencies": {
+    "@lanterna-rubra/core": "workspace:*"
+  }
+}

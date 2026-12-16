@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: "1.4.5"
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun test
+      # The authoring loop with the compiled executable and the packed packages (X1).
+      - name: End to end
+        run: bun run e2e
+      # The same with networking disabled for every lr command (X8). macOS has a sandbox that
+      # needs no privileges; hosted Linux runners restrict unprivileged user namespaces.
+      - name: End to end, offline
+        if: runner.os == 'macOS'
+        run: bun run e2e --offline
+
+  build:
+    name: Build executables
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run build:cli --all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lr-executables
+          path: dist/lr-*
+          if-no-files-found: error
+          retention-days: 14
+
+  smoke:
+    name: Smoke (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-latest, exe: lr-linux-x64 }
+          - { target: linux-arm64, os: ubuntu-24.04-arm, exe: lr-linux-arm64 }
+          - { target: darwin-arm64, os: macos-latest, exe: lr-darwin-arm64 }
+          - { target: windows-x64, os: windows-latest, exe: lr-windows-x64.exe }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lr-executables
+          path: dist
+      - name: lr --version
+        shell: bash
+        run: |
+          chmod +x "dist/${{ matrix.exe }}"
+          "dist/${{ matrix.exe }}" --version
+      # No Bun on this runner: the executable is on its own. A fixture that satisfies the
+      # recipe must exit 0, one that does not must exit 1.
+      - name: lr run on fixtures
+        shell: bash
+        run: |
+          lr="$PWD/dist/${{ matrix.exe }}"
+          fixtures=packages/standard-catalog/recipes/codeowners-exists/fixtures
+          "$lr" run --repo "$fixtures/in-dot-github" --recipe codeowners-exists
+          code=0; "$lr" run --repo "$fixtures/empty" --recipe codeowners-exists || code=$?
+          test "$code" -eq 1
+          "$lr" fix --repo "$fixtures/empty" --recipe gitignore-exists --format json | grep -q '"status": "fixed"'

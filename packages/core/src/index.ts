@@ -1,0 +1,38 @@
+export {
+  type Catalog,
+  type CatalogEntry,
+  type CatalogIssue,
+  discoverRecipeFiles,
+  type LoadCatalogOptions,
+  loadCatalog,
+  type RecipeKind,
+  validateCatalog,
+} from "./catalog.ts";
+export { type ChangeOperation, type ChangeSet, type ResolvedChanges, resolveChangeSet } from "./changes.ts";
+export * from "./content/index.ts";
+export { createCheckContext, createFixContext, type EvaluationPayload, type LogEntry } from "./context.ts";
+export * from "./errors.ts";
+export {
+  DEFAULT_CHECK_TIMEOUT_MS,
+  type ErrorKind,
+  type EvaluateOptions,
+  evaluateRepository,
+  MAX_EVIDENCE_BYTES,
+  type RecipeOutcome,
+  type RepositoryReport,
+  type SkippedRecipe,
+} from "./executor.ts";
+export { type FixOptions, type FixResult, generateFix } from "./fix.ts";
+export { CatalogError, dependencyClosure, findCycle, topologicalOrder } from "./graph.ts";
+export { createHost, type HostOptions, hostAllowed, type OrgDirectory } from "./host.ts";
+export { readLocalRepoInfo } from "./local.ts";
+export * from "./model/index.ts";
+export { isGlob, matchGlob, normalizeRepoDir, normalizeRepoPath } from "./paths.ts";
+export {
+  chainTemplates,
+  directoryTemplates,
+  mapTemplates,
+  renderTemplate,
+  type TemplateSource,
+} from "./templates.ts";
+export { type ContextTransport, loopbackTransport, roundTrip, type TransportMode } from "./transport.ts";

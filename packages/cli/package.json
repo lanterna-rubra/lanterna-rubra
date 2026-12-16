@@ -1,0 +1,24 @@
+{
+  "name": "@lanterna-rubra/cli",
+  "version": "0.1.0",
+  "description": "Lanterna Rubra command line interface (lr)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@lanterna-rubra/core": "workspace:*",
+    "@lanterna-rubra/declarative": "workspace:*",
+    "@lanterna-rubra/sdk": "workspace:*",
+    "@lanterna-rubra/standard-catalog": "workspace:*",
+    "diff": "^9.0.0",
+    "yaml": "^2.9.1"
+  },
+  "bin": {
+    "lr": "./src/bin.ts"
+  }
+}

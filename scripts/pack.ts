@@ -1,16 +1,20 @@
 /**
- * Pack the packages a control repo installs into dist/packages/, as they would be published.
- * Use them with `lr init --sdk dist/packages` until the packages are on the npm registry.
+ * Pack the published packages into dist/packages/, exactly as they go to the npm registry:
+ * `workspace:*` dependencies become real versions here, which is why a package is never
+ * published from its own directory. Use the tarballs with `lr init --sdk dist/packages` to try a
+ * build that is not on the registry, and with `bun run publish:npm` to publish.
  */
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
+
+import { PUBLISHED } from "./packages.ts";
 
 const root = resolve(import.meta.dir, "..");
 const out = join(root, "dist", "packages");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
-for (const name of ["core", "declarative", "sdk"]) {
+for (const name of PUBLISHED) {
   const result = Bun.spawnSync([process.execPath, "pm", "pack", "--destination", out], {
     cwd: join(root, "packages", name),
     stdout: "pipe",

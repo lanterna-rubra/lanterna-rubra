@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { hostTarget, outputPath } from "./build-cli.ts";
+import { PUBLISHED } from "./packages.ts";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
@@ -87,7 +88,7 @@ try {
   const tarballs: Record<string, string> = {};
   const packDir = join(work, "packages");
   mkdirSync(packDir);
-  for (const name of ["core", "declarative", "sdk", "standard-catalog", "provider-github", "cli"]) {
+  for (const name of PUBLISHED) {
     must([process.execPath, "pm", "pack", "--destination", packDir], join(repoRoot, "packages", name));
     const file = readdirSync(packDir).find((entry) => entry.startsWith(`lanterna-rubra-${name}-`) && entry.endsWith(".tgz"));
     if (!file) throw new Error(`bun pm pack produced no tarball for ${name}`);
@@ -184,14 +185,14 @@ try {
     [
       process.execPath,
       "-e",
-      'import { defineRecipe } from "@lanterna-rubra/sdk"; import { parseCodeowners } from "@lanterna-rubra/sdk/parsers"; import { evaluateRepository } from "@lanterna-rubra/core"; import { compileRecipe } from "@lanterna-rubra/declarative"; import { standardRecipes } from "@lanterna-rubra/standard-catalog"; import { VERSION } from "@lanterna-rubra/cli"; console.log([typeof defineRecipe, typeof parseCodeowners, typeof evaluateRepository, typeof compileRecipe, standardRecipes.length, VERSION].join(" "));',
+      'import { defineRecipe } from "@lanterna-rubra/sdk"; import { parseCodeowners } from "@lanterna-rubra/sdk/parsers"; import { evaluateRepository } from "@lanterna-rubra/core"; import { compileRecipe } from "@lanterna-rubra/declarative"; import { standardRecipes } from "@lanterna-rubra/standard-catalog"; import { VERSION } from "@lanterna-rubra/cli"; import { GitHubProvider } from "@lanterna-rubra/provider-github"; console.log([typeof defineRecipe, typeof parseCodeowners, typeof evaluateRepository, typeof compileRecipe, standardRecipes.length, VERSION, typeof GitHubProvider].join(" "));',
     ],
     scratch,
   );
-  if (!/^function function function function 14 \d+\.\d+\.\d+/.test(imported.trim()))
+  if (!/^function function function function 14 \d+\.\d+\.\d+ function$/.test(imported.trim()))
     throw new Error(`unexpected import result: ${imported}`);
   const binVersion = must([process.execPath, join(scratch, "node_modules/.bin/lr"), "--version"], scratch);
-  console.log(`  all six packages import; node_modules/.bin/lr --version → ${binVersion.trim()}`);
+  console.log(`  all ${PUBLISHED.length} packages import; node_modules/.bin/lr --version → ${binVersion.trim()}`);
 
   // 5. No control repo at all: the standard catalog embedded in the executable.
   console.log("\nNo control repo");

@@ -24,6 +24,7 @@ bun run check          # everything CI checks: type-check, formatting, tests
 | `bun run build:cli [--all]` | Compile `lr` for this machine, or for every release target. |
 | `bun run build:server [--all]` | Compile `lanterna-rubra` for this machine, or for both Linux targets. |
 | `bun run scale` | A whole installation against a generated estate, with measurements. |
+| `bun run pack`, `bun run publish:npm` | Pack the published packages, and publish them. See [Releasing](#releasing). |
 | `bun run e2e [--offline]` | The authoring loop end to end, with the compiled `lr` and packed packages. |
 | `bun packages/cli/src/bin.ts <args>` | Run `lr` from source. |
 
@@ -54,6 +55,44 @@ cli ──▶ standard-catalog ──▶ sdk ──▶ declarative ──▶ cor
   `bun run --cwd packages/declarative scripts/generate-schema.ts`.
 - Error messages are part of the product. Say what is wrong, where, and what to do about it.
 - `bun run check` must pass.
+
+## Releasing
+
+A release is a tag. Pushing `v1.2.3` runs the release workflow, which checks everything,
+builds the executables and the container image, and publishes the packages to npm — provided
+every published package's `version` is `1.2.3`.
+
+Six packages are published, in the order of `scripts/packages.ts`: `core`, `declarative` and
+`sdk`, which a control repo installs, and `standard-catalog`, `provider-github` and `cli`,
+which `lr` needs when it is installed from npm. `server` and `store` are not npm packages
+(`"private": true`): the server is distributed as an executable and as a container image. A
+package is never published from its own directory: its dependencies on its siblings are
+written `workspace:*`, and only packing turns them into versions.
+
+```bash
+bun run pack                    # the tarballs, in dist/packages
+bun run publish:npm --dry-run   # what would be published
+bun run publish:npm             # publish; versions already on the registry are skipped
+```
+
+The workflow publishes without a token, through npm's
+[trusted publishing](https://docs.npmjs.com/trusted-publishers). npm can be told to trust a
+workflow only for a package that already exists, so **a package's first version is published
+by hand**, by someone who owns the `@lanterna-rubra` scope and has two-factor authentication:
+
+```bash
+npm login
+bun run pack && bun run publish:npm
+```
+
+and then, once for each of the six packages:
+
+```bash
+npm trust github @lanterna-rubra/core --file release.yml --repo lanterna-rubra/lanterna-rubra --allow-publish
+```
+
+After that, and for every later version, the tag is all it takes. A package that is
+added to the list later needs the same two steps once.
 
 ## Contributing a standard recipe
 

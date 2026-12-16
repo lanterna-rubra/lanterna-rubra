@@ -36,11 +36,45 @@ jobs:
             dist/packages/*.tgz
             dist/SHA256SUMS
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/packages/*.tgz
+          if-no-files-found: error
       - name: Attach to the GitHub release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/lr-* dist/lanterna-rubra-* dist/openapi.json dist/packages/*.tgz dist/SHA256SUMS --generate-notes --verify-tag
+
+  # The packages, to the npm registry, from the tarballs the job above packed and tested.
+  # There is no token: npm trusts this workflow file in this repository ("trusted publishing"),
+  # which every package is told once, after its first publish by hand — see CONTRIBUTING.md.
+  # Versions that are already on the registry are skipped, so the job can be run again.
+  npm:
+    name: npm packages
+    needs: executables
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      # Trusted publishing needs Node 22.14 and npm 11.5.1, or later.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist/packages
+      - run: npm --version
+      - run: bun scripts/publish.ts
 
   image:
     name: Container image

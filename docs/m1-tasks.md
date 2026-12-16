@@ -168,7 +168,7 @@ M1 starts by closing what M0 left open. PRE1–PRE4 gate everything after them.
     dependencies from its lockfile, and a `file:` reference to a tarball cannot be resolved
     there.
   - `lr init` without `--sdk` produces a control repo that installs.
-  - *Open: the release workflow packs them and attaches them to the GitHub release. Publishing to npm is not wired up — it needs the registry credentials of §6 — and no release has been made.*
+  - *Open: everything is in place — `bun run pack`, `bun run publish:npm`, and a job in the release workflow that publishes through npm's trusted publishing, without a token. Nothing is on the registry yet: the first version of each package has to be published by hand by the scope's owner, as [CONTRIBUTING.md](../CONTRIBUTING.md#releasing) describes.*
 - [ ] **PRE4 — CI is the gate.** Type-check, lint, tests, the end-to-end script and the
       executable smoke tests are required checks on `main`.
   - A PostgreSQL service container is available to tests that need one.
@@ -545,7 +545,7 @@ Made while building M1:
 | Item | Blocks |
 |---|---|
 | A GitHub App with the read-only permissions of SPEC §8.3, installed on an organization that can be used for testing, and its credentials as CI secrets | GH10, V6, Y1, Y12 |
-| Publishing rights for the `@lanterna-rubra` npm scope from CI (a token, or trusted publishing for this repository) | PRE3 |
+| The first publish of the six packages by hand, and `npm trust` for each, after which CI publishes by itself ([CONTRIBUTING.md](../CONTRIBUTING.md#releasing)) | PRE3 |
 | Where the container image is published (GitHub Container Registry under the organization is assumed) | SRV4 |
 | Branch protection on `main` with the CI checks required | PRE4 |
 | Confirmation of the scale target for Y4 (10,000 repositories × 200 recipes, from SPEC §9) and a machine or budget to run it on | Y4, Y5, V7 |

@@ -16,7 +16,8 @@
     "build:server": "bun run scripts/build-server.ts",
     "e2e": "bun run scripts/e2e.ts",
     "scale": "bun run packages/server/scripts/scale.ts",
-    "pack": "bun run scripts/pack.ts"
+    "pack": "bun run scripts/pack.ts",
+    "publish:npm": "bun run scripts/publish.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

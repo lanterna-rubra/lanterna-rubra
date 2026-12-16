@@ -1,5 +1,6 @@
 {
   "name": "@lanterna-rubra/store",
+  "private": true,
   "version": "0.1.0",
   "description": "Lanterna Rubra persistence: PostgreSQL schema, migrations, job queue and result history",
   "license": "MIT",

@@ -102,3 +102,35 @@ test("nothing that ships depends on the test database", () => {
   }
   expect(offenders).toEqual([]);
 });
+
+test("what is published to npm can be installed from npm: it is complete, and depends on nothing private", () => {
+  // Read, not imported: the list belongs to the release scripts, which are not a package.
+  const list = /PUBLISHED = (\[[^\]]+\])/.exec(readFileSync(resolve(PACKAGES, "../scripts/packages.ts"), "utf8"));
+  const published = JSON.parse(list?.[1] ?? "[]") as string[];
+  const manifest = (name: string) =>
+    JSON.parse(readFileSync(join(PACKAGES, name, "package.json"), "utf8")) as {
+      private?: boolean;
+      repository?: { url?: string };
+      dependencies?: Record<string, string>;
+    };
+  // Every package is either on the list or private: nothing is published by accident, and
+  // nothing on the list is held back. The server and its store are not npm packages.
+  const open = Object.keys(ALLOWED).filter((name) => manifest(name).private !== true);
+  expect([...published].sort()).toEqual(open.sort());
+  expect(
+    Object.keys(ALLOWED)
+      .filter((name) => !open.includes(name))
+      .sort(),
+  ).toEqual(["server", "store"]);
+
+  for (const [index, name] of published.entries()) {
+    const pkg = manifest(name);
+    // npm's trusted publishing compares this with the repository the workflow runs in.
+    expect([name, pkg.repository?.url]).toEqual([name, "git+https://github.com/lanterna-rubra/lanterna-rubra.git"]);
+    // Each of our own packages it depends on is published too, earlier in the order.
+    for (const dependency of Object.keys(pkg.dependencies ?? {}).filter((entry) => entry.startsWith("@lanterna-rubra/"))) {
+      const position = published.indexOf(dependency.slice("@lanterna-rubra/".length));
+      expect([name, dependency, position >= 0 && position < index]).toEqual([name, dependency, true]);
+    }
+  }
+});

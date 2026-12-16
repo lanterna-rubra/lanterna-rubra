@@ -1,0 +1,355 @@
+# M0 — Recipe SDK and CLI: tasks and completion conditions
+
+| | |
+|---|---|
+| **Milestone** | M0 of [SPEC.md](SPEC.md) §10 |
+| **Spec version** | Draft v0.3 |
+| **Date** | 2026-12-16 |
+
+## 1. What M0 is
+
+> *Deliverable:* `@lanterna-rubra/sdk`, the declarative compiler, `lr run` / `lr test` /
+> `lr validate` against local checkouts, and the first standard recipes.
+> *Proves:* the authoring experience. No server.
+
+M0 ends when a platform engineer can write a recipe, test it, and run it — check and fix —
+against a repository checked out on their own machine, with nothing installed but Bun and `lr`.
+
+### In scope
+
+- The monorepo and its tooling.
+- The recipe SDK: definition, result model, context API, parameters, parsers, test helpers.
+- The engine core needed to evaluate one local repository: catalog loading and validation,
+  applicability, dependency ordering, the five statuses that exist without a server, change sets
+  and fix verification (moved here from M3 — see P8 in §5).
+- The declarative (YAML) recipe format and its compiler.
+- The `lr` CLI: `init`, `recipe new`, `run`, `fix`, `test`, `validate`.
+- The content-based part of the standard catalog.
+- Authoring documentation.
+- The four technical validations the spec requires before M1 (SPEC §11.3).
+
+### Out of scope (and where it lands)
+
+| Not in M0 | Milestone |
+|---|---|
+| SCM providers, remote repositories (`lr run --repo <url>`), inventory | M1 |
+| Server, scheduler, workers, PostgreSQL, job queue, REST API | M1 |
+| Sandbox child process and OS-level isolation | M1 |
+| Fingerprints, carry-forward, nightly runs | M1 |
+| The `setting` declarative primitive and normalized settings from a real provider | M1 |
+| Policies, enforcement levels, exemptions, the `exempt` status, scoring, web UI | M2 |
+| Pull requests, guardrails, campaigns, `lr preview` | M3 |
+
+## 2. Milestone exit conditions
+
+M0 is complete when **all** of the following hold. Each is checked in CI unless stated otherwise.
+
+- [ ] **X1 — End-to-end authoring loop.** In an empty directory, using the *packed* packages and
+      the *compiled* `lr` executable (not workspace links):
+      `lr init` → `lr recipe new` → `lr test` → `lr validate` → `lr run --repo <fixture>` →
+      `lr fix --repo <fixture> --recipe <id> --dry-run` all succeed.
+- [ ] **X2 — One-hour goal.** A timed walkthrough of the getting-started guide, from a machine
+      with only Bun installed to a new custom recipe passing its tests and running against a
+      local checkout, takes under 60 minutes. (Manual; result recorded in the guide's changelog.)
+- [ ] **X3 — Status coverage.** `pass`, `fail`, `not_applicable`, `blocked` and `error` are each
+      produced by at least one engine test and shown correctly by `lr run`.
+- [ ] **X4 — Fix integrity.** No code path emits a change set that has not passed verification
+      (the check re-run on the overlaid content). A deliberately wrong fix in the test suite is
+      rejected and reported.
+- [ ] **X5 — Declarative / code parity.** At least three recipes implemented both in YAML and in
+      TypeScript produce identical results and identical change sets on shared fixtures.
+- [ ] **X6 — Determinism.** Two consecutive `lr run --format json` invocations on the same
+      checkout produce byte-identical output once timing fields are removed.
+- [ ] **X7 — Standard catalog.** Every M0 standard recipe (§F) has passing and failing fixtures,
+      and every implemented fix is verified by `fix: true` tests.
+- [ ] **X8 — Offline.** `lr run`, `lr fix`, `lr test` and `lr validate` complete with network
+      access disabled.
+- [ ] **X9 — Builds.** CI is green for type-check, lint and tests on Linux and macOS, and
+      produces `lr` executables for `linux-x64`, `linux-arm64`, `darwin-arm64` and `windows-x64`,
+      each passing a smoke test (`lr --version`, `lr run` on a fixture).
+- [ ] **X10 — Validations concluded.** V1–V4 (§H) each have a written outcome, and SPEC.md has
+      been updated wherever a fallback was taken.
+- [ ] **X11 — Open-source hygiene.** License file, README, contribution guide and a recipe
+      contribution checklist are in the repository.
+
+## 3. Tasks
+
+Each task lists the conditions under which it is done. IDs are stable; reference them in commits
+and pull requests.
+
+### A. Repository foundation
+
+- [ ] **A1 — Monorepo scaffold.** Bun workspaces with the packages M0 needs: `sdk`,
+      `declarative`, `core`, `cli`, `standard-catalog`.
+  - `bun install` at the root succeeds from a clean clone.
+  - Packages reference each other through workspace dependencies; there are no relative imports
+    across package boundaries.
+  - Dependency direction is enforced: `sdk` depends on nothing internal; `core` and
+    `declarative` depend on `sdk`; `cli` depends on all three.
+- [ ] **A2 — Tooling.** Strict TypeScript, a linter and formatter (Biome proposed), `bun test`.
+  - One root command each for type-check, lint and test.
+  - TypeScript `strict` is on in every package, with no `any` in exported types.
+- [ ] **A3 — Continuous integration.**
+  - Every pull request runs type-check, lint and tests on Linux and macOS.
+  - A release job builds the executables listed in X9 and attaches them as artifacts.
+- [ ] **A4 — Project files.** `LICENSE`, `README.md`, `CONTRIBUTING.md`, code of conduct.
+  - Blocked on the license decision (SPEC §11.2 Q1); Apache-2.0 is the working assumption.
+- [ ] **A5 — Package identity.**
+  - Availability of the `@lanterna-rubra` npm scope and of the `lr` command name is confirmed,
+    or replacements are chosen and SPEC.md is updated.
+  - `bun pm pack` of each public package installs and imports cleanly in a scratch project.
+  - Actually publishing to npm is not required for M0.
+
+### B. Recipe SDK (`packages/sdk`)
+
+- [ ] **B1 — Recipe definition.** `defineRecipe` and the manifest type with every field of SPEC
+      §3.1: `id`, `version`, `title`, `description`, `severity`, `category`, `tags`, `docsUrl`,
+      `appliesTo`, `dependsOn`, `inputs`, `providers`, `params`, `network`, `check`, `fix`.
+  - Invalid manifests (bad `id` format, non-semver `version`, unknown `severity`, unknown
+    `inputs` value) fail at definition time with a message naming the field.
+  - `inputs` defaults to `['content']`.
+- [ ] **B2 — Result model.** `pass()` and `fail()` helpers; `message`, `evidence`
+      (`{ path, line, detail }[]`) and `data`.
+  - `fail()` without a message is a type error and a runtime error.
+  - Results are plain serializable data.
+- [ ] **B3 — Context API types.** `ctx.repo`, `ctx.files`, `ctx.settings`, `ctx.org`,
+      `ctx.dep`, `ctx.params`, `ctx.http`, `ctx.log`, and, for fixes, `ctx.changes` and
+      `ctx.templates` (SPEC §3.3).
+  - Every method is asynchronous and exchanges only serializable values, so the context can be
+    moved behind a process boundary in M1 without changing recipe code.
+- [ ] **B4 — Parameters.** A recipe declares a Zod schema; `ctx.params` is typed from it.
+  - Defaults are applied; invalid values are rejected before `check` runs, naming recipe and key.
+- [ ] **B5 — Parsers.** `parseCodeowners` under `@lanterna-rubra/sdk/parsers`.
+  - Returns entries with line numbers, patterns and owners; tolerates comments, blank lines and
+    inline comments; reports malformed lines instead of throwing.
+- [ ] **B6 — No shared state.** The SDK holds no singletons and performs no `instanceof` checks
+      on values that cross the recipe boundary.
+  - A recipe compiled against a *separately installed* copy of the SDK loads and runs in the
+    engine. (This is what happens in every control repo.)
+- [ ] **B7 — Test helpers.** `testRecipe` under `@lanterna-rubra/sdk/testing` (SPEC §3.7).
+  - Accepts a code recipe or a path to a YAML recipe.
+  - A case names a fixture directory and an expected status, and may assert on message,
+    evidence and `data`.
+  - `fix: true` applies the fix to the fixture and asserts the check then passes.
+  - A case may supply parameters, fake `settings`, a fake `org` directory, and either fake
+    dependency results or the real dependency recipes to run first.
+  - Fixtures are never modified on disk.
+
+### C. Engine core (`packages/core`)
+
+- [ ] **C1 — Catalog loading.** Discover code recipes and YAML recipes under a `recipes/`
+      directory and load them into one catalog.
+  - Code recipes are bundled with Bun's bundler and loaded from the bundle, not from source —
+    the same path production will use.
+  - A load failure names the file and does not prevent the other recipes from being listed.
+- [ ] **C2 — Catalog validation.**
+  - Rejected with a precise message: duplicate IDs, `dependsOn` naming an unknown recipe,
+    dependency cycles (the cycle is printed), a parameter schema whose defaults do not validate.
+- [ ] **C3 — Local content (`ctx.files`).** `exists`, `read`, `readJson`, `readYaml`, `glob`,
+      `list` over a directory.
+  - Read-only. Paths that leave the repository root — `..`, absolute paths, symlinks pointing
+    outside — are refused.
+  - `.git/` is not visible.
+  - `list` and `glob` return results in a stable sorted order and expose file sizes.
+  - Reads above a configurable size limit fail with a clear error rather than exhausting memory.
+- [ ] **C4 — Local repository metadata (`ctx.repo`).**
+  - Name, default branch and head SHA are read from the checkout when it is a Git repository,
+    and are absent, not invented, when it is not.
+  - Attributes can be supplied on the command line (`--attr key=value`).
+- [ ] **C5 — Applicability.** `appliesTo` as an attribute matcher, a file predicate, or a
+      function.
+  - A false result yields `not_applicable` and `check` is not called.
+- [ ] **C6 — Execution order and status propagation.** (SPEC §3.5)
+  - Recipes run in topological order.
+  - A dependent runs only when all its dependencies passed; otherwise it is `not_applicable`
+    when a dependency is, and `blocked` in every other case.
+  - `ctx.dep(id)` exposes the dependency's status and `data`; asking for a recipe not listed in
+    `dependsOn` is an error.
+- [ ] **C7 — Failure containment.**
+  - A recipe that throws, rejects, returns a malformed result or exceeds its timeout yields
+    `error` with the cause, and the remaining recipes still run.
+  - Evidence above 64 KB is truncated and flagged as truncated.
+  - Known limitation, documented: with in-process execution a recipe stuck in a synchronous loop
+    cannot be interrupted. Hard timeouts arrive with the sandbox process in M1.
+- [ ] **C8 — Transport boundary.** Recipes run in-process in M0, but every context call goes
+      through a transport interface.
+  - The test suite runs the whole engine once with a direct transport and once with a loopback
+    transport that serializes every call and result, and the results are identical.
+- [ ] **C9 — Change sets.** `ctx.changes.write`, `delete`, `move`.
+  - A change set is plain data: an ordered list of operations with full file contents.
+  - Rejected: paths outside the repository root, an empty change set, a change set that leaves
+    content identical to the original.
+- [ ] **C10 — Fix verification.** (SPEC §6.2)
+  - The change set is overlaid on the content without touching the disk and `check` is re-run.
+  - If the check does not pass, the fix is discarded and reported as a recipe error.
+  - Dependencies are re-evaluated on the overlay as well, so a fix cannot pass by breaking the
+    recipe it depends on.
+- [ ] **C11 — Templates.** `ctx.templates.render` over a `templates/` directory (Handlebars, as
+      implied by the spec's `.hbs` example).
+  - A missing template or a missing variable is an error, not an empty string.
+- [ ] **C12 — Outbound HTTP.** `ctx.http.fetch` restricted to the hosts declared in `network`.
+  - A request to an undeclared host fails before any connection is made.
+- [ ] **C13 — Inputs that do not exist locally.** A local checkout provides `content` and
+      `clock` only.
+  - A recipe declaring `settings`, `org` or `external` is not evaluated in local mode unless the
+    missing data is supplied through `--context <file>`; `lr run` lists such recipes separately
+    as skipped, with the reason. This is CLI reporting, not a new result status.
+
+### D. Declarative recipes (`packages/declarative`)
+
+- [ ] **D1 — Schema.** `apiVersion: lanterna-rubra/v1`, `kind: Recipe` (SPEC §3.2).
+  - Validation errors carry the file, the YAML path and the line.
+  - A JSON Schema is published so editors can validate and autocomplete.
+- [ ] **D2 — Check primitives.** `fileExists`, `fileAbsent`, `fileMatches`, `fileNotMatches`,
+      and `jsonPath` / `yamlPath` / `tomlPath` with `equals`, `matches`, `exists`, `oneOf` and
+      numeric comparisons.
+  - Each primitive has pass and fail tests, including the missing-file and unparseable-file
+    cases, which fail the check with a clear message instead of raising `error`.
+- [ ] **D3 — Combinators.** `allOf`, `anyOf`, `not`, nestable.
+  - The failure message identifies which branch failed.
+- [ ] **D4 — Fix primitives.** `createFile`, `deleteFile`, `setJsonPath`, `setYamlPath`,
+      `appendLine`, `replaceRegex`.
+  - `setYamlPath` preserves comments, key order and quoting of untouched nodes.
+  - `setJsonPath` preserves indentation and trailing newline.
+  - Every primitive is idempotent: applying it to already-compliant content produces no change.
+- [ ] **D5 — Compilation.** A YAML recipe compiles to the same internal representation as a
+      code recipe.
+  - The engine has no code path specific to declarative recipes after loading (see X5).
+  - `appliesTo`, `dependsOn`, `params` and `failureMessage` work as in code recipes.
+
+### E. CLI (`packages/cli`)
+
+- [ ] **E1 — Skeleton.** Command parsing, `--help` for every command, `--version`, discovery of
+      the control repo root from the current directory.
+  - Usage errors exit with code 3 and print the relevant help.
+- [ ] **E2 — `lr init`.** Scaffold a control repo: `lanterna-rubra.yml`, `recipes/`,
+      `templates/`, `package.json` depending on the SDK.
+  - Refuses to write into a non-empty directory without `--force`.
+  - The result passes `lr validate` and `lr test` untouched.
+- [ ] **E3 — `lr recipe new <id>`.** Scaffold a recipe with a test and fixtures; `--yaml` for the
+      declarative form.
+  - The scaffold passes `lr test` and `lr validate` as generated.
+  - An existing ID is refused.
+- [ ] **E4 — `lr run --repo <path> [--recipe <id>]`.** Evaluate a local checkout.
+  - Runs the organization's recipes together with the standard catalog; `--recipe` narrows to
+    one recipe and its dependencies.
+  - With no policies in M0, every recipe runs with default parameters; `--params <file>`
+    overrides them.
+  - Human output shows status, title, message and evidence locations per recipe, and a summary
+    line of counts per status.
+- [ ] **E5 — `lr fix --repo <path> --recipe <id>`.**
+  - `--dry-run` prints a unified diff and writes nothing.
+  - `--apply` writes the verified change set to the working tree; it is refused if the working
+    tree has uncommitted changes to the affected files.
+  - A recipe that passes, or that has no fix, results in a clear message and no changes.
+- [ ] **E6 — `lr test`.** Runs recipe tests through `bun test`.
+  - Exit code and output are those of the test runner; `lr test <id>` runs one recipe's tests.
+- [ ] **E7 — `lr validate`.** Schemas, unique IDs, the dependency graph, parameter defaults,
+      referenced templates.
+  - Reports all problems in one run, not only the first.
+  - Exit code 0 only when there are none.
+- [ ] **E8 — Machine output and exit codes.**
+  - `--format json` on `run`, `fix` and `validate` emits a documented structure carrying a
+    `schemaVersion`.
+  - `lr run` exits 0 when nothing failed or errored, 1 when at least one recipe failed, 2 when
+    at least one errored (2 takes precedence).
+- [ ] **E9 — Standalone executables.** `lr` compiled with `bun build --compile` for the targets
+      in X9, with the standard catalog embedded.
+  - The executable runs a control repo's TypeScript recipes on a machine where only the
+    executable and the control repo's installed dependencies are present. (Depends on V3.)
+
+### F. Standard catalog (`packages/standard-catalog`)
+
+The content-based recipes of SPEC §3.8. Recipes that need repository settings or history
+(`default-branch-protected`, `default-branch-requires-review`, `default-branch-name`,
+`repo-has-description`, `recently-active`) wait for the GitHub provider in M1.
+
+- [ ] **F1 — Declarative recipes:** `readme-exists` (with fix), `license-exists`,
+      `gitignore-exists` (with fix), `security-policy-exists`, `ci-workflow-exists`.
+- [ ] **F2 — Code recipes:** `codeowners-exists` (locates the file in any supported location and
+      hands its path to dependents), `codeowners-syntax-valid` (depends on it),
+      `no-large-binaries` (size threshold as a parameter).
+- [ ] **F3 — `codeowners-members-valid`** (with fix). The spec's reference example: a dependency,
+      data hand-off, the `org` input and a fix.
+  - Tested against a fake directory through the test helpers; skipped by `lr run` in local mode
+    unless `--context` supplies a directory (see C13).
+
+For every recipe in F1–F3:
+
+- at least one passing and one failing fixture, plus a `not_applicable` fixture where
+  `appliesTo` is used;
+- `title`, `description`, `severity`, `category` and a failure message a repository owner can
+  act on without reading the recipe's source;
+- fixes tested with `fix: true`.
+
+### G. Documentation
+
+- [ ] **G1 — Getting started.** From installing Bun and `lr` to a custom recipe running against
+      a local checkout. This is the document timed in X2.
+- [ ] **G2 — Reference.** The recipe manifest, the context API, the declarative primitives, the
+      test helpers, the CLI and its JSON output.
+  - Every code sample in the documentation is extracted and executed in CI.
+- [ ] **G3 — Example control repo.** A small, complete control repo under `examples/`, exercised
+      by the X1 end-to-end test.
+- [ ] **G4 — Contributing a standard recipe.** The checklist a recipe must satisfy to be accepted
+      upstream (the three bullets at the end of §F, plus naming conventions).
+
+### H. Technical validations (SPEC §11.3)
+
+Spikes, not product code. Each ends in a short written outcome under `docs/validations/`:
+what was tried, what was observed, and the decision. They gate M1, and are tracked here because
+M0 is the last point at which a different answer is cheap.
+
+- [ ] **V1 — OS-level sandbox from an unprivileged container.** Run a Bun child process with no
+      network, a read-only view of one directory and no process creation, from inside a
+      container started with default Docker and default Kubernetes security settings.
+  - Outcome states which mechanism works under which conditions, the measured start-up overhead
+    per job, and whether `sandbox` or `container` becomes the production default.
+- [ ] **V2 — Catalog build inside the compiled executable.** Install a control repo's
+      dependencies (scripts disabled) and bundle its recipes from within the compiled binary,
+      with no `bun` executable on the machine.
+  - Outcome: works as designed, or one of the two fallbacks in the spec is chosen.
+- [ ] **V3 — Loading recipe bundles at run time.** A compiled executable imports a bundle
+      produced after it was built and runs it. Required by E9.
+  - Outcome includes the behavior when the bundle carries its own copy of the SDK (see B6).
+- [ ] **V4 — Node.js libraries on Bun.** pg-boss, the PostgreSQL driver under Kysely, and
+      Octokit, under a load representative of a nightly run (tens of thousands of jobs, sustained
+      concurrent queries, paged GraphQL).
+  - Outcome: each library is confirmed or replaced by the fallback named in the spec.
+
+## 4. Suggested order
+
+1. **A1–A3**, then **B1–B4** — nothing else can start without the workspace and the recipe types.
+2. **V3** early: its answer decides how C1 and E9 load recipes.
+3. **C1–C8** with **B7** alongside, so the engine is built against its own test helpers.
+4. **E1, E4, E7** — the first usable loop (`lr run`, `lr validate`) — then **F2** as its first
+   real consumer.
+5. **C9–C11**, **E5** — fixes.
+6. **D1–D5**, then **F1**, then **X5** parity.
+7. **E2, E3, E6, E9**, **F3**, **G1–G4**.
+8. **V1, V2, V4** can run in parallel with everything from step 3 onward.
+9. Exit conditions **X1–X11**.
+
+## 5. Decisions this plan adds to the spec
+
+These are not stated in SPEC.md and were made here to make M0 well-defined. Each should be
+confirmed and then folded into the spec.
+
+| # | Decision | Reason |
+|---|---|---|
+| P1 | In M0 recipes run in-process, behind a serializing transport boundary (C8). The sandbox child process is M1. | The spec assigns the sandbox to M1; the boundary keeps that move mechanical and keeps local and production results identical. |
+| P2 | A local checkout provides only the `content` and `clock` inputs. Recipes needing others are skipped by `lr run` unless `--context` supplies the data (C13). | There is no provider in M0, and inventing settings or membership would produce false results. |
+| P3 | Without policies, `lr run` evaluates every recipe in the catalog with default parameters (E4). | Policies are M2. |
+| P4 | `lr run` exit codes: 0 clean, 1 failures, 2 errors, 3 usage (E8). | Makes `lr run` usable in a repository's own CI from day one. |
+| P5 | `lr fix --apply` exists for local working trees (E5). | The natural local counterpart of a fix PR; without it the dry-run diff has to be applied by hand. |
+| P6 | Tooling choices: Biome for lint and format, Handlebars for templates. | Biome is a single fast tool in the spirit of the Bun choice; Handlebars follows the spec's `.hbs` example. |
+| P7 | The four pre-M1 validations are M0 exit conditions (X10). | The spec says "before M1"; M0 is where a changed answer costs least. |
+| P8 | **Change sets and fix verification move from M3 to M0** (C9, C10, E5, X4). M3 keeps PR delivery, reconciliation, guardrails and campaigns. | SPEC §10 lists them under M3, but a recipe's `fix` and the `fix: true` test helper are part of authoring (SPEC §3.3, §3.7); M0 cannot prove the authoring experience without them. This is the one place where this plan departs from the spec's milestone split. |
+
+## 6. Needed from the project owner
+
+| Item | Blocks |
+|---|---|
+| License choice (SPEC §11.2 Q1) | A4, X11 |
+| Ownership of the npm scope and confirmation of the `lr` command name | A5 |
+| Where the repository is hosted and which CI service runs it (GitHub Actions is assumed) | A3, X9 |

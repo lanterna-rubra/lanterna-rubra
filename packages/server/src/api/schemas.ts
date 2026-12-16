@@ -39,6 +39,30 @@ export const connection = z.object({
   removed: z.boolean().describe("True when the connection is no longer in the configuration."),
 });
 
+const counts = z.object({
+  pass: z.number().int(),
+  fail: z.number().int(),
+  not_applicable: z.number().int(),
+  blocked: z.number().int(),
+  exempt: z.number().int(),
+  error: z.number().int(),
+});
+
+export const score = z.object({
+  score: z.number().nullable().describe("0 to 100; null when nothing enforced has passed or failed — unscored, neither 0 nor 100."),
+  grade: z.enum(["A", "B", "C", "D", "F"]).nullable(),
+  capped: z.boolean().describe("The grade is held down by a failing critical recipe."),
+  passedWeight: z.number(),
+  failedWeight: z.number(),
+  criticalFailures: z.number().int(),
+  enforced: counts.describe("Results of enforced recipes, by the status that counts."),
+  advisory: counts.describe("Results of advisory recipes: shown, outside the score."),
+  policies: z.array(z.string()).describe("The policies that match the repository, lowest priority first."),
+  computedAt: timestamp,
+});
+
+const owner = z.object({ kind: z.enum(["team", "user"]), id: z.string(), name: z.string().optional() });
+
 export const repository = z.object({
   id: z.number().int(),
   connectionId: z.string(),
@@ -61,6 +85,8 @@ export const repository = z.object({
   firstSeenAt: timestamp,
   lastSeenAt: timestamp,
   deletedAt: nullableTimestamp,
+  owners: z.array(owner).describe("Who the repository belongs to, as far as the installation knows."),
+  score: score.nullable().describe("Null for a repository that is not evaluated, or not yet."),
 });
 
 const statusCounts = z.record(z.string(), z.number().int()).describe("Number of results per status.");
@@ -76,6 +102,13 @@ export const result = z.object({
   recipeId: z.string(),
   status: status.describe("The status that counts."),
   rawStatus: status.describe("What the evaluation produced, before exemptions."),
+  enforcement: z
+    .enum(["advisory", "enforced"])
+    .nullable()
+    .describe("How the policies apply the recipe here. Null: evaluated only because an applied recipe depends on it."),
+  weight: z.number().nullable().describe("What the result weighs in the score."),
+  policy: z.string().nullable().describe("The policy whose entry decided."),
+  exemptionId: z.string().nullable().describe("The exemption that makes the status `exempt`."),
   since: timestamp.describe("Since when the status has been what it is."),
   evaluatedAt: timestamp,
   headSha: z.string().nullable(),
@@ -92,8 +125,12 @@ export const result = z.object({
 export const transition = z.object({
   id: z.number().int(),
   from: status.nullable().describe("Null for the first result of the pair."),
-  to: status,
+  to: z.enum([...STATUS_VALUES, "retired"]).describe("`retired`: no policy applies the recipe to the repository any more."),
   at: timestamp,
+  cause: z
+    .string()
+    .nullable()
+    .describe("Null when an evaluation changed the status; otherwise `exemption`, `exemption_ended` or `retired`."),
   runId: z.number().int(),
   headSha: z.string().nullable(),
   recipeDigest: z.string(),
@@ -232,11 +269,220 @@ export const repositoryQuery = z.object({
   attribute: many
     .optional()
     .describe("`name:value`. Only repositories whose attribute has that value. Repeat for several; all must match."),
+  visibility: z.string().optional().describe("Only repositories of this visibility."),
+  grade: many
+    .pipe(z.array(z.enum(["A", "B", "C", "D", "F"])))
+    .optional()
+    .describe("Only repositories with this grade. Repeat for several."),
+  policy: z.string().optional().describe("Only repositories this policy matches."),
+  sort: z
+    .enum(["id", "score", "-score"])
+    .default("id")
+    .describe("`score`: lowest first. `-score`: highest first. Repositories without a score come last."),
 });
 
 export const resultQuery = z.object({
   ...pagination,
-  status: many.pipe(z.array(status)).optional().describe("Only results with this status. Repeat for several."),
+  status: many.pipe(z.array(status)).optional().describe("Only results whose status that counts is this. Repeat for several."),
+  rawStatus: many.pipe(z.array(status)).optional().describe("Only results whose evaluation produced this. Repeat for several."),
+  enforcement: many
+    .pipe(z.array(z.enum(["advisory", "enforced", "none"])))
+    .optional()
+    .describe("Only results applied this way; `none` for recipes evaluated only as a dependency."),
+  policy: z.string().optional().describe("Only results decided by this policy."),
+  exemption: z.string().optional().describe("Only results exempted by this exemption."),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Policies, exemptions, scores over time, findings
+// ---------------------------------------------------------------------------------------------
+
+const day = z.iso.date().describe("A calendar day, YYYY-MM-DD, in the schedule's time zone.");
+const selector = z.object({
+  attributes: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number(), z.boolean()]))]))
+    .optional(),
+  exclude: z.array(z.object({ repo: z.string() })).optional(),
+});
+
+export const policy = z.object({
+  name: z.string(),
+  priority: z.number().int(),
+  description: z.string().nullable(),
+  file: z.string().nullable(),
+  implicit: z.boolean().describe("True for the policy that stands in when the control repo has none: every recipe, enforced, everywhere."),
+  selector,
+  recipes: z.array(
+    z.object({
+      id: z.string(),
+      enforcement: z.enum(["off", "advisory", "enforced"]),
+      params: z.unknown().describe("Null: the recipe's defaults."),
+      weight: z.number().nullable(),
+      fixMode: z.enum(["disabled", "manual", "auto"]),
+    }),
+  ),
+});
+
+export const repositoryPolicies = z.object({
+  repositoryId: z.number().int(),
+  catalogVersionId: z.number().int().nullable(),
+  matched: z.array(z.string()).describe("The policies that match, lowest priority first."),
+  applied: z.array(
+    z.object({
+      recipeId: z.string(),
+      enforcement: z.enum(["advisory", "enforced"]),
+      weight: z.number(),
+      policy: z.string().describe("The policy whose entry won."),
+      params: z.unknown().describe("Null: the recipe's defaults."),
+      fixMode: z.enum(["disabled", "manual", "auto"]),
+      exemptionId: z.string().nullable().describe("An active exemption that covers the recipe here."),
+    }),
+  ),
+  implied: z.array(z.string()).describe("Recipes no policy applies here, evaluated because an applied recipe depends on them."),
+});
+
+export const EXEMPTION_STATES = ["active", "expiring", "expired", "permanent", "removed"] as const;
+export const exemption = z.object({
+  id: z.string(),
+  recipeId: z.string(),
+  repos: z.union([z.array(z.string()), selector]),
+  reason: z.string(),
+  ticket: z.string().nullable(),
+  expires: day.nullable(),
+  permanent: z.boolean(),
+  file: z.string().nullable(),
+  state: z.enum(EXEMPTION_STATES).describe("`expiring`: active, and ends within 14 days. `removed`: no longer in the control repo."),
+  daysLeft: z.number().int().nullable().describe("Days until it ends, its last day included; negative once it has."),
+  ageDays: z.number().int().describe("Days since it first appeared."),
+  firstSeenAt: timestamp,
+  firstCatalogVersionId: z.number().int(),
+  firstCommit: z.string().nullable().describe("The commit of the control repo in which it first appeared."),
+  approvedBy: z.string().nullable(),
+  removedAt: nullableTimestamp,
+  covered: z
+    .object({ results: z.number().int(), passing: z.number().int(), failing: z.number().int() })
+    .describe("The results it exempts today. `passing` are those that would pass without it: the exemption can go."),
+});
+
+export const exemptionQuery = z.object({
+  ...pagination,
+  state: many
+    .pipe(z.array(z.enum(EXEMPTION_STATES)))
+    .optional()
+    .describe("Only exemptions in this state. Repeat for several."),
+  recipe: z.string().optional(),
+});
+
+const metrics = z.object({
+  open: z.number().int().describe("Open findings of enforced recipes at the end of the day."),
+  opened: z.number().int(),
+  fixed: z.number().int(),
+  regressions: z.number().int().describe("Findings opened that day on something that had been fixed before."),
+  resolveSeconds: z.number().describe("From opening to fixing, summed over `fixed`. Mean time to resolve is this over `fixed`."),
+  ages: z.array(z.number().int()).describe("Open findings by age in days: up to 7, up to 30, up to 90, older."),
+  exempt: z.number().int(),
+  exemptDays: z.number().describe("Days the exempt results have been exempt, summed over `exempt`."),
+});
+
+export const repositoryDay = z.object({
+  day,
+  score: z.number().nullable(),
+  grade: z.string().nullable(),
+  passedWeight: z.number(),
+  failedWeight: z.number(),
+  failing: z.number().int().describe("Enforced recipes failing."),
+  advisoryFailing: z.number().int(),
+  metrics,
+});
+
+export const rollup = z.object({
+  day,
+  dimension: z.string().describe("`all`, `connection`, `organization`, `visibility`, or an attribute named under `rollups.dimensions`."),
+  value: z.string(),
+  score: z.number().nullable().describe("The mean of the scores of the scored repositories."),
+  repositories: z.number().int(),
+  unscored: z.number().int(),
+  grades: z.record(z.string(), z.number().int()),
+  metrics,
+});
+
+export const recipeDay = z.object({
+  day,
+  recipeId: z.string(),
+  enforced: counts,
+  advisory: counts,
+  compliance: z.number().nullable().describe("Passing ÷ (passing + failing) where the recipe is applied. 0 to 1."),
+  metrics,
+});
+
+export const annotation = z.object({
+  id: z.number().int(),
+  day,
+  catalogVersionId: z.number().int().nullable(),
+  kind: z.string().describe("`recipe_added`, `policy_changed`, `scoring_changed`, `exemption_begun`, `exemption_expired`, and the like."),
+  subject: z.string().describe("The recipe, policy or exemption it is about."),
+  detail: z.record(z.string(), z.unknown()),
+});
+
+const mover = z.object({ repositoryId: z.number().int(), repository: z.string(), from: z.number(), to: z.number(), delta: z.number() });
+export const movers = z.object({ from: day.nullable(), to: day.nullable(), risers: z.array(mover), fallers: z.array(mover) });
+
+export const periodQuery = z.object({
+  ...pagination,
+  from: day.optional().describe("First day. Default: 30 days before `to`."),
+  to: day.optional().describe("Last day. Default: the latest day that has a snapshot."),
+});
+export const rollupQuery = z.object({
+  ...pagination,
+  dimension: z.string().optional().describe("Only values of this dimension."),
+  day: day.optional().describe("Default: the latest day that has a snapshot."),
+});
+export const rollupTrendQuery = periodQuery.extend({ value: z.string().describe("The value of the dimension.") });
+export const moversQuery = z.object({
+  from: day.optional().describe("Default: 7 days before `to`, or the nearest earlier day that has a snapshot."),
+  to: day.optional().describe("Default: the latest day that has a snapshot."),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+});
+export const dimensionParam = z.object({ dimension: z.string().min(1) });
+
+export const attribute = z.object({
+  name: z.string(),
+  values: z.array(z.object({ value: z.string(), repositories: z.number().int() })).describe("The most common values, at most 200."),
+});
+
+export const finding = z.object({
+  id: z.number().int(),
+  repositoryId: z.number().int(),
+  repository: z.string(),
+  recipeId: z.string(),
+  title: z.string(),
+  severity: z.string(),
+  enforcement: z.enum(["advisory", "enforced"]),
+  regression: z.boolean().describe("It opened on something that had been fixed before."),
+  openedAt: timestamp,
+  closedAt: nullableTimestamp,
+  closeReason: z
+    .enum(["fixed", "exempted", "not_applicable", "not_applied", "out_of_scope"])
+    .nullable()
+    .describe("Why it ended. `not_applied`: no policy applies the recipe there any more."),
+  ageDays: z.number().int().describe("Days it has been, or was, open."),
+  message: z.string().nullable().describe("What the recipe says now. Null once the finding is closed."),
+});
+
+export const findingQuery = z.object({
+  ...pagination,
+  state: z.enum(["open", "closed", "all"]).default("open"),
+  recipe: z.string().optional(),
+  repositoryId: z.coerce.number().int().optional(),
+  severity: many
+    .pipe(z.array(z.enum(["critical", "high", "medium", "low"])))
+    .optional()
+    .describe("Repeat for several."),
+  enforcement: z.enum(["advisory", "enforced"]).optional(),
+  regression: z.enum(["true", "false"]).optional(),
+  minAgeDays: z.coerce.number().int().min(0).optional().describe("Only findings open at least this long."),
+  maxAgeDays: z.coerce.number().int().min(0).optional(),
+  attribute: many.optional().describe("`name:value`. Only findings of repositories whose attribute has that value."),
 });
 
 export const evaluationQuery = z.object({

@@ -10,13 +10,21 @@ serves it:
 
 ## Conventions
 
-- Everything is under `/api/v1`. All requests and responses are JSON.
+- Everything is under `/api/v1`. Requests and responses are JSON; lists are also served as CSV.
 - **Authentication:** `Authorization: Bearer <token>`, with a token from `LR_API_TOKENS`.
   A missing or wrong token is answered with `401`.
 - **Errors** have one shape: `{"error": {"code": "...", "message": "..."}}`, with the HTTP
-  status saying which kind — `400` invalid input, `401`, `404`, `409`.
+  status saying which kind — `400` invalid input, `401`, `403`, `404`, `409`.
+- **Permissions:** every operation needs one named permission, listed below and, in the
+  OpenAPI document, as `x-permission` on the operation and `x-permissions` at the top.
 - **Lists** return `{"items": [...], "nextCursor": "..." | null}`. Pass `limit` (1–500, default
   100) and the `cursor` of the previous page. A cursor stays valid while the list changes.
+- **CSV:** any list is returned as a table with `?format=csv`, or with `Accept: text/csv` — the
+  same operation, the same filters, the same page size. The first line names the columns;
+  values that are objects or lists are written as JSON in their cell. The cursor of the next
+  page is in the `x-next-cursor` response header, absent on the last page. Cells that a
+  spreadsheet would read as a formula are prefixed with an apostrophe.
+- **Days** are calendar days, `YYYY-MM-DD`, in the time zone of `schedule.timezone`.
 - **Times** are ISO 8601 in UTC.
 - **Actions** (`POST`) are answered with `202` and the run they created; the work happens
   afterwards. Each is written to the audit log with the name of the token that asked.
@@ -27,15 +35,26 @@ serves it:
 |---|---|
 | `GET /status` | What the installation is doing: the run in progress, the last finished run, workers, queue, inventory counts. |
 | `GET /connections` | The connected organizations, when each was last synced, its rate-limit state. |
-| `GET /repositories` | The inventory. Filters: `connection`, `inScope`, `q` (part of the name), `topic`, `attribute=name:value`. |
-| `GET /repositories/{id}` | One repository: its settings as recipes see them, and its results by status. |
-| `GET /repositories/{id}/results` | The current result of every recipe for the repository. Filter: `status`. |
-| `GET /repositories/{id}/results/{recipeId}/history` | Every change of status of that pair: when, at which commit, in which run. |
+| `GET /repositories` | The inventory, each repository with its score and owners. Filters: `connection`, `inScope`, `q` (part of the name), `topic`, `attribute=name:value`, `visibility`, `grade`, `policy`. `sort=score` lists the lowest score first, `sort=-score` the highest; unscored repositories come last either way. |
+| `GET /repositories/{id}` | One repository: its settings as recipes see them, its score, and its results by status. |
+| `GET /repositories/{id}/results` | The current result of every recipe for the repository. Filters: `status`, `rawStatus`, `enforcement` (`enforced`, `advisory`, `none`), `policy`, `exemption`. |
+| `GET /repositories/{id}/results/{recipeId}/history` | Every change of status of that pair: when, at which commit, in which run, and why. |
+| `GET /repositories/{id}/policies` | What the policies make of the repository: which match, which recipe each applies and how, which recipes are evaluated only as dependencies. |
+| `GET /repositories/{id}/trend` | The repository's score per day. `from`, `to`. |
 | `POST /repositories/{id}/rescan` | Evaluate every recipe on the repository again, ignoring what is cached. |
 | `GET /recipes` | The recipes of the active catalog version. |
 | `GET /recipes/{id}` | One recipe: its manifest, and its results by status. |
-| `GET /recipes/{id}/results` | The current result of the recipe on every repository. Filter: `status`. |
+| `GET /recipes/{id}/results` | The current result of the recipe on every repository. Filters as for a repository's results. |
+| `GET /recipes/{id}/trend` | The recipe's compliance per day: of the repositories it is applied to — enforced or advisory — the share that pass, with the counts of each apart. `from`, `to`. |
 | `POST /recipes/{id}/run` | Evaluate the recipe, and the recipes that depend on it, on every repository. |
+| `GET /policies` | The policies of the active catalog version, in the order they are applied. |
+| `GET /exemptions` | Every exemption the server has seen: reason, ticket, end, state, the commit that introduced it, and how many results it covers now. Filters: `state` (`active`, `expiring`, `expired`, `permanent`, `removed`), `recipe`. |
+| `GET /findings` | Periods of failure, across all repositories. Filters: `state` (`open` — the default — `closed`, `all`), `recipe`, `repositoryId`, `severity`, `enforcement`, `regression`, `minAgeDays`, `maxAgeDays`, `attribute=name:value`. |
+| `GET /rollups` | The scores of groups on one day: everything (`all`), and per `connection`, `organization`, `visibility` and each attribute in `rollups.dimensions`. Filters: `dimension`, `day`. |
+| `GET /rollups/{dimension}/trend?value=…` | One group's score per day, with its grades and finding figures. `from`, `to`. |
+| `GET /movers` | The repositories whose score rose and fell most between two days. `from`, `to`, `limit`. |
+| `GET /annotations` | What changed in the control repo, by day: recipes, policies, scoring, exemptions begun, extended, ended and expired. `from`, `to`. |
+| `GET /attributes` | The attribute names repositories have, with their most common values — what `attribute=` and a selector can name. |
 | `GET /catalog-versions`, `GET /catalog-versions/{id}` | What was built from the control repo, and when; per version, its configuration and each recipe's digest. |
 | `GET /runs`, `GET /runs/{id}` | Runs, with their stages and health. Filters: `status`, `kind`. |
 | `POST /runs` | Start a run. Body: `{"kind": "incremental"}` or `{"kind": "full"}`. |
@@ -88,12 +107,51 @@ api '/evaluations?status=error&limit=50' | jq '.items[] | {recipeId, repositoryI
 
 **All tier-1 repositories:** `api '/repositories?attribute=tier:1'`.
 
+**Which repositories are doing worst?**
+
+```bash
+api '/repositories?inScope=true&sort=score&limit=20' | jq -r '.items[] | "\(.score.grade // "-")\t\(.score.score // "unscored")\t\(.fullName)"'
+```
+
+**What is a repository held to, and by which policy?**
+
+```bash
+api "/repositories/$id/policies" | jq -r '.applied[] | "\(.enforcement)\t\(.policy)\t\(.recipeId)"'
+```
+
+**Everything that has been failing for more than a month, as a spreadsheet:**
+
+```bash
+api '/findings?minAgeDays=30&enforcement=enforced&limit=500&format=csv' > findings.csv
+```
+
+**Which exemptions end soon, and which no longer excuse anything?**
+
+```bash
+api '/exemptions?state=expiring' | jq '.items[] | {id, recipeId, expires, daysLeft, reason}'
+api '/exemptions?state=active&state=permanent' | jq '.items[] | select(.covered.failing == 0) | .id'
+```
+
+**How has the organization done over the last quarter, and why did it step?**
+
+```bash
+api "/rollups/all/trend?value=all&from=2027-01-01&to=2027-03-31" | jq '.items[] | {day, score, open: .metrics.open}'
+api "/annotations?from=2027-01-01&to=2027-03-31" | jq '.items[] | {day, kind, subject, detail}'
+```
+
 ## Statuses
 
 A result's `status` is one of `pass`, `fail`, `not_applicable`, `blocked` (a recipe it depends
 on did not pass), `error` (the evaluation itself failed; `error.kind` says how) and `exempt`
-(reserved for policies, which arrive in a later version). `rawStatus` is what the evaluation
-produced before exemptions; until policies exist the two are equal.
+(an [exemption](policies.md#exemptions) in force covers it). `rawStatus` is what the evaluation
+produced: for an exempt result, whether the recipe itself still fails. `status` is the one
+that counts — in scores, findings and history.
+
+A result also says how it is applied: `enforcement` is `enforced`, `advisory`, or `null` for a
+recipe that is evaluated only because another depends on it; `policy` names the policy that
+decided, `weight` what the result weighs in the score, `exemptionId` the exemption behind an
+`exempt` status. In a history, `to: "retired"` marks the point where policies stopped applying
+the recipe to the repository.
 
 | `error.kind` | Meaning |
 |---|---|
@@ -106,8 +164,42 @@ produced before exemptions; until policies exist the two are equal.
 
 Only the first four count against a recipe in the circuit breaker.
 
+## Permissions
+
+| Permission | Allows |
+|---|---|
+| `status:read` | `GET /status` |
+| `inventory:read` | Connections, repositories, attributes |
+| `catalog:read` | Recipes, catalog versions, policies, exemptions |
+| `results:read` | Results, their history, findings, evaluation records |
+| `scores:read` | Trends, roll-ups, movers, annotations |
+| `runs:read` | Runs |
+| `scan:trigger` | Every `POST`: start a run, rescan a repository, run a recipe |
+| `audit:read` | The audit log |
+| `tokens:manage` | Reserved for creating and revoking tokens, which this version does not have |
+
+Before an operation does anything, the installation's access policy is asked whether the caller
+has the permission — and, for an operation about one repository, recipe or run, whether it has
+it for that one. A refusal of the first kind is `403`. A refusal of the second is `404`, the
+same answer as for something that does not exist, so that it says nothing about what is there.
+A list is asked about item by item: a repository the caller may not see is left out of
+`/repositories`, and of every list whose items are about a repository — results, findings,
+evaluations, movers, runs and audit entries.
+
+The policy that ships allows a caller everything, unless the caller carries a list of
+permissions, in which case it allows those. Tokens from `LR_API_TOKENS` carry none, so they can
+do everything, as before. A different policy is code: an implementation of `AccessPolicy` from
+`@lanterna-rubra/core`, given to the server where it is assembled.
+
+What a policy cannot hide in this version: **counts and averages**. A repository hidden from a
+caller is still counted in `/status`, in a recipe's results by status, and in every roll-up and
+trend; and an exemption that names it in `repos` still shows that name.
+
 ## What the API does not do yet
 
-There are no per-user permissions: every token can read everything and start runs. Tokens are
-configured at deployment. Scores, policies, exemptions and pull requests arrive with later
-milestones ([specification](SPEC.md)).
+There is no sign-in and no user: every caller is a token configured at deployment, and such a
+token can read everything and start runs. Tokens with a limited set of permissions exist in the
+code and cannot be configured yet. Policies and exemptions are read from the control
+repo and cannot be created through the API. `owners` of a repository is an empty list until an
+installation supplies a way to resolve them. Pull requests arrive with a later milestone
+([specification](SPEC.md)).

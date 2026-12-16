@@ -1,5 +1,5 @@
 import { type Db, json } from "./db.ts";
-import type { RecipeManifestRecord, RecipeVersionTable } from "./schema.ts";
+import type { RecipeManifestRecord, RecipeVersionTable, StoredGovernance } from "./schema.ts";
 
 export interface StoredRecipe {
   id: string;
@@ -21,6 +21,7 @@ export interface NewCatalogVersion {
   issues: Array<{ severity: string; code: string; message: string; file?: string; recipeId?: string }>;
   engineVersion: string;
   recipes: StoredRecipe[];
+  governance: StoredGovernance;
 }
 
 export interface CatalogVersion {
@@ -33,6 +34,8 @@ export interface CatalogVersion {
   engineVersion: string;
   createdAt: Date;
   recipes: StoredRecipe[];
+  /** Null for a version built before policies existed: every recipe is enforced everywhere. */
+  governance: StoredGovernance | null;
 }
 
 export async function findCatalogVersion(db: Db, sourceKey: string): Promise<number | undefined> {
@@ -53,6 +56,7 @@ export async function insertCatalogVersion(db: Db, version: NewCatalogVersion): 
         digest: version.digest,
         config: json(version.config),
         issues: json(version.issues),
+        governance: json(version.governance),
         engine_version: version.engineVersion,
       })
       .onConflict((conflict) => conflict.column("source_key").doNothing())
@@ -129,6 +133,7 @@ export async function loadCatalogVersion(db: Db, id: number): Promise<CatalogVer
     digest: row.digest,
     config: row.config,
     issues: row.issues,
+    governance: row.governance,
     engineVersion: row.engine_version,
     createdAt: row.created_at,
     recipes: recipes.map((recipe) => {

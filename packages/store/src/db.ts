@@ -7,6 +7,8 @@ import { type Database, MIGRATIONS } from "./schema.ts";
 // 64-bit integers arrive as strings by default. Every such column here is an identifier or a
 // counter far below 2^53, so plain numbers are safe and much easier to work with.
 pg.types.setTypeParser(20, Number);
+// A `date` is a calendar day, not a moment: it stays the `YYYY-MM-DD` it is stored as.
+pg.types.setTypeParser(1082, (value: string) => value);
 
 export type Db = Kysely<Database>;
 export type Tx = Transaction<Database>;

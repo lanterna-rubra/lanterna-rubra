@@ -25,7 +25,10 @@
           },
           "provider": {
             "type": "string",
-            "enum": ["github", "azure-devops"]
+            "enum": [
+              "github",
+              "azure-devops"
+            ]
           },
           "organization": {
             "type": "string",
@@ -38,7 +41,11 @@
             "format": "uri"
           }
         },
-        "required": ["id", "provider", "organization"],
+        "required": [
+          "id",
+          "provider",
+          "organization"
+        ],
         "additionalProperties": false
       }
     },
@@ -117,7 +124,10 @@
         "isolation": {
           "description": "The least isolation recipe code may run at. With \"sandbox\", a worker started at the \"process\" level refuses every job.",
           "type": "string",
-          "enum": ["process", "sandbox"]
+          "enum": [
+            "process",
+            "sandbox"
+          ]
         },
         "recipeTimeoutSeconds": {
           "default": 60,
@@ -168,6 +178,116 @@
       },
       "additionalProperties": false
     },
+    "scoring": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "weights": {
+          "description": "What a recipe weighs in the score, by its severity. A policy can give a recipe its own weight.",
+          "default": {},
+          "type": "object",
+          "properties": {
+            "critical": {
+              "default": 10,
+              "type": "number",
+              "minimum": 0
+            },
+            "high": {
+              "default": 5,
+              "type": "number",
+              "minimum": 0
+            },
+            "medium": {
+              "default": 2,
+              "type": "number",
+              "minimum": 0
+            },
+            "low": {
+              "default": 1,
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "grades": {
+          "description": "The lowest score of each grade. Anything below D is an F.",
+          "default": {},
+          "type": "object",
+          "properties": {
+            "A": {
+              "default": 90,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "B": {
+              "default": 75,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "C": {
+              "default": 60,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "D": {
+              "default": 40,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        "criticalCap": {
+          "default": "C",
+          "description": "The best grade of a repository that fails a critical recipe. \"none\" turns the cap off.",
+          "type": "string",
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "F",
+            "none"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "exemptions": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "maxDays": {
+          "default": 180,
+          "description": "The longest an exemption may still have to run. Permanent ones are not limited.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    },
+    "rollups": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "dimensions": {
+          "default": [],
+          "description": "Attributes that scores are also rolled up by, next to connection, organization and visibility.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "circuitBreaker": {
       "default": {},
       "type": "object",
@@ -189,6 +309,9 @@
       "additionalProperties": false
     }
   },
-  "required": ["apiVersion", "kind"],
+  "required": [
+    "apiVersion",
+    "kind"
+  ],
   "additionalProperties": false
 }

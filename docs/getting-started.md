@@ -47,6 +47,8 @@ You now have:
 ```
 acme-standards/
 ├── lanterna-rubra.yml          marks the root of the control repo
+├── policies/
+│   └── baseline.yml            which recipes apply, and whether they count yet
 ├── recipes/
 │   └── changelog-exists/       a worked example
 │       ├── recipe.yml
@@ -78,17 +80,25 @@ status, and for failures a message and the places to look:
 
 ```
 some-service  /Users/you/code/some-service  (main @ 4f2a91c)
-14 recipes — control repo /Users/you/acme-standards
+15 recipes — control repo /Users/you/acme-standards
+policies: baseline
 
-  FAIL     changelog-exists     Repository has a changelog
+  FAIL     changelog-exists     Repository has a changelog  (advisory)
            No CHANGELOG.md found at the repository root.
            CHANGELOG.md  not found
            fix available: lr fix --repo ~/code/some-service --recipe changelog-exists
   pass     readme-exists        Repository has a README
   ...
 
-9 passed, 3 failed, 0 errored, 1 blocked, 0 not applicable, 1 skipped
+3 passed, 5 failed, 0 errored, 1 blocked, 0 not applicable, 6 skipped
+Score: 22.2 — grade F
 ```
+
+`policies/baseline.yml` is why the example recipe says `(advisory)`: the baseline policy
+enforces the standard catalog and applies your own recipes as advisory — evaluated and shown,
+outside the score — until you decide they should count. The score is the weight of the enforced
+recipes that pass, out of those that pass or fail. Both are explained in
+[Policies, exemptions and scores](policies.md).
 
 The statuses:
 
@@ -101,8 +111,8 @@ The statuses:
 | `ERROR` | The recipe itself broke. A bug in the recipe, not a problem with the repository. |
 | `skipped` | The recipe needs data a local checkout does not have (see [§7](#7-what-a-local-checkout-cannot-tell-you)). |
 
-`lr run` exits with 0 when nothing failed, 1 when a recipe failed and 2 when a recipe errored,
-so it can be a step in a repository's own CI.
+`lr run` exits with 0 when nothing failed, 1 when an enforced recipe failed and 2 when a recipe
+errored, so it can be a step in a repository's own CI.
 
 When a recipe has a fix, look at what it would change:
 
@@ -123,7 +133,7 @@ lr recipe new editorconfig-exists --yaml
 ```
 
 The scaffold works as generated — it checks for a changelog — so that you start from something
-that runs. Replace its rule with yours:
+that runs, and it is added to `policies/baseline.yml` as advisory. Replace its rule with yours:
 
 ```yaml title="recipes/editorconfig-exists/recipe.yml"
 apiVersion: lanterna-rubra/v1
@@ -351,6 +361,7 @@ lr test
 ## Where to go next
 
 - [Reference](reference.md): every field, primitive, context method and command.
+- [Policies, exemptions and scores](policies.md): which recipes apply where, and what counts.
 - [`examples/control-repo`](../examples/control-repo): a small, complete control repo.
 - [Contributing a standard recipe](contributing-recipes.md).
 
@@ -359,3 +370,4 @@ lr test
 | Date | Change |
 |---|---|
 | 2026-12-16 | First version. The one-hour walkthrough (M0 exit condition X2) has not been timed by a person yet. |
+| 2026-12-16 | `lr init` writes a baseline policy; `lr run` prints the policies that matched and a score. |

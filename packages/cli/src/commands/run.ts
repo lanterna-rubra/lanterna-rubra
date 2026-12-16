@@ -4,9 +4,21 @@ import { resolve } from "node:path";
 import {
   DirectoryContent,
   evaluateRepository,
+  type Exemption,
+  exemptionsFor,
+  formatScore,
+  type GovernedResult,
+  governOutcomes,
+  IMPLICIT_POLICY,
+  implicitPolicy,
   readLocalRepoInfo,
   type RecipeOutcome,
+  type RepoInfo,
   type RepositoryReport,
+  type RepositoryScore,
+  type Resolution,
+  resolvedParams,
+  resolvePolicies,
   type Status,
 } from "@lanterna-rubra/core";
 
@@ -23,6 +35,8 @@ import {
 } from "../workspace.ts";
 
 export interface TargetFlags {
+  /** Evaluate the whole catalog, enforced, whatever the policies say. */
+  "all-recipes"?: boolean;
   repo?: string;
   "control-repo"?: string;
   "no-standard"?: boolean;
@@ -37,6 +51,21 @@ export interface RunFlags extends TargetFlags {
   format?: string;
 }
 
+/** What the control repo's policies and exemptions say about the repository being evaluated. */
+export interface Applied {
+  resolution: Resolution;
+  exemptions: Map<string, Exemption>;
+}
+
+/** Policies and exemptions for one repository. With `everything`, the whole catalog, enforced, as if there were no policies. */
+export function applyPolicies(workspace: Workspace, repo: RepoInfo, everything = false): Applied {
+  const policies = everything ? [implicitPolicy(workspace.catalog.recipes.map((recipe) => recipe.id))] : workspace.policies;
+  return {
+    resolution: resolvePolicies(policies, repo, workspace.catalog.recipes),
+    exemptions: exemptionsFor(workspace.governance.exemptions, repo, workspace.today),
+  };
+}
+
 /**
  * Everything `run` and `fix` share: the catalog and the repository to evaluate — a directory, or
  * a repository at GitHub fetched for the occasion. Call `dispose` when done.
@@ -49,35 +78,44 @@ export async function prepareTarget(flags: TargetFlags, io: Io) {
   const root = flags["control-repo"] !== undefined ? requireControlRepo(io.cwd, flags["control-repo"]) : findControlRepo(io.cwd);
   const workspace = await loadWorkspace(root, { standard: !flags["no-standard"] });
   const context = flags.context !== undefined ? await readContextFile(resolve(io.cwd, flags.context)) : {};
-  const params = flags.params !== undefined ? await readParamsFile(resolve(io.cwd, flags.params)) : undefined;
+  const overrides = flags.params !== undefined ? await readParamsFile(resolve(io.cwd, flags.params)) : {};
   const attributes = { ...context.attributes, ...parseAttributes(flags.attr ?? []) };
   const shared = {
     recipes: workspace.catalog.recipes,
-    params,
     templates: workspace.templates,
     allowNetwork: flags["allow-network"] ?? false,
+  };
+  // Parameters come from the policy that applies the recipe; `--params` is for trying others.
+  const govern = (repo: RepoInfo) => {
+    const applied = applyPolicies(workspace, repo, flags["all-recipes"] ?? false);
+    return { applied, params: { ...resolvedParams(applied.resolution), ...overrides } };
   };
 
   if (remote) {
     // Content, settings and directory come from the provider; `--context` still wins where given.
     const target = await fetchRemoteTarget(repoPath, attributes, io);
+    const { applied, params } = govern(target.repo);
     const options = {
       ...shared,
+      params,
       content: target.content,
       repo: target.repo,
       settings: context.settings ?? target.settings,
       org: context.org ?? target.org,
     };
-    return { repoPath: target.display, remote: true, workspace, options, dispose: target.dispose };
+    return { repoPath: target.display, remote: true, workspace, options, applied, dispose: target.dispose };
   }
+  const repo = readLocalRepoInfo(repoPath, attributes);
+  const { applied, params } = govern(repo);
   const options = {
     ...shared,
+    params,
     content: new DirectoryContent(repoPath),
-    repo: readLocalRepoInfo(repoPath, attributes),
+    repo,
     settings: context.settings,
     org: context.org,
   };
-  return { repoPath, remote: false, workspace, options, dispose: async () => {} };
+  return { repoPath, remote: false, workspace, options, applied, dispose: async () => {} };
 }
 
 export function requireKnownRecipes(workspace: Workspace, ids: readonly string[]): void {
@@ -103,16 +141,18 @@ const LABEL: Record<Status, string> = {
   exempt: "exempt",
 };
 
-export function summarize(report: RepositoryReport) {
-  const summary = { pass: 0, fail: 0, error: 0, blocked: 0, not_applicable: 0, skipped: report.skipped.length };
+/** Results by the status that counts. A recipe that is exempt is counted as exempt, whatever it found. */
+export function summarize(report: RepositoryReport, governed?: ReadonlyMap<string, GovernedResult>) {
+  const summary = { pass: 0, fail: 0, error: 0, blocked: 0, not_applicable: 0, exempt: 0, skipped: report.skipped.length };
   for (const outcome of report.outcomes) {
-    if (outcome.status in summary) summary[outcome.status as keyof typeof summary]++;
+    const status = governed?.get(outcome.recipeId)?.status ?? outcome.status;
+    if (status in summary) summary[status as keyof typeof summary]++;
   }
   return summary;
 }
 
 /** The stable, documented shape of one result in `--format json`. */
-export function resultJson(outcome: RecipeOutcome) {
+export function resultJson(outcome: RecipeOutcome, governed?: GovernedResult) {
   return {
     recipeId: outcome.recipeId,
     version: outcome.version,
@@ -120,7 +160,12 @@ export function resultJson(outcome: RecipeOutcome) {
     severity: outcome.severity,
     category: outcome.category ?? null,
     docsUrl: outcome.docsUrl ?? null,
-    status: outcome.status,
+    status: governed?.status ?? outcome.status,
+    rawStatus: outcome.status,
+    enforcement: governed?.enforcement ?? null,
+    weight: governed?.weight ?? null,
+    policy: governed?.policy ?? null,
+    exemption: governed?.exemption ?? null,
     message: outcome.message ?? null,
     evidence: outcome.evidence,
     evidenceTruncated: outcome.evidenceTruncated ?? false,
@@ -132,23 +177,45 @@ export function resultJson(outcome: RecipeOutcome) {
   };
 }
 
+export function scoreJson(score: RepositoryScore) {
+  return {
+    score: score.score,
+    grade: score.grade,
+    capped: score.capped,
+    passedWeight: score.passedWeight,
+    failedWeight: score.failedWeight,
+    criticalFailures: score.criticalFailures,
+    enforced: score.enforced,
+    advisory: score.advisory,
+  };
+}
+
 export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
   const format = flags.format ?? "human";
   if (format !== "human" && format !== "json") throw new UsageError(`--format must be human or json, got ${JSON.stringify(format)}`);
 
-  const { repoPath, remote, workspace, options, dispose } = await prepareTarget(flags, io);
+  const { repoPath, remote, workspace, options, applied, dispose } = await prepareTarget(flags, io);
+  const requested = new Set(flags.recipe ?? []);
   let report: RepositoryReport;
   try {
-    if (flags.recipe?.length) requireKnownRecipes(workspace, flags.recipe);
-    report = await evaluateRepository({ ...options, select: flags.recipe?.length ? flags.recipe : undefined });
+    if (requested.size > 0) requireKnownRecipes(workspace, [...requested]);
+    // Without `--recipe`: what the policies apply to this repository, and what that depends on.
+    const select = requested.size > 0 ? [...requested] : [...applied.resolution.applied.keys()];
+    report = await evaluateRepository({ ...options, select });
   } finally {
     await dispose();
   }
 
   const catalogErrors = workspace.catalog.issues.filter((issue) => issue.severity === "error");
-  const summary = summarize(report);
+  const policyErrors = workspace.governance.issues.filter((issue) => issue.severity === "error");
+  const { results, score } = governOutcomes(report.outcomes, applied.resolution, applied.exemptions, workspace.scoring);
+  const governed = new Map(results.map((result) => [result.recipeId, result]));
+  const summary = summarize(report, governed);
   const outcomes = [...report.outcomes].sort((a, b) => a.recipeId.localeCompare(b.recipeId));
   const skipped = [...report.skipped].sort((a, b) => a.recipeId.localeCompare(b.recipeId));
+  const implicit = applied.resolution.matched.length === 1 && applied.resolution.matched[0] === IMPLICIT_POLICY;
+  // A score over a hand-picked part of what applies would mislead.
+  const scored = requested.size === 0;
 
   if (format === "json") {
     io.out(
@@ -159,9 +226,12 @@ export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
           repository: { path: repoPath, ...report.repo },
           controlRepo: workspace.root ?? null,
           catalogIssues: workspace.catalog.issues,
-          results: outcomes.map(resultJson),
+          policyIssues: workspace.governance.issues,
+          policies: implicit ? [] : applied.resolution.matched,
+          results: outcomes.map((outcome) => resultJson(outcome, governed.get(outcome.recipeId))),
           skipped,
           summary,
+          score: scored ? scoreJson(score) : null,
         },
         null,
         2,
@@ -184,15 +254,37 @@ export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
         `${workspace.catalog.recipes.length} recipes${workspace.root ? ` — control repo ${workspace.root}` : " — standard catalog only"}`,
       ),
     );
+    if (!implicit) {
+      const names = applied.resolution.matched;
+      io.out(c.dim(names.length > 0 ? `policies: ${names.join(", ")}` : "policies: none of them matches this repository"));
+    }
     io.out("");
 
     for (const message of new Set(catalogErrors.map((issue) => issue.message))) io.err(`${c.magenta("catalog error")}  ${message}`);
-    if (catalogErrors.length > 0) io.err("");
+    for (const message of new Set(policyErrors.map((issue) => issue.message))) io.err(`${c.magenta("policy error")}   ${message}`);
+    if (catalogErrors.length + policyErrors.length > 0) io.err("");
 
     const width = Math.max(0, ...outcomes.map((outcome) => outcome.recipeId.length));
     for (const status of ORDER) {
-      for (const outcome of outcomes.filter((candidate) => candidate.status === status)) {
-        io.out(`  ${tint[status](LABEL[status].padEnd(8))} ${outcome.recipeId.padEnd(width)}  ${c.dim(outcome.title)}`);
+      for (const outcome of outcomes) {
+        const result = governed.get(outcome.recipeId) as GovernedResult;
+        if (result.status !== status) continue;
+        const tag =
+          result.enforcement === "advisory" ? "  (advisory)" : result.enforcement === null && !implicit ? "  (no policy applies it)" : "";
+        io.out(`  ${tint[status](LABEL[status].padEnd(8))} ${outcome.recipeId.padEnd(width)}  ${c.dim(`${outcome.title}${tag}`)}`);
+        if (result.exemption) {
+          const until = result.exemption.permanent ? "permanently" : `until ${result.exemption.expires}`;
+          const ticket = result.exemption.ticket ? ` (${result.exemption.ticket})` : "";
+          io.out(`           exempt ${until}${ticket}: ${result.exemption.reason}`);
+          io.out(
+            c.dim(
+              outcome.status === "pass"
+                ? "           it passes now — the exemption can be removed"
+                : `           still failing: ${outcome.message ?? ""}`,
+            ),
+          );
+          continue;
+        }
         const detail = outcome.error?.message ?? outcome.message;
         if (detail && status !== "pass") io.out(`           ${detail}`);
         if (status === "fail") {
@@ -223,10 +315,20 @@ export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
 
     io.out("");
     io.out(
-      `${summary.pass} passed, ${summary.fail} failed, ${summary.error} errored, ${summary.blocked} blocked, ${summary.not_applicable} not applicable, ${summary.skipped} skipped`,
+      `${summary.pass} passed, ${summary.fail} failed, ${summary.error} errored, ${summary.blocked} blocked, ${summary.not_applicable} not applicable, ${summary.skipped} skipped${summary.exempt > 0 ? `, ${summary.exempt} exempt` : ""}`,
     );
+    if (scored) {
+      if (score.score === null) io.out(c.dim("Score: none — no enforced recipe has passed or failed here."));
+      else {
+        const cap = score.capped ? c.dim(" (held there by a failing critical recipe)") : "";
+        io.out(`Score: ${c.bold(formatScore(score.score))} — grade ${c.bold(score.grade as string)}${cap}`);
+      }
+    }
   }
 
-  if (summary.error > 0 || catalogErrors.length > 0) return EXIT.errors;
-  return summary.fail > 0 ? EXIT.failures : EXIT.ok;
+  if (summary.error > 0 || catalogErrors.length > 0 || policyErrors.length > 0) return EXIT.errors;
+  // An advisory failure is shown and does not count; neither does an exempted one.
+  const counts = (result: GovernedResult) =>
+    result.status === "fail" && (result.enforcement === "enforced" || (result.enforcement === null && requested.has(result.recipeId)));
+  return results.some(counts) ? EXIT.failures : EXIT.ok;
 }

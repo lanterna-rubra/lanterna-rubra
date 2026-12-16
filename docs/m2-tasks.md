@@ -6,11 +6,51 @@
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-16 |
 | **Builds on** | [M1](m1-tasks.md) |
-| **Status** | Not started |
+| **Status** | In progress: policies, exemptions, scores, findings, trends, their API and the authorization seam are built and tested; sign-in and the web UI are not started. See §0 |
 
 Task and condition IDs in this document do not collide with those of M0 and M1: exit conditions
 are **Z**, decisions are **S**, task groups have their own prefixes, and validations continue
 the numbering of V1–V7.
+
+## 0. Status (2026-12-16)
+
+The half of M2 that decides *what counts* is written: policies, exemptions, effective status,
+findings, scores, daily snapshots, the ownership seam, and the API and `lr` output for all of
+them, and the authorization seam every operation goes through. The half that people *look
+at* — sign-in, sessions, managed tokens, the web UI — is not started. Nothing of M2 has been released, and none of it has run against GitHub itself.
+
+A checked box below means what it meant in M1: built, and held by a test. The code passes
+type-check, the formatter's check and 563 tests on the machine it was built on (macOS, arm64);
+it has not been through CI yet. The tests that carry the exit conditions:
+
+| Condition | Held by |
+|---|---|
+| Z1, Z2 | `packages/server/test/governance.test.ts`: whole runs over the in-memory provider — a parameter change re-evaluates one recipe, a change of enforcement or weight evaluates nothing, a repository that stops matching loses its recipes and keeps their history; an exemption begins, is extended and expires without an evaluation; an invalid one fails the catalog build. |
+| Z3, Z5, Z6 | `packages/server/test/estate.test.ts`: 65 generated repositories through thirty simulated nights, with a promotion on the tenth, a new recipe on the twentieth and an exemption that runs out in between. Every night, every stored pair, score, grade, group score, recipe compliance and finding is compared with a computation the test makes itself, sharing no code with the engine. Trends are then read through the API with the result tables taken away. |
+| Z4 | `packages/server/test/parity-policies.test.ts`: `lr run --repo <url>` against the stand-in for GitHub, and the server, agree per repository on the recipes that apply, raw and effective status, enforcement, weight, deciding policy, exemption, score and grade. |
+| Z9 | `governance.test.ts`: every operation is refused with `403` by a policy that denies everything, having asked for exactly its own permission and run no handler; a policy that denies one repository to one subject removes it from every list and makes every operation on it answer "not found", while another subject sees what it saw without any policy. |
+| Z10 | `governance.test.ts`: owners are empty with the default resolver and appear in the API with a test resolver, with no evaluation caused. |
+
+**What is built and not what the task says, or not proven:**
+
+| | |
+|---|---|
+| The estate of Z3 is 65 repositories | It has every grade, a capped one, unscored ones, both kinds of exemption — and is three orders of magnitude from the scale target. Z11 is untouched. |
+| Who approved an exemption (S7) | The commit of the control repo that introduced it is recorded. Its author and reviewers are not; `approvedBy` is always null. |
+| An exemption that matches no repository (EXM2) | Not reported as a warning. `GET /exemptions` shows that it covers no results. |
+| One selector implementation (POL2, S6) | Policies, exemptions and `appliesTo` share one. The API's `attribute=` filter is SQL of its own, with the same meaning and no test that holds the two together. |
+| The `resolve` stage after an interruption (RSV1) | Written to continue from a checkpoint like the other stages; no test interrupts it. |
+| Daily figures count enforced findings | Open, opened, fixed, regressions, time to resolve and ages are of enforced findings. Advisory findings are recorded and listed, and counted nowhere per day. |
+| History before M2 (FND4, SNP3, UPG2, Z12) | Not built. The first run after the upgrade derives enforcement, scores and findings for the results as they stand, evaluating nothing, and dates each finding from when its failure began (`packages/server/test/upgrade.test.ts`). No snapshot is reconstructed for earlier days, and a failure that was fixed before the upgrade leaves no finding. The test starts from the state the migration leaves, produced from a run of this version — not from a database that M1's own code wrote. |
+| A full run still writes a row per result (CO6, S16) | Not built. |
+| The tables of sign-in (UPG1) | The migration has the tables of policies, exemptions, findings, scores and snapshots. Sessions and tokens come with AUT. |
+| What a policy hides (Z9, AUT5) | A repository denied to a subject is absent from every list and "not found" by id. It is still counted: in `/status`, in a recipe's results by status, in roll-ups and trends. An exemption that names it in `repos` still shows the name. "User" in the test is a token: no user exists until sign-in does. |
+| Audit (Z13) | Changes of policies, exemptions and scoring that a catalog version brings are in the audit log, attributed to the commit. Sign-in and tokens do not exist yet. |
+| The guides (GD) | [Policies, exemptions and scores](policies.md) is written and its samples are executed by the documentation tests. The `bash` samples of the [API guide](api.md) are not executed by anything. |
+
+**Not started:** AUT1–AUT3, AUT6–AUT8, HTTP6, HTTP8, UI1–UI11, UPG2–UPG5, GD3–GD5, V8–V11, and the
+measurements RSV4, SNP5 and Z11. Carried over from M1 and unchanged: CO3–CO9, the rest of CO1
+and CO2.
 
 ## 1. What M2 is
 
@@ -62,7 +102,7 @@ reads it until M3.
 M2 is complete when **all** of the following hold. "Fake provider" is the in-repository
 stand-in for the GitHub API; "live" means a real GitHub organization.
 
-- [ ] **Z1 — Policies decide what is evaluated.** For every repository, the recipes evaluated
+- [x] **Z1 — Policies decide what is evaluated.** For every repository, the recipes evaluated
       are exactly those its matching policies select, with the parameters of the entry that
       wins; a recipe no matching policy mentions is not evaluated there. Against the fake
       provider:
@@ -71,24 +111,26 @@ stand-in for the GitHub API; "live" means a real GitHub organization.
   - changing `enforcement` or `weight` evaluates **nothing** and changes scores;
   - a repository whose attributes change so that a policy stops matching loses those recipes
     at the next run; their history is kept.
-- [ ] **Z2 — Exemptions.** While an exemption is active the pair's effective status is `exempt`
+- [x] **Z2 — Exemptions.** While an exemption is active the pair's effective status is `exempt`
       and its raw status keeps being evaluated and shown. An exemption that expires stops
       applying at the first run after its date, without any evaluation. One that exceeds the
       maximum duration, or lacks a reason, never reaches production: `lr validate` and the
       catalog build reject it.
-- [ ] **Z3 — The score is right.** For every repository of a generated estate, the stored score
+- [x] **Z3 — The score is right.** For every repository of a generated estate, the stored score
       and grade equal those of an independent reference computation from the stored results:
       enforced and conclusive results only, weights by severity or by policy, the critical
       cap, and *unscored* for a repository with nothing that counts. Weights, grade bands and
       the cap follow `lanterna-rubra.yml`.
-- [ ] **Z4 — Local equals production, with policies.** For the same commit and catalog version,
+  - *Held for a generated estate of 65 repositories over thirty nights; not at the scale target (Z11).*
+- [x] **Z4 — Local equals production, with policies.** For the same commit and catalog version,
       `lr run --repo <url>` and the server agree on which recipes apply, on raw and effective
       status of each, on enforcement, and on the score and grade. (Extends M1 Y8.)
-- [ ] **Z5 — Trends.** After every completed run there is a snapshot for every in-scope
+  - *Against the stand-in for GitHub. Not live.*
+- [x] **Z5 — Trends.** After every completed run there is a snapshot for every in-scope
       repository, every value of every roll-up dimension and every recipe. A trend over any
       period is answered from snapshots alone. Thirty simulated nights give thirty points; a
       policy promotion and a catalog change in between appear as annotations on the right day.
-- [ ] **Z6 — Findings.** Every failure of an applied recipe has one open finding from the run
+- [x] **Z6 — Findings.** Every failure of an applied recipe has one open finding from the run
       in which it began to the run in which it ended, with the reason it ended. A failure that
       returns is a regression. Mean time to resolve and the age distribution are derived from
       findings and match a reference computation.
@@ -103,12 +145,13 @@ stand-in for the GitHub API; "live" means a real GitHub organization.
       provider (Microsoft Entra ID or Okta). Without a session or a token no request reaches a
       handler. Sessions expire, sign-out ends them, and an action cannot be triggered from
       another site.
-- [ ] **Z9 — The authorization seam is real.** Every API operation asks
+- [x] **Z9 — The authorization seam is real.** Every API operation asks
       `AccessPolicy.can(subject, action, resource)` with a named permission and the repository,
       recipe or installation concerned. With a test policy that denies one repository to one
       user, that repository is absent from every list and answers "not found" everywhere,
       without a change outside the policy.
-- [ ] **Z10 — The ownership seam is real.** Repositories carry owners in the API, supplied by
+  - *Held by `governance.test.ts`, with tokens standing in for users until sign-in exists: one rule in a test policy, and the repository is gone from every list and answers "not found" on every operation, for that subject only. Counts and averages still include it (§0).*
+- [x] **Z10 — The ownership seam is real.** Repositories carry owners in the API, supplied by
       an `OwnershipResolver`. With the default resolver every repository has none; with a test
       resolver owners appear, without a change to the schema or to any handler.
 - [ ] **Z11 — Scale.** At 10,000 repositories × 200 recipes, with 50 policies and 1,000
@@ -120,9 +163,14 @@ stand-in for the GitHub API; "live" means a real GitHub organization.
 - [ ] **Z12 — Upgrade.** A database of an M1 installation migrates in place. Its results and
       their history are intact, scores and snapshots exist for the days before the upgrade,
       and a control repo without a `policies/` directory is evaluated exactly as before.
+  - *In part. Held by `packages/server/test/upgrade.test.ts`: from the state the migration
+    leaves of an M1 database, the first run loses no result and no history, evaluates nothing,
+    treats every recipe as enforced, and dates findings from when each failure began. Not
+    built: scores and snapshots for the days before the upgrade (§0).*
 - [ ] **Z13 — Audit.** Every sign-in, token creation and revocation, operational action, and
       every change of policies or exemptions that a catalog version brings is in the audit
       log, attributed to a user, a token or a commit.
+  - *In part: changes of policies, exemptions and scoring are audited, attributed to the commit. The rest waits for AUT.*
 - [ ] **Z14 — First scored dashboard in under an hour.** Following the installation guide, a
       person who has not seen the project goes from nothing to an overview with scores, signed
       in. (SPEC §9. Manual.)
@@ -169,7 +217,7 @@ gate M2: a product meant to be looked at by people needs real data behind it.
 
 ### POL. Policies
 
-- [ ] **POL1 — The `Policy` kind.** `policies/**/*.yml` in the control repo, with the schema of
+- [x] **POL1 — The `Policy` kind.** `policies/**/*.yml` in the control repo, with the schema of
       SPEC §4.2: `metadata.name`, `metadata.priority`, `spec.selector`, `spec.recipes[]` with
       `id`, `enforcement`, `params`, `weight`, `fix.mode`. A JSON Schema is published next to
       the recipe schema.
@@ -177,55 +225,60 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       API's filters (S6): attribute equality, membership for list-valued attributes, a list of
       accepted values, and `exclude` by repository reference with globs.
   - A selector is a pure function of what the inventory stores about a repository.
-- [ ] **POL3 — Validation.** `lr validate` and the catalog build report, all at once: unknown
+  - *Built for policies, exemptions and `appliesTo`. Open: the API filter is a second implementation in SQL (§0).*
+- [x] **POL3 — Validation.** `lr validate` and the catalog build report, all at once: unknown
       recipe ids; parameters that the recipe's schema rejects; two policies with the same
       name; two policies of equal priority that both mention a recipe (a tie has no winner); a
       recipe enabled while a recipe it depends on is switched `off` by the same policy.
-- [ ] **POL4 — Resolution.** For a repository: the matching policies in ascending priority; per
+- [x] **POL4 — Resolution.** For a repository: the matching policies in ascending priority; per
       recipe, the entry of the highest priority wins as a whole. The outcome is, per recipe:
       enforcement, parameters, weight, and the name of the policy that decided.
   - `enforcement: off` removes a recipe that a lower policy enabled.
   - Recipes that an applied recipe depends on are evaluated even if no policy mentions them
     (S2).
-- [ ] **POL5 — Policies in the catalog version.** Policies and exemptions are built into the
+- [x] **POL5 — Policies in the catalog version.** Policies and exemptions are built into the
       catalog version with the recipes: immutable, identified by the control repo's commit,
       and what every stage of a run reads (S3).
-- [ ] **POL6 — The planner applies them.** Pairs are planned only where a policy applies the
+- [x] **POL6 — The planner applies them.** Pairs are planned only where a policy applies the
       recipe; the resolved parameters enter the fingerprint, as they already do. Enforcement,
       weight and the deciding policy do not (S4).
   - A pair that is no longer applied is retired: its state is closed with a transition, kept
     in history, and absent from current results.
   - Resolution is computed once per distinct set of matching policies, not once per
     repository.
-- [ ] **POL7 — No policies at all.** A control repo without a `policies/` directory behaves as
+- [x] **POL7 — No policies at all.** A control repo without a `policies/` directory behaves as
       in M1, through an implicit policy (S1). `lr validate` says so. `lr init` writes an
       explicit `policies/baseline.yml`.
 
 ### EXM. Exemptions
 
-- [ ] **EXM1 — The `Exemption` kind.** `exemptions/**/*.yml`, one or several documents per file,
+- [x] **EXM1 — The `Exemption` kind.** `exemptions/**/*.yml`, one or several documents per file,
       with the schema of SPEC §4.3: `recipe`, `repos` (a list or a selector), `reason`,
       `ticket`, `expires`, `permanent`.
 - [ ] **EXM2 — Validation.** `reason` is mandatory; so is `expires` unless `permanent: true`.
       A duration beyond the maximum (default 180 days, configurable) is an error. An exemption
       that has already expired, names an unknown recipe or matches no repository is a warning.
-- [ ] **EXM3 — Sync.** The `exemption` table follows the catalog version: an identity that is
+  - *Built, except the warning for an exemption that matches no repository (§0).*
+- [x] **EXM3 — Sync.** The `exemption` table follows the catalog version: an identity that is
       stable across edits of reason and date, the catalog version in which it first appeared
       and the one in which it disappeared.
   - Who approved it is recorded as far as S7 allows.
-- [ ] **EXM4 — Reports.** Active, expiring within 14 days, expired, and permanent exemptions,
+  - *Who approved it: the introducing commit only; `approvedBy` is null (§0).*
+- [x] **EXM4 — Reports.** Active, expiring within 14 days, expired, and permanent exemptions,
       each with age, reason, ticket, and whether the exempted recipe would pass today.
+  - *Through `GET /exemptions`. The view is UI6.*
 
 ### RSV. Effective status
 
-- [ ] **RSV1 — A stage of its own.** After evaluation, a run derives, for every applied pair,
+- [x] **RSV1 — A stage of its own.** After evaluation, a run derives, for every applied pair,
       its enforcement, weight and effective status from the raw status, the policies, the
       exemptions and the run's date. It needs no repository content and no provider call, and
       it runs in every run, also when nothing was evaluated (S4).
   - Idempotent and resumable like the other stages.
-- [ ] **RSV2 — `exempt`.** A conclusive raw status under an active exemption becomes `exempt`;
+  - *Continuing after an interruption has no test of its own (§0).*
+- [x] **RSV2 — `exempt`.** A conclusive raw status under an active exemption becomes `exempt`;
       `not_applicable`, `blocked` and `error` stay what they are (S5).
-- [ ] **RSV3 — Transitions.** A change of effective status that no evaluation caused — an
+- [x] **RSV3 — Transitions.** A change of effective status that no evaluation caused — an
       exemption beginning or ending, a pair retired — is a transition like any other, naming
       its cause. M1 Y9 holds for effective status too: the status of a pair at any past moment
       can be reconstructed, with why.
@@ -234,60 +287,61 @@ gate M2: a product meant to be looked at by people needs real data behind it.
 
 ### FND. Findings
 
-- [ ] **FND1 — Lifecycle.** A `finding` opens when the effective status of an applied pair
+- [x] **FND1 — Lifecycle.** A `finding` opens when the effective status of an applied pair
       becomes `fail` and closes when it stops being `fail`, with the reason: fixed, exempted,
       no longer applicable, no longer applied, repository out of scope.
   - Enforced and advisory findings are both recorded, and distinguishable.
   - `error` and `blocked` do not close a finding: nothing is known to have been fixed.
-- [ ] **FND2 — Regressions.** A finding that opens on a pair whose last finding was fixed is
+- [x] **FND2 — Regressions.** A finding that opens on a pair whose last finding was fixed is
       flagged as a regression.
-- [ ] **FND3 — Metrics.** Mean time to resolve, regression count, age distribution of open
+- [x] **FND3 — Metrics.** Mean time to resolve, regression count, age distribution of open
       findings, exemption count and age — per repository, per recipe and per roll-up value,
       derived from findings and stored with the daily snapshots.
+  - *Per repository, recipe and roll-up value, for enforced findings (§0).*
 - [ ] **FND4 — Back-fill.** Findings for the time before M2 are derived from
       `result_transition` by the migration (S10).
 
 ### SCR. Scoring
 
-- [ ] **SCR1 — Configuration.** A `scoring` section in `lanterna-rubra.yml`: weight per
+- [x] **SCR1 — Configuration.** A `scoring` section in `lanterna-rubra.yml`: weight per
       severity, grade bands, the critical cap. Defaults are those of SPEC §7.1.
-- [ ] **SCR2 — Repository score.** A pure function in `core`, from a repository's results to
+- [x] **SCR2 — Repository score.** A pure function in `core`, from a repository's results to
       score, grade, and the counts by status that are shown next to them.
   - Only `enforced` results with an effective status of `pass` or `fail` take part.
   - No participating result: *unscored*, which is neither 0 nor 100.
   - The grade is taken from the unrounded score; the cap is applied last.
-- [ ] **SCR3 — Stored.** The current score of every repository is stored by the stage of RSV1
+- [x] **SCR3 — Stored.** The current score of every repository is stored by the stage of RSV1
       and never computed while answering a request.
-- [ ] **SCR4 — The same function everywhere.** `lr run` prints the score it computes with the
+- [x] **SCR4 — The same function everywhere.** `lr run` prints the score it computes with the
       function of SCR2; the server stores what the same function returns. Z3 and Z4 rest on
       this.
-- [ ] **SCR5 — Roll-ups.** Group score — the mean of the scores of the group's scored
+- [x] **SCR5 — Roll-ups.** Group score — the mean of the scores of the group's scored
       repositories — repository count, unscored count and grade distribution, for every value
       of every roll-up dimension (S9).
-- [ ] **SCR6 — Recipe compliance.** Per recipe: passing ÷ (passing + failing) over the
+- [x] **SCR6 — Recipe compliance.** Per recipe: passing ÷ (passing + failing) over the
       repositories where it is applied and applicable, with the counts of every status.
 
 ### SNP. Snapshots and trends
 
-- [ ] **SNP1 — Tables.** `repo_score_daily`, `rollup_daily`, `recipe_daily`, written by the
+- [x] **SNP1 — Tables.** `repo_score_daily`, `rollup_daily`, `recipe_daily`, written by the
       closing stage of a run, one row per subject and day (S8).
-- [ ] **SNP2 — Annotations.** A catalog version that differs from its predecessor leaves
+- [x] **SNP2 — Annotations.** A catalog version that differs from its predecessor leaves
       annotations on the day it took effect: recipes added and removed, entries promoted or
       demoted, weights changed, exemptions begun and ended.
 - [ ] **SNP3 — Back-fill.** The migration computes snapshots for the days before M2 from
       `result_transition` (M1 R3, S10).
-- [ ] **SNP4 — Movers.** The repositories whose score rose and fell most over a period, from
+- [x] **SNP4 — Movers.** The repositories whose score rose and fell most over a period, from
       snapshots.
 - [ ] **SNP5 — Size.** Storage after 30 simulated nights at the scale target is measured, and a
       year extrapolated and stated in the operations guide.
 
 ### OWN. Ownership
 
-- [ ] **OWN1 — `OwnershipResolver`.** An interface in `core` that answers "who owns this
+- [x] **OWN1 — `OwnershipResolver`.** An interface in `core` that answers "who owns this
       repository?" with zero or more owners, each a team or a person. The default returns none.
-- [ ] **OWN2 — Call sites.** Owners are resolved during inventory sync and stored with the
+- [x] **OWN2 — Call sites.** Owners are resolved during inventory sync and stored with the
       repository; the API returns them. Nothing else depends on them yet.
-- [ ] **OWN3 — Proof.** A resolver that exists only in tests makes owners appear end to end
+- [x] **OWN3 — Proof.** A resolver that exists only in tests makes owners appear end to end
       (Z10).
 
 ### AUT. Sign-in and authorization
@@ -303,10 +357,12 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       origin.
 - [ ] **AUT4 — The subject.** What `AccessPolicy` is asked about: a user with subject, name,
       e-mail and groups, or a token with its name and permissions.
-- [ ] **AUT5 — Permissions.** Every operation has a named permission (`results:read`,
+  - *In part: the subject carries name, e-mail, groups and permissions, and a token limited to a set of permissions is held to it. No user is ever produced yet, and such a token cannot be configured — both come with AUT2 and AUT6.*
+- [x] **AUT5 — Permissions.** Every operation has a named permission (`results:read`,
       `scan:trigger`, `tokens:manage`, …) and names its resource. The list is part of the
       OpenAPI document. A test walks every operation and fails for one that does not ask.
   - Lists ask per item, so that a policy that hides one repository hides it everywhere (Z9).
+  - *Counts and averages are not asked about per item: a hidden repository is still counted (§0).*
 - [ ] **AUT6 — Managed API tokens.** Created and revoked by a signed-in user, stored only as a
       hash, with a name, a set of permissions, an expiry and a last-used time. Shown once.
   - Tokens configured at deployment (`LR_API_TOKENS`) keep working (S14).
@@ -318,21 +374,22 @@ gate M2: a product meant to be looked at by people needs real data behind it.
 
 The UI is a client of this API and has no private endpoints (SPEC §7.5).
 
-- [ ] **HTTP1 — Policies and exemptions.** The policies of the active catalog version; for a
+- [x] **HTTP1 — Policies and exemptions.** The policies of the active catalog version; for a
       repository, the policies that match it and what they resolve to; the exemption reports
       of EXM4.
-- [ ] **HTTP2 — Results, as applied.** Results carry raw and effective status, enforcement,
+- [x] **HTTP2 — Results, as applied.** Results carry raw and effective status, enforcement,
       weight, the deciding policy and the exemption, and can be filtered by each.
-- [ ] **HTTP3 — Scores and trends.** Current score of a repository; snapshots over a period for
+- [x] **HTTP3 — Scores and trends.** Current score of a repository; snapshots over a period for
       a repository, a roll-up value and a recipe; annotations; movers.
-- [ ] **HTTP4 — Roll-ups and attributes.** The dimensions, their values, and the repositories
+- [x] **HTTP4 — Roll-ups and attributes.** The dimensions, their values, and the repositories
       of a value ranked by score. The attribute names and values that exist, for filters.
-- [ ] **HTTP5 — Findings.** Listed across the estate, filterable by severity, age, attribute,
+  - *The repositories of a value, ranked: `GET /repositories?attribute=<name>:<value>&sort=score`.*
+- [x] **HTTP5 — Findings.** Listed across the estate, filterable by severity, age, attribute,
       recipe, enforcement and state.
 - [ ] **HTTP6 — Session and tokens.** Who am I and what may I do; the token operations of AUT6.
-- [ ] **HTTP7 — CSV.** Every list is also available as CSV, through the same operation.
+- [x] **HTTP7 — CSV.** Every list is also available as CSV, through the same operation.
 - [ ] **HTTP8 — Score badge.** An SVG per repository, embeddable in a README (S15).
-- [ ] **HTTP9 — Contract.** The contract test of M1 Y10 covers every new operation.
+- [x] **HTTP9 — Contract.** The contract test of M1 Y10 covers every new operation.
 
 ### UI. Web UI
 
@@ -365,22 +422,23 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
 
 ### LR. Command line
 
-- [ ] **LR1 — `lr run` applies policies.** With policies in the control repo, `lr run`
+- [x] **LR1 — `lr run` applies policies.** With policies in the control repo, `lr run`
       evaluates what applies to the repository — its attributes come from the provider with
       `--repo <url>`, from `--attr` and `--context` locally — and prints enforcement, effective
       status, active exemptions, score and grade.
   - `--all-recipes` evaluates the whole catalog, as before.
   - The JSON output gains the same fields; its `schemaVersion` changes.
-- [ ] **LR2 — `lr validate`** covers POL3 and EXM2, for all files at once.
-- [ ] **LR3 — `lr init` and `lr policy new`.** A baseline policy in a new control repo; a
+- [x] **LR2 — `lr validate`** covers POL3 and EXM2, for all files at once.
+- [x] **LR3 — `lr init` and `lr policy new`.** A baseline policy in a new control repo; a
       command that writes a policy file to start from.
-- [ ] **LR4 — `lr server`** shows scores: `lr server results` prints what the repository page
+- [x] **LR4 — `lr server`** shows scores: `lr server results` prints what the repository page
       shows.
 
 ### UPG. Upgrade and deployment
 
 - [ ] **UPG1 — Migrations.** The tables of M2 — `exemption`, `finding`, the three daily tables,
       annotations, sessions, tokens — and the new columns of `result_state`, forward-only.
+  - *In part: migration `0002_governance` has everything but sessions and tokens.*
 - [ ] **UPG2 — Back-fill at upgrade.** FND4 and SNP3 run as part of `migrate`, are resumable,
       and report progress; at the scale target they finish in minutes.
 - [ ] **UPG3 — Settings.** The environment variables of AUT1, with files for secrets, checked
@@ -392,9 +450,9 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
 
 ### GD. Documentation
 
-- [ ] **GD1 — Policies and exemptions.** How a standard is rolled out: advisory first, then
+- [x] **GD1 — Policies and exemptions.** How a standard is rolled out: advisory first, then
       enforced; how resolution works, with worked examples; how to excuse a repository.
-- [ ] **GD2 — Scoring.** What enters the score and what does not, with the arithmetic of an
+- [x] **GD2 — Scoring.** What enters the score and what does not, with the arithmetic of an
       example repository; how to change weights and bands.
 - [ ] **GD3 — Signing in.** Setting up OIDC, with the exact steps for Microsoft Entra ID and
       for Okta; tokens for automation.
@@ -402,8 +460,9 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
       still fails this recipe.
 - [ ] **GD5 — Upgrading from M1.** What `migrate` does, how long it takes, what changes for a
       control repo without policies.
-- [ ] **GD6 — Reference and API.** The `Policy` and `Exemption` kinds, `scoring`, the new
+- [x] **GD6 — Reference and API.** The `Policy` and `Exemption` kinds, `scoring`, the new
       `lr` output and the new operations. Samples are executed by the documentation tests.
+  - *The `bash` samples of the API guide are not executed (§0).*
 
 ### VAL. New technical validations
 

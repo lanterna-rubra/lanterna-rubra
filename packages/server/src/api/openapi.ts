@@ -1,3 +1,4 @@
+import { PERMISSIONS } from "@lanterna-rubra/core";
 import { z } from "zod";
 
 import { ENGINE_VERSION } from "../version.ts";
@@ -28,8 +29,20 @@ function parameters(route: Route): unknown[] {
       });
     }
   }
+  if (isList(route)) {
+    out.push({
+      name: "format",
+      in: "query",
+      required: false,
+      description: "`csv` for the same list as CSV, one row per item; the cursor of the next page is then in the `x-next-cursor` header.",
+      schema: { type: "string", enum: ["json", "csv"] },
+    });
+  }
   return out;
 }
+
+/** A route that answers with a page of items; each of those is also available as CSV. */
+const isList = (route: Route): boolean => (route.response as { shape?: Record<string, unknown> }).shape?.items !== undefined;
 
 const errorResponse = (description: string) => ({
   description,
@@ -45,16 +58,27 @@ export function openApiDocument(): Record<string, unknown> {
       operationId: `${route.method}${route.path.replace(/[{}]/g, "").replace(/[/-]+(\w)/g, (_match, letter: string) => letter.toUpperCase())}`,
       summary: route.summary,
       tags: [route.tag],
+      "x-permission": route.permission,
       parameters: parameters(route),
       responses: {
         [status]: {
           description: status === "202" ? "Accepted" : "OK",
-          content: { "application/json": { schema: jsonSchema(route.response) } },
+          content: {
+            "application/json": { schema: jsonSchema(route.response) },
+            ...(isList(route) ? { "text/csv": { schema: { type: "string" } } } : {}),
+          },
+          ...(isList(route)
+            ? {
+                headers: {
+                  "x-next-cursor": { description: "With CSV: the cursor of the next page, when there is one.", schema: { type: "string" } },
+                },
+              }
+            : {}),
         },
         "400": errorResponse("The request is not valid"),
         "401": errorResponse("No token, or one that is not known"),
-        "403": errorResponse("The token may not do this"),
-        ...(route.params ? { "404": errorResponse("No such resource") } : {}),
+        "403": errorResponse(`Not permitted: this needs ${route.permission}`),
+        ...(route.params ? { "404": errorResponse("No such resource, or none the caller may see") } : {}),
       },
     };
     if (route.body)
@@ -67,12 +91,22 @@ export function openApiDocument(): Record<string, unknown> {
     info: {
       title: "Lanterna Rubra API",
       version: ENGINE_VERSION,
-      description: "Read the inventory, the catalog and the results of a Lanterna Rubra installation, and ask it to run.",
+      description:
+        "Read the inventory, the catalog, the policies, the results, the scores and their history of a Lanterna Rubra installation, and ask it to run.",
       license: { name: "MIT", identifier: "MIT" },
     },
     servers: [{ url: "/" }],
     security: [{ bearer: [] }],
-    tags: [{ name: "Inventory" }, { name: "Catalog" }, { name: "Results" }, { name: "Operations" }],
+    // What can be granted and asked for; every operation names one of these as `x-permission`.
+    "x-permissions": PERMISSIONS,
+    tags: [
+      { name: "Inventory" },
+      { name: "Catalog" },
+      { name: "Policies" },
+      { name: "Results" },
+      { name: "Scores" },
+      { name: "Operations" },
+    ],
     paths,
     components: {
       securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "A token configured at deployment (LR_API_TOKENS)." } },

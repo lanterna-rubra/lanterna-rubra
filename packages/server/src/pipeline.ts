@@ -1,6 +1,8 @@
-import type { ScopeExclusions } from "@lanterna-rubra/core";
+import { calendarDay, type ScopeExclusions } from "@lanterna-rubra/core";
 import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
 import {
+  type CatalogVersion,
+  type Db,
   getRun,
   jobCounts,
   loadCatalogVersion,
@@ -11,6 +13,7 @@ import {
   suspendedRecipes,
   syncConnections,
   updateRun,
+  writeSnapshots,
 } from "@lanterna-rubra/store";
 import { sql } from "kysely";
 
@@ -19,6 +22,7 @@ import type { ConnectionRef, ControlSource, CoreDeps, ProviderKit } from "./deps
 import { type InventoryResult, syncConnection, syncRepository } from "./inventory.ts";
 import { planCatalog } from "./plan.ts";
 import { type PlanResult, planRun } from "./planner.ts";
+import { type ResolveResult, resolveRun } from "./resolve.ts";
 
 export interface PipelineDeps extends CoreDeps {
   kit: ProviderKit;
@@ -39,7 +43,7 @@ export class RunInterrupted extends Error {
   override readonly name = "RunInterrupted";
 }
 
-export const STAGES = ["catalog", "inventory", "plan", "evaluate", "finalize"] as const;
+export const STAGES = ["catalog", "inventory", "plan", "evaluate", "resolve", "finalize"] as const;
 export type StageName = (typeof STAGES)[number];
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -97,7 +101,7 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
   try {
     // Stage 1 — configuration and catalog.
     const catalogStage = await stage("catalog", async () => {
-      const built = await buildCatalog(deps, deps.control, deps.catalogOptions);
+      const built = await buildCatalog(deps, deps.control, { ...deps.catalogOptions, now });
       await updateRun(db, run.id, { catalog_version_id: built.id });
       const version = await loadCatalogVersion(db, built.id);
       const parsed = configurationDocument.parse(version?.config);
@@ -185,12 +189,40 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
       }
     });
 
-    // Closing stage — health, and housekeeping.
+    // Stage 5 — what counts: effective statuses, findings and scores, from the policies and
+    // exemptions of the catalog version on the run's day. No content and no provider involved.
+    const today = calendarDay(run.clock as Date, config.schedule.timezone);
+    const resolved = await stage<ResolveResult & Record<string, unknown>>("resolve", async () => {
+      const previous = await previousCatalogVersion(db, run.id);
+      const previousConfig = previous ? configurationDocument.safeParse(previous.config) : undefined;
+      return {
+        ...(await resolveRun(db, {
+          runId: run.id,
+          catalog: planCatalog(version),
+          version,
+          ...(previous ? { previous } : {}),
+          scoring: config.scoring,
+          ...(previousConfig?.success ? { previousScoring: previousConfig.data.scoring } : {}),
+          today,
+          at: now(),
+          checkpoint,
+        })),
+      };
+    });
+
+    // Closing stage — health, the day's snapshot, and housekeeping.
     await stage("finalize", async () => {
-      const health = await runHealth(db, run, plan, evaluated as { done: number; dead: number });
+      const health = await runHealth(db, run, plan, evaluated as { done: number; dead: number }, resolved);
       await updateRun(db, run.id, { health });
+      // The snapshot of the run's day; a later run on the same day replaces it.
+      const snapshot = await writeSnapshots(db, {
+        day: today,
+        timeZone: config.schedule.timezone,
+        at: now(),
+        dimensions: config.rollups.dimensions,
+      });
       const pruned = await pruneEvaluations(db, new Date(now().getTime() - config.retention.evaluationDays * 86_400_000));
-      return { evaluationsPruned: pruned };
+      return { evaluationsPruned: pruned, snapshot: { day: today, ...snapshot } };
     });
 
     await updateRun(db, run.id, { status: "completed", stage: null, finished_at: now(), error: null });
@@ -210,12 +242,27 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
   }
 }
 
+/** The catalog version of the latest run that completed before this one: what this run's version is compared with. */
+async function previousCatalogVersion(db: Db, runId: number): Promise<CatalogVersion | undefined> {
+  const row = await db
+    .selectFrom("run")
+    .select("catalog_version_id")
+    .where("status", "=", "completed")
+    .where("id", "<", runId)
+    .where("catalog_version_id", "is not", null)
+    .orderBy("id", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  return row?.catalog_version_id ? loadCatalogVersion(db, row.catalog_version_id) : undefined;
+}
+
 /** What a run did, for whoever has to judge whether it went well (SPEC §5.5). */
 async function runHealth(
   db: Querier,
   run: RunRow,
   plan: PlanResult,
   jobs: { done: number; dead: number },
+  resolved: ResolveResult,
 ): Promise<Record<string, unknown>> {
   const evaluations = await db
     .selectFrom("evaluation")
@@ -257,7 +304,10 @@ async function runHealth(
       failed: jobs.dead,
       carriedForward: plan.repositories - plan.jobs,
     },
-    pairs: { total: plan.pairs, stale: plan.stale, carriedForward: plan.carriedForward },
+    pairs: { total: plan.pairs, stale: plan.stale, carriedForward: plan.carriedForward, retired: resolved.retired },
+    scores: { scored: resolved.scored, unscored: resolved.unscored },
+    findings: { opened: resolved.findingsOpened, closed: resolved.findingsClosed, regressions: resolved.regressions },
+    exemptions: resolved.exemptions,
     downloads: plan.downloads,
     evaluations: Object.fromEntries(evaluations.map((row) => [row.status, Number(row.count)])),
     errors: Object.fromEntries(errors.rows.map((row) => [row.kind, row.count])),

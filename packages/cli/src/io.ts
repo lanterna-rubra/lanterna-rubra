@@ -35,4 +35,5 @@ export class UsageError extends Error {
 }
 
 export const EXIT = { ok: 0, failures: 1, errors: 2, usage: 3 } as const;
-export const SCHEMA_VERSION = 1;
+/** Version of every `--format json` output. 2 added policies, exemptions and the score to `lr run`. */
+export const SCHEMA_VERSION = 2;

@@ -5,8 +5,6 @@ import { dependencyClosure, topologicalOrder } from "./graph.ts";
 import { createHost, type OrgDirectory } from "./host.ts";
 import {
   type AppliesToSpec,
-  type AttributeMatch,
-  type AttributeValue,
   type CheckContext,
   type CheckResult,
   type DependencyResult,
@@ -19,6 +17,7 @@ import {
   type Severity,
   type Status,
 } from "./model/index.ts";
+import { attributeMatches, repositoryAttributes } from "./policy.ts";
 import type { TemplateSource } from "./templates.ts";
 import { type ContextTransport, loopbackTransport, roundTrip, type TransportMode } from "./transport.ts";
 
@@ -125,28 +124,8 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-function attributesOf(repo: RepoInfo): Record<string, AttributeValue | undefined> {
-  return {
-    provider: repo.provider,
-    name: repo.name,
-    full_name: repo.fullName,
-    default_branch: repo.defaultBranch,
-    visibility: repo.visibility,
-    topics: repo.topics,
-    languages: repo.languages,
-    ...repo.attributes,
-  };
-}
-
-function attributeMatches(actual: AttributeValue | undefined, wanted: AttributeMatch): boolean {
-  if (actual === undefined) return false;
-  const accepted = (Array.isArray(wanted) ? wanted : [wanted]).map(String);
-  const present = (Array.isArray(actual) ? actual : [actual]).map(String);
-  return present.some((value) => accepted.includes(value));
-}
-
 async function specApplies(spec: AppliesToSpec, ctx: CheckContext<unknown>): Promise<boolean> {
-  const attributes = attributesOf(ctx.repo);
+  const attributes = repositoryAttributes(ctx.repo);
   for (const [key, wanted] of Object.entries(spec.attributes ?? {})) {
     if (!attributeMatches(attributes[key], wanted)) return false;
   }

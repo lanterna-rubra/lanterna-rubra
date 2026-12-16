@@ -2,14 +2,14 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import type { CatalogIssue } from "@lanterna-rubra/core";
-import { ConfigurationError, parseConfiguration, referencedTemplates } from "@lanterna-rubra/declarative";
+import { ConfigurationError, type GovernanceCode, parseConfiguration, referencedTemplates } from "@lanterna-rubra/declarative";
 
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
 import { CONFIG_FILE, loadWorkspace, requireControlRepo } from "../workspace.ts";
 
 export interface ValidationIssue {
   severity: "error" | "warning";
-  code: CatalogIssue["code"] | "invalid_config" | "missing_template" | "dependencies_not_installed";
+  code: CatalogIssue["code"] | GovernanceCode | "invalid_config" | "missing_template" | "dependencies_not_installed" | "recipe_not_applied";
   message: string;
   file?: string;
   recipeId?: string;
@@ -41,7 +41,7 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
 
   const root = requireControlRepo(io.cwd, flags["control-repo"]);
   const workspace = await loadWorkspace(root);
-  const issues: ValidationIssue[] = [...(await validateConfig(root)), ...workspace.catalog.issues];
+  const issues: ValidationIssue[] = [...(await validateConfig(root)), ...workspace.catalog.issues, ...workspace.governance.issues];
 
   // A code recipe that cannot resolve the SDK usually means nobody ran the install.
   const unresolved = issues.some(
@@ -72,6 +72,22 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
   }
 
   const local = workspace.catalog.entries.filter((entry) => entry.origin === "local");
+
+  // A recipe of the organization's own that no policy mentions is never evaluated: usually an oversight.
+  if (workspace.governance.hasPolicies) {
+    const mentioned = new Set(workspace.governance.policies.flatMap((policy) => policy.recipes.map((entry) => entry.id)));
+    const needed = new Set(workspace.catalog.recipes.filter((recipe) => mentioned.has(recipe.id)).flatMap((recipe) => recipe.dependsOn));
+    for (const entry of local) {
+      if (mentioned.has(entry.recipe.id) || needed.has(entry.recipe.id)) continue;
+      issues.push({
+        severity: "warning",
+        code: "recipe_not_applied",
+        recipeId: entry.recipe.id,
+        file: entry.file,
+        message: `${entry.file ?? entry.recipe.id}: no policy mentions recipe "${entry.recipe.id}", so it is not evaluated anywhere (lr policy new <name> --recipe ${entry.recipe.id})`,
+      });
+    }
+  }
   const standard = workspace.catalog.entries.length - local.length;
   const errors = issues.filter((issue) => issue.severity === "error");
   const warnings = issues.filter((issue) => issue.severity === "warning");
@@ -95,6 +111,30 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
             inputs: entry.recipe.inputs,
             hasFix: entry.recipe.fix !== undefined,
           })),
+          policies: workspace.governance.policies.map((policy) => ({
+            name: policy.name,
+            priority: policy.priority,
+            file: policy.file ?? null,
+            selector: policy.selector,
+            recipes: policy.recipes.map((entry) => ({
+              id: entry.id,
+              enforcement: entry.enforcement,
+              params: entry.params ?? null,
+              weight: entry.weight ?? null,
+              fixMode: entry.fixMode ?? "manual",
+            })),
+          })),
+          implicitPolicy: !workspace.governance.hasPolicies,
+          exemptions: workspace.governance.exemptions.map((exemption) => ({
+            id: exemption.id,
+            recipe: exemption.recipe,
+            repos: exemption.repos,
+            reason: exemption.reason,
+            ticket: exemption.ticket ?? null,
+            expires: exemption.expires ?? null,
+            permanent: exemption.permanent,
+            file: exemption.file ?? null,
+          })),
           issues,
         },
         null,
@@ -109,7 +149,12 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
     for (const message of distinct(errors)) io.err(`${c.red("error")}    ${indent(message)}`);
     for (const message of distinct(warnings)) io.err(`${c.yellow("warning")}  ${indent(message)}`);
     if (issues.length > 0) io.err("");
-    const counted = `${local.length} recipe${local.length === 1 ? "" : "s"} in ${root}, ${standard} from the standard catalog`;
+    const plural = (count: number, noun: string, many = `${noun}s`) => `${count} ${count === 1 ? noun : many}`;
+    const { policies, exemptions, hasPolicies } = workspace.governance;
+    const governed = hasPolicies
+      ? `${plural(policies.length, "policy", "policies")}${exemptions.length > 0 ? `, ${plural(exemptions.length, "exemption")}` : ""}`
+      : `no policies (every recipe is enforced everywhere)${exemptions.length > 0 ? `, ${plural(exemptions.length, "exemption")}` : ""}`;
+    const counted = `${local.length} recipe${local.length === 1 ? "" : "s"} in ${root}, ${standard} from the standard catalog; ${governed}`;
     if (errors.length === 0) {
       io.out(
         `${c.green("Valid.")} ${counted}${warnings.length > 0 ? `, ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : ""}.`,

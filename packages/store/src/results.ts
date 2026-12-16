@@ -42,6 +42,17 @@ export interface ResultWrite {
   durationMs: number;
   /** A result that would have been carried forward came out differently. */
   inconsistent?: boolean;
+  /** What policies and exemptions make of the status. Without it the result counts as it is and belongs to no policy. */
+  governed?: GovernedColumns;
+}
+
+/** The columns of a result that are derived from policies and exemptions. */
+export interface GovernedColumns {
+  effective: string;
+  enforcement: "advisory" | "enforced" | null;
+  weight: number | null;
+  policy: string | null;
+  exemptionId: string | null;
 }
 
 export interface WriteResultsInput {
@@ -58,8 +69,11 @@ export interface WriteResultsInput {
  * updated in place, a transition is appended wherever the effective status changed, and an
  * evaluation row is kept for each recipe that ran.
  *
- * Raw and effective status are both stored. Nothing distinguishes them before exemptions exist,
- * so they are equal here.
+ * Raw and effective status are both stored: what the recipe found, and what counts once an
+ * exemption is taken into account. A transition is a change of the effective one.
+ *
+ * The repository is marked as needing its score derived again; the effective-status stage of
+ * the run does that.
  */
 export async function writeResults(tx: Querier, input: WriteResultsInput): Promise<{ transitions: number }> {
   if (input.results.length === 0) return { transitions: 0 };
@@ -84,7 +98,11 @@ export async function writeResults(tx: Querier, input: WriteResultsInput): Promi
           repository_id: input.repositoryId,
           recipe_id: result.recipeId,
           raw_status: result.status,
-          effective_status: result.status,
+          effective_status: result.governed?.effective ?? result.status,
+          enforcement: result.governed?.enforcement ?? null,
+          weight: result.governed?.weight ?? null,
+          policy: result.governed?.policy ?? null,
+          exemption_id: result.governed?.exemptionId ?? null,
           fingerprint: result.fingerprint,
           head_sha: input.headSha,
           recipe_digest: result.recipeDigest,
@@ -102,6 +120,10 @@ export async function writeResults(tx: Querier, input: WriteResultsInput): Promi
         conflict.columns(["repository_id", "recipe_id"]).doUpdateSet((eb) => ({
           raw_status: eb.ref("excluded.raw_status"),
           effective_status: eb.ref("excluded.effective_status"),
+          enforcement: eb.ref("excluded.enforcement"),
+          weight: eb.ref("excluded.weight"),
+          policy: eb.ref("excluded.policy"),
+          exemption_id: eb.ref("excluded.exemption_id"),
           fingerprint: eb.ref("excluded.fingerprint"),
           head_sha: eb.ref("excluded.head_sha"),
           recipe_digest: eb.ref("excluded.recipe_digest"),
@@ -119,7 +141,8 @@ export async function writeResults(tx: Querier, input: WriteResultsInput): Promi
       .execute();
   }
 
-  const transitions = input.results.filter((result) => previous.get(result.recipeId) !== result.status);
+  const effective = (result: ResultWrite) => result.governed?.effective ?? result.status;
+  const transitions = input.results.filter((result) => previous.get(result.recipeId) !== effective(result));
   for (const batch of chunks(transitions, 1000)) {
     await tx
       .insertInto("result_transition")
@@ -128,7 +151,7 @@ export async function writeResults(tx: Querier, input: WriteResultsInput): Promi
           repository_id: input.repositoryId,
           recipe_id: result.recipeId,
           from_status: previous.get(result.recipeId) ?? null,
-          to_status: result.status,
+          to_status: effective(result),
           run_id: input.runId,
           head_sha: input.headSha,
           recipe_digest: result.recipeDigest,
@@ -161,6 +184,11 @@ export async function writeResults(tx: Querier, input: WriteResultsInput): Promi
       )
       .execute();
   }
+  await tx
+    .insertInto("repository_score")
+    .values({ repository_id: input.repositoryId, dirty: true })
+    .onConflict((conflict) => conflict.column("repository_id").doUpdateSet({ dirty: true }))
+    .execute();
   return { transitions: transitions.length };
 }
 

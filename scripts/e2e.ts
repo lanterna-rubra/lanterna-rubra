@@ -132,9 +132,16 @@ try {
   cpSync(join(control, "recipes/e2e-code/fixtures/failing"), checkout, { recursive: true });
   lr(control, ["run", "--repo", checkout], {
     code: 1,
-    out: [/FAIL\s+e2e-code/, /FAIL\s+e2e-yaml/, /pass\s+readme-exists/, /skipped\s+codeowners-members-valid/],
+    // The new recipes joined the baseline policy as advisory; the standard ones are enforced.
+    out: [
+      /FAIL\s+e2e-code.*\(advisory\)/,
+      /FAIL\s+e2e-yaml.*\(advisory\)/,
+      /pass\s+readme-exists/,
+      /skipped\s+codeowners-members-valid/,
+      /Score: \d/,
+    ],
   });
-  const first = lr(control, ["run", "--repo", checkout, "--format", "json"], { code: 1, out: ['"schemaVersion": 1'] });
+  const first = lr(control, ["run", "--repo", checkout, "--format", "json"], { code: 1, out: ['"schemaVersion": 2'] });
   const second = lr(control, ["run", "--repo", checkout, "--format", "json"], { code: 1 });
   const timeless = (text: string) => text.replace(/"durationMs": [\d.]+/g, '"durationMs": 0');
   if (timeless(first) !== timeless(second)) throw new Error("two consecutive runs produced different JSON");

@@ -33,14 +33,17 @@ export {
   repoDescriptorHash,
 } from "./fingerprint.ts";
 export { type FixOptions, type FixResult, generateFix } from "./fix.ts";
+export { type GovernedRepository, type GovernedResult, governOutcomes } from "./govern.ts";
 export { CatalogError, dependencyClosure, findCycle, topologicalOrder } from "./graph.ts";
 export { createHost, type HostOptions, hostAllowed, type OrgDirectory } from "./host.ts";
 export { readLocalRepoInfo } from "./local.ts";
 export * from "./model/index.ts";
 export { isGlob, matchGlob, normalizeRepoDir, normalizeRepoPath } from "./paths.ts";
+export * from "./policy.ts";
 export * from "./provider.ts";
 export { MemoryProvider, type MemoryRepository } from "./provider-memory.ts";
 export { type Redactable, redactOutcome, redactText, redactValue } from "./redact.ts";
 export * from "./sandbox/index.ts";
+export * from "./score.ts";
 export { chainTemplates, directoryTemplates, mapTemplates, renderTemplate, type TemplateSource } from "./templates.ts";
 export { type ContextTransport, loopbackTransport, roundTrip, type TransportMode } from "./transport.ts";

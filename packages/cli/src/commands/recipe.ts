@@ -1,5 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { isSeq, parseDocument } from "yaml";
 
 import { EXIT, type Io, painter, UsageError } from "../io.ts";
 import { CHANGELOG_TEMPLATE, recipeFiles } from "../scaffold.ts";
@@ -7,6 +9,24 @@ import { loadWorkspace, requireControlRepo } from "../workspace.ts";
 import { writeFiles } from "./init.ts";
 
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+const BASELINE = "policies/baseline.yml";
+
+/**
+ * Add a recipe to the baseline policy `lr init` wrote, as advisory: evaluated and shown, and
+ * outside the score until someone decides it should count. Comments and layout of the file are
+ * kept. Returns false — and changes nothing — when the file is not there or not what is expected.
+ */
+function addToBaseline(root: string, id: string): boolean {
+  const file = join(root, BASELINE);
+  if (!existsSync(file)) return false;
+  const document = parseDocument(readFileSync(file, "utf8"));
+  const recipes = document.getIn(["spec", "recipes"], true);
+  if (document.errors.length > 0 || document.get("kind") !== "Policy" || !isSeq(recipes)) return false;
+  recipes.add(document.createNode({ id, enforcement: "advisory" }));
+  writeFileSync(file, document.toString({ lineWidth: 0 }));
+  return true;
+}
 
 export async function recipeNewCommand(flags: { yaml?: boolean; "control-repo"?: string }, positionals: string[], io: Io): Promise<number> {
   const id = positionals[0];
@@ -18,7 +38,7 @@ export async function recipeNewCommand(flags: { yaml?: boolean; "control-repo"?:
     );
 
   const root = requireControlRepo(io.cwd, flags["control-repo"]);
-  const { catalog } = await loadWorkspace(root);
+  const { catalog, governance } = await loadWorkspace(root);
   const existing = catalog.entries.find((entry) => entry.recipe.id === id);
   if (existing) {
     throw new UsageError(
@@ -43,5 +63,15 @@ export async function recipeNewCommand(flags: { yaml?: boolean; "control-repo"?:
   io.out("");
   io.out(`It works as generated — it checks for a CHANGELOG.md. Replace the rule with your own, then:`);
   io.out(`  lr test ${id}`);
+  io.out("");
+  if (!governance.hasPolicies) {
+    io.out("This control repo has no policies, so the recipe is enforced on every repository.");
+  } else if (addToBaseline(root, id)) {
+    io.out(`Added to ${BASELINE} as advisory: evaluated and shown, outside the score.`);
+    io.out("When it should count, change its enforcement to enforced.");
+  } else {
+    io.out("No policy applies it yet. When it is ready to be seen:");
+    io.out(`  lr policy new <name> --recipe ${id}`);
+  }
   return EXIT.ok;
 }

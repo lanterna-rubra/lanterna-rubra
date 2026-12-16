@@ -3,6 +3,7 @@ import { parseArgs, type ParseArgsConfig } from "node:util";
 import pkg from "../package.json" with { type: "json" };
 import { fixCommand } from "./commands/fix.ts";
 import { initCommand } from "./commands/init.ts";
+import { policyNewCommand } from "./commands/policy.ts";
 import { recipeNewCommand } from "./commands/recipe.ts";
 import { runCommand } from "./commands/run.ts";
 import { serverRescanCommand, serverResultsCommand, serverRunCommand, serverStatusCommand } from "./commands/server.ts";
@@ -18,6 +19,7 @@ const TARGET_OPTIONS: Options = {
   repo: { type: "string" },
   "control-repo": { type: "string" },
   "no-standard": { type: "boolean" },
+  "all-recipes": { type: "boolean" },
   params: { type: "string" },
   context: { type: "string" },
   attr: { type: "string", multiple: true },
@@ -43,6 +45,7 @@ const TARGET_HELP = `      --repo <path|url>      The checkout to evaluate, or t
       --attr <key=value>     Set a repository attribute. Repeatable.
       --allow-network        Let recipes reach the hosts they declare in \`network\`.
       --no-standard          Leave the standard catalog out.
+      --all-recipes          Evaluate the whole catalog, whatever the policies apply.
       --format <human|json>  Output format. Default: human.`;
 
 interface Command {
@@ -76,6 +79,24 @@ templates/, and a package.json that depends on the recipe SDK.
       --control-repo <path>  The control repo. Default: found from the current directory.`,
     options: { yaml: { type: "boolean" }, "control-repo": { type: "string" } },
     run: (values, positionals, _rest, io) => recipeNewCommand(values, positionals, io),
+  },
+  "policy new": {
+    summary: "Write a policy to start from",
+    usage: "lr policy new <name> [--recipe <id>]... [--enforcement <advisory|enforced>] [--priority <n>]",
+    help: `Creates policies/<name>.yml, applying the given recipes to every repository. Without
+--recipe it takes the recipes no policy mentions yet.
+
+      --recipe <id>          A recipe the policy applies. Repeatable.
+      --enforcement <level>  advisory (the default) or enforced.
+      --priority <n>         Default: above every policy there is.
+      --control-repo <path>  The control repo. Default: found from the current directory.`,
+    options: {
+      recipe: { type: "string", multiple: true },
+      enforcement: { type: "string" },
+      priority: { type: "string" },
+      "control-repo": { type: "string" },
+    },
+    run: (values, positionals, _rest, io) => policyNewCommand(values, positionals, io),
   },
   run: {
     summary: "Evaluate a checkout, or a repository at GitHub, against the catalog",
@@ -250,7 +271,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       io.out(commandHelp(name));
       return EXIT.ok;
     }
-    const positionalsAllowed = ["init", "recipe new", "test", "server rescan", "server results"].includes(name);
+    const positionalsAllowed = ["init", "recipe new", "policy new", "test", "server rescan", "server results"].includes(name);
     if (!positionalsAllowed && parsed.positionals.length > 0) {
       throw new UsageError(`Unexpected argument ${JSON.stringify(parsed.positionals[0])}`);
     }

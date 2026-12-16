@@ -21,6 +21,22 @@ export {
   parseConfiguration,
 } from "./config.ts";
 export { appendLine, applyFixSteps, setJsonPath, setYamlPath } from "./fix.ts";
+export {
+  type ExemptionDocument,
+  exemptionDocument,
+  exemptionJsonSchema,
+  type Governance,
+  type GovernanceCode,
+  type GovernanceIssue,
+  type GovernanceRules,
+  loadGovernance,
+  parseExemptions,
+  parsePolicies,
+  type PolicyDocument,
+  policyDocument,
+  policyJsonSchema,
+  validateGovernance,
+} from "./governance.ts";
 export { deepEqual, getAtPath, parseDocumentPath } from "./paths.ts";
 export { API_VERSION, CHECK_KEYS, type CheckNode, FIX_KEYS, type FixStep, type RecipeDocument } from "./schema.ts";
 

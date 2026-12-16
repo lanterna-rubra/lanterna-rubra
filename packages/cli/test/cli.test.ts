@@ -260,7 +260,7 @@ describe("lr run", () => {
     expect(strip(second)).toBe(strip(first));
 
     const json = JSON.parse(first);
-    expect(json.schemaVersion).toBe(1);
+    expect(json.schemaVersion).toBe(2);
     expect(json.command).toBe("run");
     expect(json.repository).toMatchObject({
       path: repo,
@@ -270,7 +270,12 @@ describe("lr run", () => {
     });
     expect(json.controlRepo).toBe(root);
     // Skipped: the recipes that read settings or the organization, which a checkout does not carry.
-    expect(json.summary).toEqual({ pass: 3, fail: 6, error: 1, blocked: 2, not_applicable: 1, skipped: 7 });
+    expect(json.summary).toEqual({ pass: 3, fail: 6, error: 1, blocked: 2, not_applicable: 1, exempt: 0, skipped: 7 });
+    // No policies in this control repo: every recipe is enforced, and the score says so.
+    expect(json.policies).toEqual([]);
+    expect(json.policyIssues).toEqual([]);
+    expect(json.score.enforced).toMatchObject({ pass: 3, fail: 6, error: 1, blocked: 2, not_applicable: 1 });
+    expect(json.score.score).toBeCloseTo((100 * json.score.passedWeight) / (json.score.passedWeight + json.score.failedWeight), 10);
     const failed = json.results.find((r: { recipeId: string }) => r.recipeId === "b-fail");
     expect(Object.keys(failed).sort()).toEqual(
       [
@@ -278,21 +283,29 @@ describe("lr run", () => {
         "category",
         "docsUrl",
         "durationMs",
+        "enforcement",
         "error",
         "evidence",
         "evidenceTruncated",
+        "exemption",
         "fixAvailable",
         "logs",
         "message",
+        "policy",
+        "rawStatus",
         "recipeId",
         "severity",
         "status",
         "title",
         "version",
+        "weight",
       ].sort(),
     );
     expect(failed).toMatchObject({
       status: "fail",
+      rawStatus: "fail",
+      enforcement: "enforced",
+      exemption: null,
       message: "Missing: MISSING.md",
       fixAvailable: true,
       evidence: [{ path: "MISSING.md", detail: "not found" }],
@@ -385,7 +398,7 @@ describe("lr fix", () => {
 
     const json = (await lr(["fix", "--repo", repo, "--recipe", "h-wrong-fix", "--format", "json"], root)).json();
     expect(json).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       command: "fix",
       recipeId: "h-wrong-fix",
       status: "rejected",
@@ -428,7 +441,7 @@ describe("lr fix", () => {
     const { root, repo } = setup();
     const json = (await lr(["fix", "--repo", repo, "--recipe", "b-fail", "--format", "json"], root)).json();
     expect(json).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       command: "fix",
       recipeId: "b-fail",
       status: "fixed",
@@ -497,7 +510,7 @@ describe("lr validate", () => {
     expect(result.stdout).toMatch(/^\d+ problems — /);
 
     const json = (await lr(["validate", "--format", "json"], root)).json();
-    expect(json).toMatchObject({ schemaVersion: 1, command: "validate", controlRepo: root, valid: false });
+    expect(json).toMatchObject({ schemaVersion: 2, command: "validate", controlRepo: root, valid: false });
     expect(new Set(json.issues.map((issue: { code: string }) => issue.code))).toEqual(
       new Set([
         "invalid_config",
@@ -523,7 +536,9 @@ describe("lr validate", () => {
     });
     const result = await lr(["validate"], root);
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe(`Valid. 3 recipes in ${root}, 13 from the standard catalog, 1 warning.`);
+    expect(result.stdout).toBe(
+      `Valid. 3 recipes in ${root}, 13 from the standard catalog; no policies (every recipe is enforced everywhere), 1 warning.`,
+    );
 
     const json = (await lr(["validate", "--format", "json"], root)).json();
     expect(json.valid).toBe(true);

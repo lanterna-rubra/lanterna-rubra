@@ -1,3 +1,4 @@
+import type { Exemption, Policy } from "@lanterna-rubra/core";
 import type { ColumnType, Generated, Kysely } from "kysely";
 import { sql } from "kysely";
 import type { Migration } from "kysely/migration";
@@ -55,6 +56,8 @@ export interface RepositoryTable {
   descriptor_hash: string;
   in_scope: boolean;
   excluded_reason: string | null;
+  /** Who the repository belongs to, as the ownership resolver answered at the last sync. */
+  owners: GeneratedJson<Array<{ kind: "team" | "user"; id: string; name?: string }>>;
   provider_created_at: Timestamp | null;
   pushed_at: Timestamp | null;
   first_seen_at: GeneratedTimestamp;
@@ -70,8 +73,18 @@ export interface CatalogVersionTable {
   digest: string;
   config: Json<Record<string, unknown>>;
   issues: Json<Array<{ severity: string; code: string; message: string; file?: string; recipeId?: string }>>;
+  /** Policies and exemptions as they were in the control repo. Null for a version built before they existed. */
+  governance: Json<StoredGovernance> | null;
   engine_version: string;
   created_at: GeneratedTimestamp;
+}
+
+/** The policies and exemptions of a catalog version. Immutable with it. */
+export interface StoredGovernance {
+  /** True when the control repo has no `policies/`: every recipe is enforced everywhere. */
+  implicit: boolean;
+  policies: Policy[];
+  exemptions: Exemption[];
 }
 
 export interface RecipeManifestRecord {
@@ -176,8 +189,16 @@ export interface ResultStateTable {
   recipe_id: string;
   /** What the evaluation produced. */
   raw_status: string;
-  /** What counts, after exemptions and grace periods. Equal to `raw_status` until M2. */
+  /** What counts: `exempt` when an active exemption covers a conclusive raw status. */
   effective_status: string;
+  /** How the policies apply the recipe here. Null: evaluated only because another recipe depends on it. */
+  enforcement: "advisory" | "enforced" | null;
+  /** What the result weighs in the score. Null when it is not applied. */
+  weight: number | null;
+  /** The policy whose entry decided. */
+  policy: string | null;
+  /** The exemption that makes it `exempt`. */
+  exemption_id: string | null;
   fingerprint: string;
   head_sha: string | null;
   recipe_digest: string;
@@ -202,6 +223,129 @@ export interface ResultTransitionTable {
   head_sha: string | null;
   recipe_digest: string;
   at: Timestamp;
+  /** What changed the status when it was not an evaluation: an exemption beginning or ending, a pair retired. */
+  cause: string | null;
+}
+
+export type StatusCountsRecord = Record<"pass" | "fail" | "not_applicable" | "blocked" | "exempt" | "error", number>;
+
+export interface RepositoryScoreTable {
+  repository_id: number;
+  /** Null: unscored — nothing enforced has passed or failed. */
+  score: number | null;
+  grade: string | null;
+  capped: Generated<boolean>;
+  passed_weight: Generated<number>;
+  failed_weight: Generated<number>;
+  critical_failures: Generated<number>;
+  enforced: GeneratedJson<StatusCountsRecord>;
+  advisory: GeneratedJson<StatusCountsRecord>;
+  /** Names of the policies that match the repository, lowest priority first. */
+  policies: GeneratedJson<string[]>;
+  /** Everything the derived columns were computed from, except the raw results themselves. */
+  governance_key: string | null;
+  /** Set when a result of the repository was written; cleared when its statuses and score were derived again. */
+  dirty: Generated<boolean>;
+  run_id: number | null;
+  computed_at: Timestamp | null;
+}
+
+export interface ExemptionTable {
+  id: string;
+  recipe_id: string;
+  repos: Json<Exemption["repos"]>;
+  reason: string;
+  ticket: string | null;
+  /** `YYYY-MM-DD`; its last day. */
+  expires: string | null;
+  permanent: boolean;
+  file: string | null;
+  first_catalog_version_id: number;
+  first_commit: string | null;
+  /** Who approved it, as far as the server can know. */
+  approved_by: string | null;
+  first_seen_at: GeneratedTimestamp;
+  last_catalog_version_id: number;
+  removed_catalog_version_id: number | null;
+  removed_at: Timestamp | null;
+}
+
+export type FindingCloseReason = "fixed" | "exempted" | "not_applicable" | "not_applied" | "out_of_scope";
+
+export interface FindingTable {
+  id: Generated<number>;
+  repository_id: number;
+  recipe_id: string;
+  enforcement: "advisory" | "enforced";
+  /** It opened on a pair whose previous finding had been fixed. */
+  regression: Generated<boolean>;
+  opened_at: Timestamp;
+  opened_run_id: number | null;
+  closed_at: Timestamp | null;
+  closed_run_id: number | null;
+  close_reason: FindingCloseReason | null;
+}
+
+/** What happened to findings on one day, and how old the open ones were at its end. All additive. */
+export interface FindingMetrics {
+  open: number;
+  opened: number;
+  fixed: number;
+  regressions: number;
+  /** Seconds from opening to fixing, summed over `fixed`: the mean is this divided by `fixed`. */
+  resolveSeconds: number;
+  /** Open findings by age in days: up to 7, up to 30, up to 90, older. */
+  ages: [number, number, number, number];
+  exempt: number;
+  /** Days the exempt results have been exempt, summed over `exempt`. */
+  exemptDays: number;
+}
+
+export interface RepoScoreDailyTable {
+  /** `YYYY-MM-DD` in the schedule's time zone. */
+  day: string;
+  repository_id: number;
+  score: number | null;
+  grade: string | null;
+  passed_weight: number;
+  failed_weight: number;
+  failing: number;
+  advisory_failing: number;
+  metrics: Json<FindingMetrics>;
+}
+
+export interface RollupDailyTable {
+  day: string;
+  dimension: string;
+  value: string;
+  /** The mean of the scores of the scored repositories. */
+  score: number | null;
+  repositories: number;
+  unscored: number;
+  grades: Json<Record<string, number>>;
+  metrics: Json<FindingMetrics>;
+}
+
+export interface RecipeDailyTable {
+  day: string;
+  recipe_id: string;
+  enforced: Json<StatusCountsRecord>;
+  advisory: Json<StatusCountsRecord>;
+  /** Passing ÷ (passing + failing) where it is applied, enforced or advisory. Null when neither occurs. */
+  compliance: number | null;
+  metrics: Json<FindingMetrics>;
+}
+
+export interface AnnotationTable {
+  id: Generated<number>;
+  /** What makes it the same annotation if it is written again. */
+  key: string;
+  day: string;
+  catalog_version_id: number | null;
+  kind: string;
+  subject: string;
+  detail: Json<Record<string, unknown>>;
+  created_at: GeneratedTimestamp;
 }
 
 export interface EvaluationTable {
@@ -274,6 +418,13 @@ export interface Database {
   audit_log: AuditLogTable;
   worker: WorkerTable;
   lease: LeaseTable;
+  repository_score: RepositoryScoreTable;
+  exemption: ExemptionTable;
+  finding: FindingTable;
+  repo_score_daily: RepoScoreDailyTable;
+  rollup_daily: RollupDailyTable;
+  recipe_daily: RecipeDailyTable;
+  annotation: AnnotationTable;
 }
 
 /**
@@ -518,6 +669,139 @@ export const MIGRATIONS: Record<string, Migration> = {
           holder text not null,
           expires_at timestamptz not null
         )`.execute(db);
+    },
+  },
+
+  /**
+   * M2: policies and exemptions in the catalog version, what they make of each result, findings,
+   * stored scores and the daily snapshots. Every new column is nullable or has a default, so the
+   * previous version of the server keeps working while this one is rolled out.
+   */
+  "0002_governance": {
+    async up(db: Kysely<unknown>) {
+      await sql`alter table catalog_version add column governance jsonb`.execute(db);
+      await sql`alter table repository add column owners jsonb not null default '[]'`.execute(db);
+
+      await sql`
+        alter table result_state
+          add column enforcement text,
+          add column weight double precision,
+          add column policy text,
+          add column exemption_id text`.execute(db);
+      await sql`create index result_state_exempt on result_state (repository_id) where effective_status = 'exempt'`.execute(db);
+      await sql`alter table result_transition add column cause text`.execute(db);
+
+      await sql`
+        create table repository_score (
+          repository_id integer primary key references repository (id),
+          score double precision,
+          grade text,
+          capped boolean not null default false,
+          passed_weight double precision not null default 0,
+          failed_weight double precision not null default 0,
+          critical_failures integer not null default 0,
+          enforced jsonb not null default '{}',
+          advisory jsonb not null default '{}',
+          policies jsonb not null default '[]',
+          governance_key text,
+          dirty boolean not null default true,
+          run_id integer,
+          computed_at timestamptz
+        )`.execute(db);
+      await sql`create index repository_score_score on repository_score (score)`.execute(db);
+
+      await sql`
+        create table exemption (
+          id text primary key,
+          recipe_id text not null,
+          repos jsonb not null,
+          reason text not null,
+          ticket text,
+          expires text,
+          permanent boolean not null,
+          file text,
+          first_catalog_version_id integer not null references catalog_version (id),
+          first_commit text,
+          approved_by text,
+          first_seen_at timestamptz not null default now(),
+          last_catalog_version_id integer not null references catalog_version (id),
+          removed_catalog_version_id integer references catalog_version (id),
+          removed_at timestamptz
+        )`.execute(db);
+
+      await sql`
+        create table finding (
+          id bigserial primary key,
+          repository_id integer not null references repository (id),
+          recipe_id text not null,
+          enforcement text not null,
+          regression boolean not null default false,
+          opened_at timestamptz not null,
+          opened_run_id integer,
+          closed_at timestamptz,
+          closed_run_id integer,
+          close_reason text
+        )`.execute(db);
+      // At most one open finding per pair.
+      await sql`create unique index finding_open on finding (repository_id, recipe_id) where closed_at is null`.execute(db);
+      await sql`create index finding_pair on finding (repository_id, recipe_id, id)`.execute(db);
+      await sql`create index finding_recipe on finding (recipe_id) where closed_at is null`.execute(db);
+      await sql`create index finding_opened on finding (opened_at)`.execute(db);
+      await sql`create index finding_closed on finding (closed_at) where closed_at is not null`.execute(db);
+
+      await sql`
+        create table repo_score_daily (
+          day date not null,
+          repository_id integer not null,
+          score double precision,
+          grade text,
+          passed_weight double precision not null,
+          failed_weight double precision not null,
+          failing integer not null,
+          advisory_failing integer not null,
+          metrics jsonb not null,
+          primary key (repository_id, day)
+        )`.execute(db);
+      await sql`create index repo_score_daily_day on repo_score_daily (day)`.execute(db);
+
+      await sql`
+        create table rollup_daily (
+          day date not null,
+          dimension text not null,
+          value text not null,
+          score double precision,
+          repositories integer not null,
+          unscored integer not null,
+          grades jsonb not null,
+          metrics jsonb not null,
+          primary key (dimension, value, day)
+        )`.execute(db);
+      await sql`create index rollup_daily_day on rollup_daily (day)`.execute(db);
+
+      await sql`
+        create table recipe_daily (
+          day date not null,
+          recipe_id text not null,
+          enforced jsonb not null,
+          advisory jsonb not null,
+          compliance double precision,
+          metrics jsonb not null,
+          primary key (recipe_id, day)
+        )`.execute(db);
+      await sql`create index recipe_daily_day on recipe_daily (day)`.execute(db);
+
+      await sql`
+        create table annotation (
+          id bigserial primary key,
+          key text not null unique,
+          day date not null,
+          catalog_version_id integer,
+          kind text not null,
+          subject text not null,
+          detail jsonb not null default '{}',
+          created_at timestamptz not null default now()
+        )`.execute(db);
+      await sql`create index annotation_day on annotation (day)`.execute(db);
     },
   },
 };

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { compileRecipe, DeclarativeError, recipeJsonSchema } from "../src/index.ts";
+import {
+  compileRecipe,
+  configurationJsonSchema,
+  DeclarativeError,
+  exemptionJsonSchema,
+  policyJsonSchema,
+  recipeJsonSchema,
+} from "../src/index.ts";
 import { checkDoc, doc } from "./helpers.ts";
 
 function issuesOf(text: string) {
@@ -130,7 +137,14 @@ spec:
   });
 });
 
-test("the published JSON Schema is up to date", async () => {
-  const published = await Bun.file(join(import.meta.dir, "..", "schema", "recipe.schema.json")).json();
-  expect(published).toEqual(JSON.parse(JSON.stringify(recipeJsonSchema())));
+test("the published JSON Schemas are up to date", async () => {
+  for (const [name, schema] of [
+    ["recipe", recipeJsonSchema()],
+    ["config", configurationJsonSchema()],
+    ["policy", policyJsonSchema()],
+    ["exemption", exemptionJsonSchema()],
+  ] as const) {
+    const published = await Bun.file(join(import.meta.dir, "..", "schema", `${name}.schema.json`)).json();
+    expect(published, `${name}: run bun run packages/declarative/scripts/generate-schema.ts`).toEqual(JSON.parse(JSON.stringify(schema)));
+  }
 });

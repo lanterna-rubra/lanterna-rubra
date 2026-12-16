@@ -87,6 +87,28 @@ circuitBreaker:
   errorRatio: 0.2                  # a recipe erroring on more than this share of its
   minSample: 20                    # evaluations in a run, after at least this many, is
                                    # suspended for the rest of the run
+
+# How results become a score. Only enforced recipes that passed or failed take part.
+scoring:
+  weights:                         # what a recipe weighs, by its severity; a policy entry
+    critical: 10                   # may give one recipe a weight of its own
+    high: 5
+    medium: 2
+    low: 1
+  grades:                          # the lowest score of each grade; below D is F
+    A: 90
+    B: 75
+    C: 60
+    D: 40
+  criticalCap: C                   # the best grade while an enforced critical recipe
+                                   # fails; "none" turns the cap off
+
+exemptions:
+  maxDays: 180                     # the longest an exemption may still have to run
+
+rollups:
+  dimensions: []                   # attributes to keep group scores for, besides
+                                   # connection, organization and visibility
 ```
 
 Notes:
@@ -94,6 +116,14 @@ Notes:
 - **`execution.isolation`** is a requirement, not a switch. Workers run at the level their own
   `LR_ISOLATION` says. With `isolation: sandbox` here, a worker running at `process` refuses
   every job, and the results say why.
+- **`scoring`, `exemptions` and `rollups`** are read by `lr run` and `lr validate` as well, so a
+  score computed on a laptop is the score the server stores. Changing a weight, a grade band or
+  the cap evaluates nothing: scores are derived again at the next run, and the day's snapshot
+  carries an annotation saying that scoring changed.
+- **`rollups.dimensions`** names repository attributes — a custom property such as `team`, or
+  `topics` and `languages`. A repository with several values counts under each. Only the listed
+  attributes are kept: a group score for every topic of every repository, every day, is rarely
+  what anyone asked for.
 - **A change to `schedule`** is read when a run builds the catalog version that contains it, so
   it applies from the run after the one that picks it up.
 - **A repository that is excluded** stays in the inventory, marked with the reason. It is not

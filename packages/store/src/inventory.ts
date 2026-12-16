@@ -51,6 +51,7 @@ export interface RepositoryUpsert {
   descriptorHash: string;
   /** Null when the repository is evaluated; otherwise why it is not. */
   excludedReason: string | null;
+  owners?: Array<{ kind: "team" | "user"; id: string; name?: string }>;
   createdAt?: string;
   pushedAt?: string;
 }
@@ -90,6 +91,7 @@ export async function upsertRepositories(
           descriptor_hash: row.descriptorHash,
           in_scope: row.excludedReason === null,
           excluded_reason: row.excludedReason,
+          owners: json(row.owners ?? []),
           provider_created_at: row.createdAt ?? null,
           pushed_at: row.pushedAt ?? null,
           last_seen_at: seenAt,
@@ -116,6 +118,7 @@ export async function upsertRepositories(
           descriptor_hash: eb.ref("excluded.descriptor_hash"),
           in_scope: eb.ref("excluded.in_scope"),
           excluded_reason: eb.ref("excluded.excluded_reason"),
+          owners: eb.ref("excluded.owners"),
           provider_created_at: eb.ref("excluded.provider_created_at"),
           pushed_at: eb.ref("excluded.pushed_at"),
           last_seen_at: eb.ref("excluded.last_seen_at"),

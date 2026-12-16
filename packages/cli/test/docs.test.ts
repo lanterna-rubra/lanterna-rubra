@@ -8,6 +8,9 @@
  * - A `json` block must parse, and where it documents `lr` output its keys must be the keys the
  *   command really emits.
  * - A `ts` or `yaml` block that is none of these fails the test: samples nobody runs go stale.
+ * - In the guide to policies, the files shown are a set of policies and exemptions that is valid
+ *   against the standard catalog, resolves for a repository the way the guide's table says, and
+ *   every worked score is the score the engine computes for the rows of its table.
  * - In the server's guides, every `yaml` block is `lanterna-rubra.yml` or a part of it, and must
  *   be accepted by the configuration schema; the sample that shows the defaults must show the
  *   defaults.
@@ -16,7 +19,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { compileRecipe, parseConfiguration } from "@lanterna-rubra/declarative";
+import { formatScore, type RepoInfo, resolvePolicies, type ScoredResult, scoreRepository } from "@lanterna-rubra/core";
+import { compileRecipe, loadGovernance, parseConfiguration } from "@lanterna-rubra/declarative";
+import { standardRecipes } from "@lanterna-rubra/standard-catalog";
 
 import { controlRepo, lr, tempDir, write } from "./helpers.ts";
 
@@ -184,5 +189,94 @@ describe("the server's guides", () => {
     const reference = readFileSync(join(DOCS, "configuration.md"), "utf8");
     const documented = new Set([...reference.matchAll(/^\| `(LR_[A-Z_]+)`/gm)].map((match) => match[1] as string));
     expect([...documented].sort()).toEqual([...read].sort());
+  });
+});
+
+describe("docs/policies.md", () => {
+  const markdown = readFileSync(join(DOCS, "policies.md"), "utf8");
+  const all = blocks(markdown);
+  // The day the guide was written on: its exemptions have dates, and the test must not age.
+  const TODAY = "2027-01-15";
+  const load = () => {
+    const root = tempDir("lr-policies-");
+    write(root, Object.fromEntries(all.filter((block) => block.title !== undefined).map((block) => [block.title as string, block.code])));
+    return loadGovernance(root, { recipes: standardRecipes, maxExemptionDays: 180, today: TODAY });
+  };
+
+  test("every yaml sample is a policy or an exemption file", () => {
+    const others = all.filter((block) => ["yaml", "yml", "ts"].includes(block.lang) && !/^(policies|exemptions)\//.test(block.title ?? ""));
+    expect(others.map((block) => `line ${block.line}`)).toEqual([]);
+  });
+
+  test("the files it shows are valid against the standard catalog", async () => {
+    const governance = await load();
+    expect(governance.issues).toEqual([]);
+    expect(governance.policies.map((policy) => policy.name).sort()).toEqual(["baseline", "services"]);
+    expect(governance.exemptions.length).toBe(2);
+  });
+
+  test("a service resolves the way the table says", async () => {
+    const { policies } = await load();
+    const repo = (topics: string[]): RepoInfo =>
+      ({
+        provider: "github",
+        name: "billing-api",
+        fullName: "acme/billing-api",
+        defaultBranch: "main",
+        visibility: "private",
+        topics,
+        languages: [],
+        attributes: {},
+      }) as unknown as RepoInfo;
+    const service = resolvePolicies(policies, repo(["service"]), standardRecipes);
+    const row = (id: string) => {
+      const applied = service.applied.get(id);
+      return [applied?.policy, applied?.enforcement, applied?.weight, applied?.params];
+    };
+    expect(service.matched).toEqual(["baseline", "services"]);
+    for (const id of ["readme-exists", "gitignore-exists", "ci-workflow-exists", "codeowners-exists", "codeowners-syntax-valid"])
+      expect(row(id)).toEqual(["baseline", "enforced", undefined, undefined]);
+    expect(row("security-policy-exists")).toEqual(["services", "enforced", 10, undefined]);
+    expect(row("license-exists")).toEqual(["services", "advisory", undefined, undefined]);
+    expect(row("no-large-binaries")).toEqual(["services", "enforced", undefined, { maxSizeMb: 1 }]);
+
+    const other = resolvePolicies(policies, repo(["library"]), standardRecipes);
+    expect(other.matched).toEqual(["baseline"]);
+    expect(other.applied.size).toBe(7);
+    expect([...other.applied.values()].every((applied) => applied.enforcement === "enforced" && applied.params === undefined)).toBe(true);
+    expect(other.applied.has("security-policy-exists")).toBe(false);
+    // The exclusion wins over the attributes.
+    const sandbox = { ...repo(["service"]), name: "sandbox-1", fullName: "acme/sandbox-1" } as RepoInfo;
+    expect(resolvePolicies(policies, sandbox, standardRecipes).matched).toEqual(["baseline"]);
+  });
+
+  test("every worked score is what the engine computes for its table", () => {
+    const examples = [...markdown.matchAll(/<!-- score-example: ([\d.]+) ([A-F]) -->\n((?:\|.*\n)+)/g)];
+    expect(examples.length).toBeGreaterThan(0);
+    for (const [, score, grade, table] of examples) {
+      const rows = (table as string)
+        .trimEnd()
+        .split("\n")
+        .slice(2)
+        .map((line) => line.split("|").map((cell) => cell.trim()));
+      const results: ScoredResult[] = [];
+      let passed = 0;
+      let failed = 0;
+      for (const [, recipe, severity, enforcement, weight, status, passedCell, failedCell] of rows) {
+        // The severity the guide gives a recipe is the one the recipe has.
+        const id = (recipe as string).replaceAll("`", "");
+        expect(`${id}: ${standardRecipes.find((candidate) => candidate.id === id)?.severity}`).toBe(`${id}: ${severity}`);
+        const result = { status, enforcement, severity } as ScoredResult;
+        if (weight) result.weight = Number(weight);
+        results.push(result);
+        passed += Number(passedCell) || 0;
+        failed += Number(failedCell) || 0;
+      }
+      const computed = scoreRepository(results);
+      expect([formatScore(computed.score), computed.grade]).toEqual([score as string, grade as string]);
+      // The two columns that show the arithmetic add up to what the engine counted.
+      expect([computed.passedWeight, computed.failedWeight]).toEqual([passed, failed]);
+      expect(markdown).toContain(`100 × ${passed} ÷ (${passed} + ${failed}) = **${score}**, grade **${grade}**`);
+    }
   });
 });

@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { type CatalogEntry, hashOf, loadCatalog, sha256Hex } from "@lanterna-rubra/core";
-import { compileRecipe, type Configuration, ConfigurationError, parseConfiguration } from "@lanterna-rubra/declarative";
+import { calendarDay, type CatalogEntry, hashOf, loadCatalog, sha256Hex } from "@lanterna-rubra/core";
+import { compileRecipe, type Configuration, ConfigurationError, loadGovernance, parseConfiguration } from "@lanterna-rubra/declarative";
 import { standardRecipes } from "@lanterna-rubra/standard-catalog";
 import { findCatalogVersion, insertCatalogVersion, type RecipeManifestRecord, type StoredRecipe } from "@lanterna-rubra/store";
 
@@ -31,6 +31,8 @@ export interface CatalogBuildOptions {
   /** Variables passed to the dependency installer in addition to the minimal set (registry settings, proxies). */
   installEnv?: Record<string, string>;
   installTimeoutMs?: number;
+  /** The moment exemptions are checked against. The clock of the run that builds. */
+  now?: () => Date;
 }
 
 export function manifestOf(entry: CatalogEntry): RecipeManifestRecord {
@@ -127,7 +129,8 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
     throw new CatalogBuildError([`The control repo (${source.describe()}) could not be resolved: ${(error as Error).message}`]);
   }
   const standardKey = hashOf(standardRecipes.map((recipe) => recipe.id));
-  const sourceKey = hashOf({ engine: ENGINE_VERSION, control: snapshot.key, standard: standardKey });
+  // `format` changes when a build starts storing something it did not before: policies, in 2.
+  const sourceKey = hashOf({ engine: ENGINE_VERSION, control: snapshot.key, standard: standardKey, format: 2 });
   const existing = await findCatalogVersion(deps.db, sourceKey);
   const result = (id: number, built: boolean): CatalogBuildResult =>
     snapshot.commit === undefined ? { id, built } : { id, built, commit: snapshot.commit };
@@ -172,6 +175,16 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
     const errors = catalog.issues.filter((issue) => issue.severity === "error");
     if (errors.length > 0) throw new CatalogBuildError(errors.map((issue) => issue.message));
 
+    // Policies and exemptions are checked against the catalog they are about, by the functions
+    // `lr validate` uses: what passes there is what is accepted here.
+    const governance = await loadGovernance(root, {
+      recipes: catalog.entries.map((entry) => entry.recipe),
+      maxExemptionDays: config.exemptions.maxDays,
+      today: calendarDay(options.now?.() ?? new Date(), config.schedule.timezone),
+    });
+    const refused = governance.issues.filter((issue) => issue.severity === "error");
+    if (refused.length > 0) throw new CatalogBuildError(refused.map((issue) => issue.message));
+
     const recipes: StoredRecipe[] = catalog.entries.map((entry) => {
       const stored: StoredRecipe = {
         id: entry.recipe.id,
@@ -190,15 +203,18 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
       controlCommit: snapshot.commit,
       digest: hashOf(recipes.map((recipe) => [recipe.id, recipe.digest])),
       config: config as unknown as Record<string, unknown>,
-      issues: catalog.issues,
+      issues: [...catalog.issues, ...governance.issues],
       engineVersion: ENGINE_VERSION,
       recipes,
+      governance: { implicit: !governance.hasPolicies, policies: governance.policies, exemptions: governance.exemptions },
     });
     deps.log.info("catalog version built", {
       catalogVersionId: id,
       commit: snapshot.commit,
       recipes: recipes.length,
-      warnings: catalog.issues.length,
+      policies: governance.hasPolicies ? governance.policies.length : "none: every recipe is enforced everywhere",
+      exemptions: governance.exemptions.length,
+      warnings: catalog.issues.length + governance.issues.length,
     });
     return result(id, true);
   } finally {

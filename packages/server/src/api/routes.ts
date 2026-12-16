@@ -9,80 +9,19 @@ import {
   leaseHolder,
   type RunRow,
 } from "@lanterna-rubra/store";
-import { type Selectable, sql } from "kysely";
+import { type Expression, type Selectable, sql, type SqlBool } from "kysely";
 import type { z } from "zod";
 
 import { SCHEDULER_LEASE } from "../scheduler.ts";
 import { ENGINE_VERSION } from "../version.ts";
+import { ApiError, attributeConditions, decodeCursor, type HandlerContext, ofRepository, paged, type Route, route } from "./route.ts";
+import { governanceRoutes, repositoryOr404, scoreColumns, toScore } from "./routes-governance.ts";
+import type { ScoreColumns } from "./routes-governance.ts";
 import * as s from "./schemas.ts";
-
-export class ApiError extends Error {
-  constructor(
-    readonly status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503,
-    readonly code: z.infer<typeof s.errorBody>["error"]["code"],
-    message: string,
-    readonly details?: Array<{ path: string; message: string }>,
-  ) {
-    super(message);
-  }
-}
-
-export interface HandlerContext<P, Q, B> {
-  db: Db;
-  subject: Subject;
-  params: P;
-  query: Q;
-  body: B;
-}
-
-export interface Route<P = unknown, Q = unknown, B = unknown> {
-  method: "get" | "post";
-  /** Below `/api/v1`, with `{name}` for path parameters. */
-  path: string;
-  summary: string;
-  tag: string;
-  /** What `AccessPolicy.can` is asked. */
-  action: string;
-  resource: string;
-  params?: z.ZodType<P>;
-  query?: z.ZodType<Q>;
-  body?: z.ZodType<B>;
-  status?: 200 | 202;
-  response: z.ZodType;
-  handler(context: HandlerContext<P, Q, B>): Promise<unknown>;
-}
-
-function route<P, Q, B>(definition: Route<P, Q, B>): Route {
-  return definition as unknown as Route;
-}
-
-const encodeCursor = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-function decodeCursor<T>(cursor: string | undefined): T | undefined {
-  if (cursor === undefined) return undefined;
-  try {
-    return JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as T;
-  } catch {
-    throw new ApiError(400, "invalid_request", "The cursor is not one this API issued", [
-      { path: "cursor", message: "not a valid cursor" },
-    ]);
-  }
-}
-
-/** Cut a result of `limit + 1` rows into a page and the cursor of the next one. */
-function paged<Row, Item>(
-  rows: Row[],
-  limit: number,
-  cursorOf: (row: Row) => unknown,
-  map: (row: Row) => Item,
-): { items: Item[]; nextCursor: string | null } {
-  const more = rows.length > limit;
-  const kept = more ? rows.slice(0, limit) : rows;
-  return { items: kept.map(map), nextCursor: more ? encodeCursor(cursorOf(kept.at(-1) as Row)) : null };
-}
 
 type Row<T extends keyof import("@lanterna-rubra/store").Database> = Selectable<import("@lanterna-rubra/store").Database[T]>;
 
-const toRepository = (row: Row<"repository">) => ({
+const toRepository = (row: Row<"repository"> & Partial<ScoreColumns>) => ({
   id: row.id,
   connectionId: row.connection_id,
   name: row.name,
@@ -104,6 +43,8 @@ const toRepository = (row: Row<"repository">) => ({
   firstSeenAt: row.first_seen_at,
   lastSeenAt: row.last_seen_at,
   deletedAt: row.deleted_at,
+  owners: row.owners,
+  score: toScore(row),
 });
 
 const toResult = (row: Row<"result_state"> & { full_name: string }) => ({
@@ -112,6 +53,10 @@ const toResult = (row: Row<"result_state"> & { full_name: string }) => ({
   recipeId: row.recipe_id,
   status: row.effective_status,
   rawStatus: row.raw_status,
+  enforcement: row.enforcement,
+  weight: row.weight,
+  policy: row.policy,
+  exemptionId: row.exemption_id,
   since: row.since,
   evaluatedAt: row.evaluated_at,
   headSha: row.head_sha,
@@ -151,12 +96,6 @@ async function statusCounts(db: Db, column: "repository_id" | "recipe_id", value
     .groupBy("effective_status")
     .execute();
   return Object.fromEntries(rows.map((row) => [row.effective_status, Number(row.count)]));
-}
-
-async function repositoryOr404(db: Db, id: number): Promise<Row<"repository">> {
-  const row = await db.selectFrom("repository").selectAll().where("id", "=", id).executeTakeFirst();
-  if (!row) throw new ApiError(404, "not_found", `Repository ${id} does not exist`);
-  return row;
 }
 
 async function recipeRows(db: Db, id?: string) {
@@ -219,14 +158,49 @@ async function startRun(db: Db, subject: Subject, run: Parameters<typeof createR
 
 type Paging = { limit: number; cursor?: string | undefined };
 
+/** The filters every list of results takes: by what was found, and by what the policies make of it. */
+function resultFilters<Q extends { where(expression: Expression<SqlBool>): Q }>(select: Q, query: z.infer<typeof s.resultQuery>): Q {
+  let out = select;
+  const among = (column: string, values: readonly string[]) => sql<SqlBool>`${sql.ref(column)} in (${sql.join(values)})`;
+  if (query.status !== undefined) out = out.where(among("result_state.effective_status", query.status));
+  if (query.rawStatus !== undefined) out = out.where(among("result_state.raw_status", query.rawStatus));
+  if (query.enforcement !== undefined) {
+    const named = query.enforcement.filter((value) => value !== "none");
+    const none = query.enforcement.includes("none");
+    out = out.where(
+      named.length === 0
+        ? sql<SqlBool>`result_state.enforcement is null`
+        : none
+          ? sql<SqlBool>`(result_state.enforcement is null or ${among("result_state.enforcement", named)})`
+          : among("result_state.enforcement", named),
+    );
+  }
+  if (query.policy !== undefined) out = out.where(sql<SqlBool>`result_state.policy = ${query.policy}`);
+  if (query.exemption !== undefined) out = out.where(sql<SqlBool>`result_state.exemption_id = ${query.exemption}`);
+  return out;
+}
+
 export const routes: Route[] = [
   route({
     method: "get",
     path: "/status",
     summary: "What the installation is doing right now",
     tag: "Operations",
-    action: "status.read",
+    permission: "status:read",
     resource: "installation",
+    // What the installation is doing is everyone's to see; which repository a rescan is of is not.
+    async redact(result: Record<"currentRun" | "lastFinishedRun", { params: { repositoryId?: number } } | null>, allowed) {
+      const out = { ...result };
+      for (const field of ["currentRun", "lastFinishedRun"] as const) {
+        const run = out[field];
+        const id = run?.params.repositoryId;
+        if (run && id !== undefined && !(await allowed({ type: "repository", id: String(id) }))) {
+          const { repositoryId: _hidden, ...params } = run.params;
+          out[field] = { ...run, params };
+        }
+      }
+      return out;
+    },
     response: s.serverStatus,
     async handler({ db }) {
       const current = await db
@@ -282,7 +256,7 @@ export const routes: Route[] = [
     path: "/connections",
     summary: "Connections to source-control organizations",
     tag: "Inventory",
-    action: "connection.list",
+    permission: "inventory:read",
     resource: "connection",
     response: s.page(s.connection),
     async handler({ db }) {
@@ -310,36 +284,46 @@ export const routes: Route[] = [
     path: "/repositories",
     summary: "Repositories in the inventory, in and out of scope",
     tag: "Inventory",
-    action: "repository.list",
+    permission: "inventory:read",
     resource: "repository",
+    itemResource: (item: { id: number }) => ({ type: "repository", id: String(item.id) }),
     query: s.repositoryQuery,
     response: s.page(s.repository),
     async handler({ db, query }) {
-      const after = decodeCursor<number>(query.cursor);
+      const after = decodeCursor<[number | null, number]>(query.cursor);
       let select = db
         .selectFrom("repository")
-        .selectAll()
-        .orderBy("id")
+        .leftJoin("repository_score", "repository_score.repository_id", "repository.id")
+        .selectAll("repository")
+        .select(scoreColumns)
         .limit(query.limit + 1);
-      if (after !== undefined) select = select.where("id", ">", after);
-      if (query.connection !== undefined) select = select.where("connection_id", "=", query.connection);
-      if (query.inScope !== undefined) select = select.where("in_scope", "=", query.inScope === "true");
-      if (query.q !== undefined) select = select.where(sql<boolean>`position(lower(${query.q}) in lower(full_name)) > 0`);
-      for (const topic of query.topic ?? []) select = select.where(sql<boolean>`topics ? ${topic}`);
-      for (const filter of query.attribute ?? []) {
-        const separator = filter.indexOf(":");
-        if (separator <= 0)
-          throw new ApiError(400, "invalid_request", "An attribute filter is written name:value", [
-            { path: "attribute", message: `"${filter}" is not name:value` },
-          ]);
-        const name = filter.slice(0, separator);
-        const value = filter.slice(separator + 1);
-        // A scalar attribute must equal the value; a list attribute must contain it.
-        select = select.where(
-          sql<boolean>`(attributes ->> ${name} = ${value} or (jsonb_typeof(attributes -> ${name}) = 'array' and attributes -> ${name} ? ${value}))`,
-        );
+      // By id, or ranked by score. A repository without a score comes last either way.
+      const ranked = query.sort !== "id";
+      if (query.sort === "score") select = select.orderBy(sql`repository_score.score asc nulls last`);
+      if (query.sort === "-score") select = select.orderBy(sql`repository_score.score desc nulls last`);
+      select = select.orderBy("repository.id");
+      if (after !== undefined) {
+        const [score, id] = after;
+        if (!ranked) select = select.where("repository.id", ">", id);
+        else if (score === null) select = select.where(sql<boolean>`repository_score.score is null and repository.id > ${id}`);
+        else if (query.sort === "score")
+          select = select.where(
+            sql<boolean>`(repository_score.score > ${score} or (repository_score.score = ${score} and repository.id > ${id}) or repository_score.score is null)`,
+          );
+        else
+          select = select.where(
+            sql<boolean>`(repository_score.score < ${score} or (repository_score.score = ${score} and repository.id > ${id}) or repository_score.score is null)`,
+          );
       }
-      return paged(await select.execute(), query.limit, (row) => row.id, toRepository);
+      if (query.connection !== undefined) select = select.where("repository.connection_id", "=", query.connection);
+      if (query.inScope !== undefined) select = select.where("repository.in_scope", "=", query.inScope === "true");
+      if (query.visibility !== undefined) select = select.where("repository.visibility", "=", query.visibility);
+      if (query.grade !== undefined) select = select.where("repository_score.grade", "in", query.grade);
+      if (query.policy !== undefined) select = select.where(sql<boolean>`repository_score.policies ? ${query.policy}`);
+      if (query.q !== undefined) select = select.where(sql<boolean>`position(lower(${query.q}) in lower(repository.full_name)) > 0`);
+      for (const topic of query.topic ?? []) select = select.where(sql<boolean>`repository.topics ? ${topic}`);
+      for (const condition of attributeConditions(query.attribute)) select = select.where(condition);
+      return paged(await select.execute(), query.limit, (row) => [ranked ? row.score : null, row.id], toRepository);
     },
   }),
 
@@ -348,13 +332,14 @@ export const routes: Route[] = [
     path: "/repositories/{id}",
     summary: "One repository, with its settings snapshot and a summary of its results",
     tag: "Inventory",
-    action: "repository.read",
+    permission: "inventory:read",
     resource: "repository",
     params: s.idParam,
     response: s.repositoryDetail,
     async handler({ db, params }) {
       const row = await repositoryOr404(db, params.id);
-      return { ...toRepository(row), settings: row.settings, results: await statusCounts(db, "repository_id", row.id) };
+      const score = await db.selectFrom("repository_score").select(scoreColumns).where("repository_id", "=", row.id).executeTakeFirst();
+      return { ...toRepository({ ...row, ...score }), settings: row.settings, results: await statusCounts(db, "repository_id", row.id) };
     },
   }),
 
@@ -363,7 +348,7 @@ export const routes: Route[] = [
     path: "/repositories/{id}/results",
     summary: "Current results of a repository, one per recipe",
     tag: "Results",
-    action: "result.list",
+    permission: "results:read",
     resource: "repository",
     params: s.idParam,
     query: s.resultQuery,
@@ -378,7 +363,7 @@ export const routes: Route[] = [
         .orderBy("recipe_id")
         .limit(query.limit + 1);
       if (after !== undefined) select = select.where("recipe_id", ">", after);
-      if (query.status !== undefined) select = select.where("effective_status", "in", query.status);
+      select = resultFilters(select, query);
       return paged(
         await select.execute(),
         query.limit,
@@ -393,7 +378,7 @@ export const routes: Route[] = [
     path: "/repositories/{id}/results/{recipeId}/history",
     summary: "Every change of status of one recipe on one repository, newest first",
     tag: "Results",
-    action: "result.history",
+    permission: "results:read",
     resource: "repository",
     params: s.idParam.extend({ recipeId: s.recipeIdParam.shape.id }),
     query: s.pageQuery,
@@ -418,6 +403,7 @@ export const routes: Route[] = [
           from: row.from_status,
           to: row.to_status,
           at: row.at,
+          cause: row.cause,
           runId: row.run_id,
           headSha: row.head_sha,
           recipeDigest: row.recipe_digest,
@@ -431,7 +417,7 @@ export const routes: Route[] = [
     path: "/repositories/{id}/rescan",
     summary: "Evaluate every recipe on one repository again, ignoring fingerprints",
     tag: "Operations",
-    action: "run.create",
+    permission: "scan:trigger",
     resource: "repository",
     params: s.idParam,
     status: 202,
@@ -454,7 +440,7 @@ export const routes: Route[] = [
     path: "/recipes",
     summary: "Recipes, with their manifest in the active catalog version",
     tag: "Catalog",
-    action: "recipe.list",
+    permission: "catalog:read",
     resource: "recipe",
     response: s.page(s.recipe),
     handler: async ({ db }) => ({ items: await recipeRows(db), nextCursor: null }),
@@ -465,7 +451,7 @@ export const routes: Route[] = [
     path: "/recipes/{id}",
     summary: "One recipe, with a summary of its results",
     tag: "Catalog",
-    action: "recipe.read",
+    permission: "catalog:read",
     resource: "recipe",
     params: s.recipeIdParam,
     response: s.recipeDetail,
@@ -481,8 +467,9 @@ export const routes: Route[] = [
     path: "/recipes/{id}/results",
     summary: "Current results of a recipe, one per repository",
     tag: "Results",
-    action: "result.list",
+    permission: "results:read",
     resource: "recipe",
+    itemResource: ofRepository,
     params: s.recipeIdParam,
     query: s.resultQuery,
     response: s.page(s.result),
@@ -498,7 +485,7 @@ export const routes: Route[] = [
         .orderBy("result_state.repository_id")
         .limit(query.limit + 1);
       if (after !== undefined) select = select.where("result_state.repository_id", ">", after);
-      if (query.status !== undefined) select = select.where("result_state.effective_status", "in", query.status);
+      select = resultFilters(select, query);
       return paged(await select.execute(), query.limit, (row) => row.repository_id, toResult);
     },
   }),
@@ -508,7 +495,7 @@ export const routes: Route[] = [
     path: "/recipes/{id}/run",
     summary: "Evaluate one recipe, and what depends on it, on every repository",
     tag: "Operations",
-    action: "run.create",
+    permission: "scan:trigger",
     resource: "recipe",
     params: s.recipeIdParam,
     status: 202,
@@ -526,7 +513,7 @@ export const routes: Route[] = [
     path: "/catalog-versions",
     summary: "Catalog versions, newest first",
     tag: "Catalog",
-    action: "catalog.list",
+    permission: "catalog:read",
     resource: "catalog",
     query: s.pageQuery,
     response: s.page(s.catalogVersion),
@@ -569,7 +556,7 @@ export const routes: Route[] = [
     path: "/catalog-versions/{id}",
     summary: "One catalog version: its configuration and the digest of every recipe",
     tag: "Catalog",
-    action: "catalog.read",
+    permission: "catalog:read",
     resource: "catalog",
     params: s.idParam,
     response: s.catalogVersionDetail,
@@ -615,8 +602,11 @@ export const routes: Route[] = [
     path: "/runs",
     summary: "Runs, newest first",
     tag: "Operations",
-    action: "run.list",
+    permission: "runs:read",
     resource: "run",
+    // A rescan is about one repository, and names it.
+    itemResource: (item: { params: { repositoryId?: number } }) =>
+      item.params.repositoryId === undefined ? undefined : { type: "repository", id: String(item.params.repositoryId) },
     query: s.runQuery,
     response: s.page(s.run),
     async handler({ db, query }) {
@@ -638,7 +628,7 @@ export const routes: Route[] = [
     path: "/runs",
     summary: "Start a run. It waits behind a run that is in progress",
     tag: "Operations",
-    action: "run.create",
+    permission: "scan:trigger",
     resource: "run",
     body: s.createRunBody,
     status: 202,
@@ -651,10 +641,16 @@ export const routes: Route[] = [
     path: "/runs/{id}",
     summary: "One run: its stages and its health",
     tag: "Operations",
-    action: "run.read",
+    permission: "runs:read",
     resource: "run",
     params: s.idParam,
     response: s.run,
+    // The rescan of a repository is that repository's.
+    async redact(result: { id: number; params: { repositoryId?: number } }, allowed) {
+      if (result.params.repositoryId !== undefined && !(await allowed({ type: "repository", id: String(result.params.repositoryId) })))
+        throw new ApiError(404, "not_found", `Run ${result.id} does not exist`);
+      return result;
+    },
     async handler({ db, params }) {
       const row = await getRun(db, params.id);
       if (!row) throw new ApiError(404, "not_found", `Run ${params.id} does not exist`);
@@ -667,8 +663,9 @@ export const routes: Route[] = [
     path: "/evaluations",
     summary: "Evaluation records kept for debugging: duration, logs and errors, newest first",
     tag: "Results",
-    action: "evaluation.list",
+    permission: "results:read",
     resource: "evaluation",
+    itemResource: ofRepository,
     query: s.evaluationQuery,
     response: s.page(s.evaluation),
     async handler({ db, query }) {
@@ -714,8 +711,11 @@ export const routes: Route[] = [
     path: "/audit-log",
     summary: "Who asked the installation to do what, newest first",
     tag: "Operations",
-    action: "audit.list",
+    permission: "audit:read",
     resource: "audit",
+    // An entry about one repository is that repository's; the others are the installation's.
+    itemResource: (item: { resourceType: string | null; resourceId: string | null }) =>
+      item.resourceType === "repository" && item.resourceId !== null ? { type: "repository", id: item.resourceId } : undefined,
     query: s.pageQuery,
     response: s.page(s.auditEntry),
     async handler({ db, query }: HandlerContext<unknown, Paging, unknown>) {
@@ -742,4 +742,7 @@ export const routes: Route[] = [
       );
     },
   }),
+  ...governanceRoutes,
 ];
+
+export { ApiError, type Route } from "./route.ts";

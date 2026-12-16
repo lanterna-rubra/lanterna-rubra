@@ -1,3 +1,5 @@
+import { formatScore } from "@lanterna-rubra/core";
+
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
 
 export interface ServerFlags {
@@ -165,6 +167,8 @@ interface Repository {
   fullName: string;
   inScope: boolean;
   excludedReason: string | null;
+  /** Absent from a server older than policies; null where nothing has been scored. */
+  score?: { score: number | null; grade: string | null; capped: boolean; policies: string[] } | null;
 }
 
 async function findRepository(call: ReturnType<typeof client>, name: string): Promise<Repository> {
@@ -190,6 +194,10 @@ export function serverRescanCommand(flags: ServerFlags, positionals: string[], i
 interface Result {
   recipeId: string;
   status: string;
+  rawStatus?: string;
+  /** Absent from a server older than policies, where every recipe counted. */
+  enforcement?: "advisory" | "enforced" | null;
+  exemptionId?: string | null;
   since: string;
   message: string | null;
   error: { kind: string; message: string } | null;
@@ -234,13 +242,28 @@ export function serverResultsCommand(flags: ServerFlags, positionals: string[], 
         exempt: c.gray,
       };
       io.out(`${c.bold(repository.fullName)}${repository.inScope ? "" : c.yellow(`  (not evaluated: ${repository.excludedReason})`)}`);
+      if (repository.score && repository.score.policies.length > 0) io.out(c.dim(`policies: ${repository.score.policies.join(", ")}`));
       io.out("");
       const width = Math.max(0, ...results.map((result) => result.recipeId.length));
       for (const status of ORDER) {
         for (const result of results.filter((candidate) => candidate.status === status)) {
+          // As `lr run` marks them: what does not count in the score says so.
+          const applied =
+            result.enforcement === "advisory"
+              ? c.dim("  (advisory)")
+              : result.enforcement === null
+                ? c.dim("  (no policy applies it)")
+                : "";
           io.out(
-            `  ${(tint[status] ?? c.gray)((LABEL[status] ?? status).padEnd(8))} ${result.recipeId.padEnd(width)}  ${c.dim(`since ${result.since.slice(0, 10)}`)}`,
+            `  ${(tint[status] ?? c.gray)((LABEL[status] ?? status).padEnd(8))} ${result.recipeId.padEnd(width)}  ${c.dim(`since ${result.since.slice(0, 10)}`)}${applied}`,
           );
+          if (status === "exempt") {
+            io.out(
+              c.dim(
+                `           exemption ${result.exemptionId ?? "?"}; the recipe itself ${result.rawStatus === "pass" ? "passes now" : "still fails"}`,
+              ),
+            );
+          }
           const detail = result.error?.message ?? result.message;
           if (detail && status !== "pass") io.out(`           ${detail}`);
           if (status === "fail") {
@@ -256,10 +279,21 @@ export function serverResultsCommand(flags: ServerFlags, positionals: string[], 
       const count = (status: string) => results.filter((result) => result.status === status).length;
       io.out("");
       io.out(
-        `${count("pass")} passed, ${count("fail")} failed, ${count("error")} errored, ${count("blocked")} blocked, ${count("not_applicable")} not applicable`,
+        `${count("pass")} passed, ${count("fail")} failed, ${count("error")} errored, ${count("blocked")} blocked, ${count("not_applicable")} not applicable${count("exempt") > 0 ? `, ${count("exempt")} exempt` : ""}`,
       );
+      const score = repository.score;
+      if (score && (flags.status ?? []).length === 0) {
+        if (score.score === null) io.out(c.dim("Score: none — no enforced recipe has passed or failed here."));
+        else {
+          const cap = score.capped ? c.dim(" (held there by a failing critical recipe)") : "";
+          io.out(`Score: ${c.bold(formatScore(score.score))} — grade ${c.bold(score.grade ?? "?")}${cap}`);
+        }
+      }
     }
     if (results.some((result) => result.status === "error")) return EXIT.errors;
-    return results.some((result) => result.status === "fail") ? EXIT.failures : EXIT.ok;
+    // As `lr run`: an advisory failure is shown and does not fail the command.
+    return results.some((result) => result.status === "fail" && result.enforcement !== "advisory" && result.enforcement !== null)
+      ? EXIT.failures
+      : EXIT.ok;
   });
 }

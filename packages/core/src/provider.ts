@@ -156,6 +156,26 @@ export const providerMetadataAttributes: AttributeSource = {
   },
 };
 
+/** Someone a repository belongs to: a team or a person, as the organization names them. */
+export interface Owner {
+  kind: "team" | "user";
+  /** How the owner is known at the source: a team slug, a login, an identifier of a service catalog. */
+  id: string;
+  name?: string;
+}
+
+/**
+ * Who owns a repository (SPEC §8.11). Asked during inventory sync; the answer is stored with
+ * the repository and returned by the API. A resolver may read a CODEOWNERS file, a custom
+ * property or a service catalog; the engine does not care which.
+ */
+export interface OwnershipResolver {
+  resolve(repository: ProviderRepository, connection: { id: string; organization?: string }): Owner[] | Promise<Owner[]>;
+}
+
+/** The resolver of v1: nobody is known to own anything. */
+export const noOwners: OwnershipResolver = { resolve: () => [] };
+
 export function repoInfoOf(provider: ProviderId, repository: ProviderRepository, attributes: Record<string, AttributeValue>): RepoInfo {
   const info: RepoInfo = {
     name: repository.name,
@@ -207,21 +227,59 @@ export function directoryHash(directory: OrgDirectory): string {
 // Access control seam
 // ---------------------------------------------------------------------------------------------
 
+/** Who is asking: a person who signed in, a token, or the system itself. */
 export interface Subject {
-  /** Stable identifier of who is asking: a token name in M1, a user once sign-in exists. */
+  /** Stable identifier: the name of a token, the subject claim of a user. */
   id: string;
   kind: "token" | "user" | "system";
+  /** A user's name and e-mail, as the identity provider gave them. */
+  name?: string;
+  email?: string;
+  /** A user's groups, from the claim configured to carry them. */
+  groups?: readonly string[];
+  /** What a token was created to do. Absent: whatever its policy allows — a token configured at deployment. */
+  permissions?: readonly string[];
 }
 
+/**
+ * What can be asked for. Every operation of the API names exactly one of these, and the list is
+ * part of the OpenAPI document: a policy is written against these names, not against URLs.
+ */
+export const PERMISSIONS = {
+  "status:read": "See what the installation is doing: its run, workers, queue and counts.",
+  "inventory:read": "See connections, repositories, their settings, attributes and owners.",
+  "catalog:read": "See recipes, catalog versions, policies and exemptions.",
+  "results:read": "See results, their history, findings and evaluation records.",
+  "scores:read": "See scores, trends, roll-ups, movers and annotations.",
+  "runs:read": "See runs, their stages and health.",
+  "scan:trigger": "Start a run, rescan a repository, run a recipe.",
+  "audit:read": "See the audit log.",
+  "tokens:manage": "Create and revoke API tokens.",
+} as const;
+export type Permission = keyof typeof PERMISSIONS;
+
+/** What a permission is asked about: a kind of thing, and — where the question is about one — which. */
 export interface AccessResource {
   type: string;
   id?: string;
 }
 
-/** Every API handler asks this before acting (SPEC §8.9). Roles arrive with M2. */
+/**
+ * Every API operation asks this before acting, and again for every item of a list it returns
+ * (SPEC §8.9). `action` is a {@link Permission}. An answer about a resource without an `id` is
+ * about the kind as a whole: "may this subject list repositories at all".
+ */
 export interface AccessPolicy {
   can(subject: Subject, action: string, resource: AccessResource): boolean | Promise<boolean>;
 }
 
-/** The v1 policy: whoever is authenticated may do everything the API offers. */
+/** Whoever is authenticated may do everything the API offers. */
 export const allowAuthenticated: AccessPolicy = { can: () => true };
+
+/**
+ * The default: a subject that carries permissions may do what they name, and one that carries
+ * none — a person who signed in, a token configured at deployment — may do everything.
+ */
+export const byPermissions: AccessPolicy = {
+  can: (subject, action) => subject.permissions === undefined || subject.permissions.includes(action),
+};

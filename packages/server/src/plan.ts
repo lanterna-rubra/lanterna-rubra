@@ -1,13 +1,28 @@
 import {
+  type AppliedEnforcement,
+  effectiveStatus,
+  type Exemption,
+  type ExemptionIndex,
   type FingerprintRecipe,
   fingerprintRepository,
+  implicitPolicy,
+  indexExemptions,
   type InputKind,
   type InputVersions,
   type NormalizedSettings,
+  orderPolicies,
   type OrgDirectory,
+  type Policy,
   type ProviderId,
   recipeFingerprintBase,
   type RepoInfo,
+  type Resolution,
+  resolvedParams,
+  resolveMatched,
+  type ScoringRules,
+  selectorMatches,
+  type Status,
+  weightOf,
 } from "@lanterna-rubra/core";
 import type { CatalogVersion, RecipeManifestRecord, StoredRecipe } from "@lanterna-rubra/store";
 
@@ -31,6 +46,26 @@ export interface PlanCatalog {
   closures: Map<string, string[]>;
   /** Recipes whose closure reads repository content. */
   needsContent: Set<string>;
+  /** True when the control repo has no policies: every recipe is enforced everywhere. */
+  implicit: boolean;
+  /** In the order they are applied: ascending priority. */
+  policies: Policy[];
+  exemptions: Exemption[];
+  exemptionIndex: ExemptionIndex;
+  /** What the policies make of a repository. Computed once per distinct set of matching policies. */
+  resolve(repo: RepoInfo): ResolvedPlan;
+}
+
+/** The policies applied to the repositories that the same policies match. */
+export interface ResolvedPlan {
+  resolution: Resolution;
+  /** The recipes evaluated there — applied, and implied by an applied one — in dependency order. */
+  ids: string[];
+  members: Set<string>;
+  /** Fingerprint bases with the resolved parameters. */
+  bases: Map<string, string>;
+  /** Parameter values by recipe id, as the sandbox takes them. */
+  params: Record<string, unknown>;
 }
 
 export function planCatalog(version: CatalogVersion): PlanCatalog {
@@ -55,8 +90,8 @@ export function planCatalog(version: CatalogVersion): PlanCatalog {
       digest: stored.digest,
       inputs: stored.manifest.inputs,
       dependsOn: stored.manifest.dependsOn,
-      // Without policies every recipe runs with its default parameters (m1-tasks R2); the
-      // defaults themselves are part of the digest.
+      // The default parameters; they are part of the digest. What a policy sets instead enters
+      // the fingerprint base of the repositories that policy matches (`resolve`).
       params: {},
       manifest: stored.manifest,
       stored,
@@ -74,13 +109,87 @@ export function planCatalog(version: CatalogVersion): PlanCatalog {
     closures.set(recipe.id, [...closure]);
     if ([...closure].some((id) => byId.get(id)?.inputs.includes("content"))) needsContent.add(recipe.id);
   }
+  const bases = new Map(recipes.map((recipe) => [recipe.id, recipeFingerprintBase(recipe)]));
+
+  // A version built before policies existed, or from a control repo without any, is evaluated
+  // as before: every recipe, enforced, everywhere, with default parameters.
+  const implicit = version.governance === null || version.governance.implicit;
+  const policies = implicit ? [implicitPolicy(recipes.map((recipe) => recipe.id))] : orderPolicies(version.governance?.policies ?? []);
+  const exemptions = version.governance?.exemptions ?? [];
+  const resolved = new Map<string, ResolvedPlan>();
+  const resolve = (repo: RepoInfo): ResolvedPlan => {
+    const matched = policies.filter((policy) => selectorMatches(policy.selector, repo));
+    const key = matched.map((policy) => policy.name).join("\n");
+    let plan = resolved.get(key);
+    if (!plan) {
+      const resolution = resolveMatched(matched, recipes);
+      const members = new Set([...resolution.applied.keys(), ...resolution.implied]);
+      const params = resolvedParams(resolution);
+      const own = new Map(bases);
+      for (const [id, value] of Object.entries(params)) {
+        const recipe = byId.get(id);
+        if (recipe) own.set(id, recipeFingerprintBase({ digest: recipe.digest, params: value }));
+      }
+      plan = {
+        resolution,
+        ids: recipes.filter((recipe) => members.has(recipe.id)).map((recipe) => recipe.id),
+        members,
+        bases: own,
+        params,
+      };
+      resolved.set(key, plan);
+    }
+    return plan;
+  };
   return {
     id: version.id,
     recipes,
     byId,
-    bases: new Map(recipes.map((recipe) => [recipe.id, recipeFingerprintBase(recipe)])),
+    bases,
     closures,
     needsContent,
+    implicit,
+    policies,
+    exemptions,
+    exemptionIndex: indexExemptions(exemptions),
+    resolve,
+  };
+}
+
+/** What policies and exemptions make of one result. Derived, never part of a fingerprint. */
+export interface Governed {
+  effective: Status;
+  enforcement: AppliedEnforcement | null;
+  weight: number | null;
+  policy: string | null;
+  exemptionId: string | null;
+}
+
+/**
+ * The one place a raw status becomes an effective one on the server. The worker calls it for
+ * what it has just evaluated and the effective-status stage for everything else, so the two
+ * cannot disagree.
+ */
+export function govern(
+  catalog: PlanCatalog,
+  resolved: ResolvedPlan,
+  exemptions: ReadonlyMap<string, Exemption>,
+  rules: ScoringRules,
+  recipeId: string,
+  raw: Status,
+): Governed {
+  const applied = resolved.resolution.applied.get(recipeId);
+  const recipe = catalog.byId.get(recipeId);
+  if (!applied || !recipe) return { effective: raw, enforcement: null, weight: null, policy: null, exemptionId: null };
+  const exemption = exemptions.get(recipeId);
+  const effective = effectiveStatus(raw, exemption !== undefined);
+  return {
+    effective,
+    enforcement: applied.enforcement,
+    weight: weightOf({ severity: recipe.manifest.severity, ...(applied.weight === undefined ? {} : { weight: applied.weight }) }, rules),
+    policy: applied.policy,
+    // Named only where it changes something: an exemption over a blocked result exempts nothing.
+    exemptionId: effective === "exempt" ? (exemption as Exemption).id : null,
   };
 }
 
@@ -116,8 +225,14 @@ export function inputVersions(source: VersionSource): InputVersions {
   return versions;
 }
 
-export function fingerprints(catalog: PlanCatalog, source: VersionSource, descriptorHash: string): Map<string, string> {
-  return fingerprintRepository(catalog.recipes, inputVersions(source), descriptorHash, catalog.bases);
+/** Fingerprints of every recipe of the catalog for one repository, with the parameters its policies set. */
+export function fingerprints(
+  catalog: PlanCatalog,
+  source: VersionSource,
+  descriptorHash: string,
+  resolved?: ResolvedPlan,
+): Map<string, string> {
+  return fingerprintRepository(catalog.recipes, inputVersions(source), descriptorHash, resolved?.bases ?? catalog.bases);
 }
 
 export const ALL_INPUTS: InputKind[] = ["content", "settings", "org", "external", "clock"];

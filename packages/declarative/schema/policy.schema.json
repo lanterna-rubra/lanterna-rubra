@@ -1,0 +1,171 @@
+{
+  "$id": "https://lanterna-rubra/schemas/policy.schema.json",
+  "title": "Lanterna Rubra policy",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "lanterna-rubra/v1"
+    },
+    "kind": {
+      "type": "string",
+      "const": "Policy"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Unique among the control repo's policies."
+        },
+        "priority": {
+          "default": 0,
+          "description": "Where two matching policies mention the same recipe, the one with the higher priority decides.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "attributes": {
+              "description": "Every attribute must match. A list means any of its values.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            "exclude": {
+              "description": "Repositories that are left out whatever their attributes.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "<provider>:<owner>/<name>; globs are allowed."
+                  }
+                },
+                "required": [
+                  "repo"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "Which repositories this is about. Empty means all of them."
+        },
+        "recipes": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                "description": "The recipe."
+              },
+              "enforcement": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "advisory",
+                  "enforced"
+                ],
+                "description": "off: not evaluated. advisory: evaluated and shown, outside the score. enforced: counts in the score."
+              },
+              "params": {
+                "description": "Parameters, validated against the recipe's own schema.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "weight": {
+                "description": "Replaces the weight that follows from the recipe's severity.",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "fix": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "disabled",
+                      "manual",
+                      "auto"
+                    ],
+                    "description": "Recorded now; fixes arrive in a later version."
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "enforcement"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "recipes"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "additionalProperties": false
+}

@@ -3,16 +3,20 @@ import { dirname, join, resolve } from "node:path";
 
 import {
   type AttributeValue,
+  calendarDay,
   type Catalog,
   chainTemplates,
   directoryTemplates,
+  implicitPolicy,
   loadCatalog,
   mapTemplates,
   type NormalizedSettings,
   type OrgDirectory,
+  type Policy,
+  type ScoringRules,
   type TemplateSource,
 } from "@lanterna-rubra/core";
-import { compileRecipe } from "@lanterna-rubra/declarative";
+import { compileRecipe, type Configuration, type Governance, loadGovernance, parseConfiguration } from "@lanterna-rubra/declarative";
 import { standardRecipes, standardTemplates } from "@lanterna-rubra/standard-catalog";
 import { parse as parseYaml } from "yaml";
 
@@ -46,9 +50,31 @@ export interface Workspace {
   root?: string;
   catalog: Catalog;
   templates: TemplateSource;
+  /** `lanterna-rubra.yml` with its defaults. The defaults alone when there is no file or it is not valid. */
+  config: Configuration;
+  /** Policies and exemptions of the control repo, checked against the catalog. */
+  governance: Governance;
+  /** The policies in force: the control repo's, or the implicit one when it has none. */
+  policies: Policy[];
+  scoring: ScoringRules;
+  /** The day exemptions are judged against, in the schedule's time zone. */
+  today: string;
 }
 
-export async function loadWorkspace(root: string | undefined, options: { standard?: boolean } = {}): Promise<Workspace> {
+const DEFAULT_CONFIG = "apiVersion: lanterna-rubra/v1\nkind: Config\n";
+
+async function readConfig(root: string | undefined): Promise<Configuration> {
+  if (root !== undefined) {
+    try {
+      return parseConfiguration(await Bun.file(join(root, CONFIG_FILE)).text(), CONFIG_FILE);
+    } catch {
+      // `lr validate` reports what is wrong with it; everything else goes on with the defaults.
+    }
+  }
+  return parseConfiguration(DEFAULT_CONFIG);
+}
+
+export async function loadWorkspace(root: string | undefined, options: { standard?: boolean; now?: Date } = {}): Promise<Workspace> {
   const catalog = await loadCatalog({
     root,
     standard: options.standard === false ? [] : standardRecipes,
@@ -56,7 +82,11 @@ export async function loadWorkspace(root: string | undefined, options: { standar
   });
   // The organization's templates win over built-in ones of the same name.
   const templates = chainTemplates(root ? directoryTemplates(join(root, "templates")) : undefined, mapTemplates({ ...standardTemplates }));
-  return { root, catalog, templates };
+  const config = await readConfig(root);
+  const today = calendarDay(options.now ?? new Date(), config.schedule.timezone);
+  const governance = await loadGovernance(root, { recipes: catalog.recipes, maxExemptionDays: config.exemptions.maxDays, today });
+  const policies = governance.hasPolicies ? governance.policies : [implicitPolicy(catalog.recipes.map((recipe) => recipe.id))];
+  return { root, catalog, templates, config, governance, policies, scoring: config.scoring, today };
 }
 
 async function readDataFile(path: string, what: string): Promise<unknown> {

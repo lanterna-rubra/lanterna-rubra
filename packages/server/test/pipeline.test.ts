@@ -126,9 +126,9 @@ describe("a run, end to end, over an in-memory provider", () => {
       "docs/owners-are-members": "not_applicable",
     });
     expect(health(run).repositories).toEqual({ inScope: 3, planned: 3, evaluated: 3, failed: 0, carriedForward: 0 });
-    expect(health(run).pairs).toEqual({ total: 9, stale: 9, carriedForward: 0 });
+    expect(health(run).pairs).toEqual({ total: 9, stale: 9, carriedForward: 0, retired: 0 });
     expect(health(run).apiCalls.main).toMatchObject({ "content.archive": 3, token: 3 });
-    expect(Object.keys(run.stages).sort()).toEqual(["catalog", "evaluate", "finalize", "inventory", "plan"]);
+    expect(Object.keys(run.stages).sort()).toEqual(["catalog", "evaluate", "finalize", "inventory", "plan", "resolve"]);
     expect(Object.values(run.stages).every((stage) => stage.finishedAt !== undefined)).toBe(true);
     // The archived repository is in the inventory, out of scope, with the reason.
     expect(
@@ -162,7 +162,7 @@ describe("a run, end to end, over an in-memory provider", () => {
     expect(run.status).toBe("completed");
     expect(await evaluationsOf(run.id)).toEqual([]);
     expect(health(run).repositories).toMatchObject({ planned: 0, evaluated: 0, carriedForward: 3 });
-    expect(health(run).pairs).toEqual({ total: 9, stale: 0, carriedForward: 9 });
+    expect(health(run).pairs).toEqual({ total: 9, stale: 0, carriedForward: 9, retired: 0 });
     expect(provider.requests["content.archive"]).toBe(before["content.archive"]);
     expect(provider.requests.token).toBe(before.token);
     expect((run.stages.catalog?.detail as { built: boolean } | undefined)?.built).toBe(false);
@@ -225,7 +225,7 @@ describe("a run, end to end, over an in-memory provider", () => {
     const run = await installation.run("full");
     expect((await evaluationsOf(run.id)).length).toBe(9);
     expect(health(run).inconsistencies).toEqual([]);
-    expect(health(run).pairs).toEqual({ total: 9, stale: 9, carriedForward: 0 });
+    expect(health(run).pairs).toEqual({ total: 9, stale: 9, carriedForward: 0, retired: 0 });
     // Nothing changed, so no status changed: the history is where it was.
     const changed = await installation.db
       .selectFrom("result_transition")

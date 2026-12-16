@@ -1,4 +1,4 @@
-import type { MaterializeLimits, MaterializeResult, RepositoryToken, ScmProvider } from "@lanterna-rubra/core";
+import type { MaterializeLimits, MaterializeResult, OwnershipResolver, RepositoryToken, ScmProvider } from "@lanterna-rubra/core";
 import type { Db } from "@lanterna-rubra/store";
 
 import type { Logger } from "./log.ts";
@@ -71,4 +71,6 @@ export interface CoreDeps {
   log: Logger;
   /** Scratch space for builds and workspaces. Everything under it may be deleted. */
   workDir: string;
+  /** Who owns a repository. Nobody, unless a deployment supplies a resolver. */
+  ownership?: OwnershipResolver;
 }

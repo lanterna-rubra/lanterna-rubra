@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
-import { type AccessPolicy, allowAuthenticated, RateLimitedError, type Subject } from "@lanterna-rubra/core";
+import { type AccessPolicy, type AccessResource, byPermissions, RateLimitedError, type Subject } from "@lanterna-rubra/core";
 import { type Db, pendingMigrations, ping } from "@lanterna-rubra/store";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
@@ -15,6 +15,8 @@ export interface ApiToken {
   /** Who the token belongs to. Appears in the audit log; the token itself never does. */
   name: string;
   token: string;
+  /** What the token may do; absent for one that may do whatever the policy allows. */
+  permissions?: readonly string[];
 }
 
 export interface AppOptions {
@@ -45,6 +47,29 @@ function issuesOf(error: z.ZodError, prefix: string): Array<{ path: string; mess
 }
 
 type Env = { Variables: { subject: Subject } };
+
+/** Whether a list was asked for as CSV: `?format=csv`, or an `Accept` header that prefers it. */
+export function wantsCsv(format: string | undefined, accept: string | undefined): boolean {
+  if (format !== undefined) return format.toLowerCase() === "csv";
+  return accept !== undefined && /^\s*text\/csv\b/i.test(accept);
+}
+
+/**
+ * The items of a list as CSV (RFC 4180): one column per field, in the order the fields first
+ * appear; a nested value as JSON. A cell that a spreadsheet would read as a formula is prefixed
+ * with an apostrophe, so that opening an export never runs anything.
+ */
+export function toCsv(items: ReadonlyArray<Record<string, unknown>>): string {
+  const columns: string[] = [];
+  for (const item of items) for (const key of Object.keys(item)) if (!columns.includes(key)) columns.push(key);
+  const cell = (value: unknown): string => {
+    if (value === null || value === undefined) return "";
+    let text = value instanceof Date ? value.toISOString() : typeof value === "object" ? JSON.stringify(value) : String(value);
+    if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  };
+  return `${[columns.map(cell).join(","), ...items.map((item) => columns.map((column) => cell(item[column])).join(","))].join("\r\n")}\r\n`;
+}
 
 /** The HTTP surface of a server process: health for every role, the API and the broker where enabled. */
 export function createApp(options: AppOptions): Hono<Env> {
@@ -80,7 +105,7 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   if (options.api) {
     const { tokens } = options.api;
-    const policy = options.api.policy ?? allowAuthenticated;
+    const policy = options.api.policy ?? byPermissions;
     const document = openApiDocument();
     app.get("/api/v1/openapi.json", (c) => c.json(document));
 
@@ -91,7 +116,9 @@ export function createApp(options: AppOptions): Hono<Env> {
       let subject: Subject | undefined;
       // Every configured token is compared, so that timing says nothing about which one matched.
       for (const candidate of tokens)
-        if (presented !== undefined && sameSecret(presented, candidate.token)) subject = { id: candidate.name, kind: "token" };
+        if (presented !== undefined && sameSecret(presented, candidate.token)) {
+          subject = { id: candidate.name, kind: "token", ...(candidate.permissions ? { permissions: candidate.permissions } : {}) };
+        }
       if (!subject) {
         c.header("www-authenticate", 'Bearer realm="lanterna-rubra"');
         return fail(c, new ApiError(401, "unauthorized", "Send a valid token as Authorization: Bearer <token>"));
@@ -105,15 +132,26 @@ export function createApp(options: AppOptions): Hono<Env> {
         const subject = c.get("subject");
         const params = route.params ? route.params.safeParse(c.req.param()) : undefined;
         if (params && !params.success) throw new ApiError(404, "not_found", `${c.req.path} does not exist`, issuesOf(params.error, ""));
+        // One question per thing and request, however many items name it.
+        const answers = new Map<string, Promise<boolean>>();
+        const allowed = (resource: AccessResource): Promise<boolean> => {
+          const key = `${resource.type}\n${resource.id ?? ""}`;
+          let answer = answers.get(key);
+          if (answer === undefined) {
+            answer = Promise.resolve(policy.can(subject, route.permission, resource));
+            answers.set(key, answer);
+          }
+          return answer;
+        };
+        // First the kind of thing: may this subject do this at all.
+        if (!(await allowed({ type: route.resource }))) {
+          throw new ApiError(403, "forbidden", `Not permitted: ${route.permission}`);
+        }
+        // Then the one thing. What may not be seen is answered like what does not exist, so
+        // that a refusal says nothing about what is there.
         const resourceId = (params?.data as { id?: unknown } | undefined)?.id;
-        if (
-          !(await policy.can(
-            subject,
-            route.action,
-            resourceId === undefined ? { type: route.resource } : { type: route.resource, id: String(resourceId) },
-          ))
-        ) {
-          throw new ApiError(403, "forbidden", `This token may not perform ${route.action}`);
+        if (resourceId !== undefined && !(await allowed({ type: route.resource, id: String(resourceId) }))) {
+          throw new ApiError(404, "not_found", `${c.req.path} does not exist`);
         }
         let query: unknown;
         if (route.query) {
@@ -140,7 +178,27 @@ export function createApp(options: AppOptions): Hono<Env> {
           if (!parsed.success) throw new ApiError(400, "invalid_request", "The body is not valid", issuesOf(parsed.error, ""));
           body = parsed.data;
         }
-        const result = await route.handler({ db: options.db, subject, params: params?.data, query, body });
+        let result = await route.handler({ db: options.db, subject, params: params?.data, query, body });
+        // A list is asked about item by item: what the policy hides from the subject is left out
+        // of every list, whatever the list is of.
+        const listed = (result as { items?: unknown }).items;
+        if (route.itemResource && Array.isArray(listed)) {
+          const visible: unknown[] = [];
+          for (const item of listed) {
+            const resource = route.itemResource(item);
+            if (resource === undefined || (await allowed(resource))) visible.push(item);
+          }
+          if (visible.length !== listed.length) result = { ...(result as object), items: visible };
+        }
+        if (route.redact) result = await route.redact(result, allowed);
+        // Every list is also a table: the same operation, asked for as CSV.
+        const items = (result as { items?: unknown }).items;
+        if (Array.isArray(items) && wantsCsv(c.req.query("format"), c.req.header("accept"))) {
+          const next = (result as { nextCursor?: string | null }).nextCursor;
+          if (typeof next === "string") c.header("x-next-cursor", next);
+          c.header("content-type", "text/csv; charset=utf-8");
+          return c.body(toCsv(items as Array<Record<string, unknown>>));
+        }
         return c.json(result as object, route.status ?? 200);
       });
     }

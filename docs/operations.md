@@ -14,7 +14,7 @@ it. For bringing one up, see [Installation](installation.md); for every setting,
 
 ## What a run does
 
-A run goes through five stages. Each is recorded on the run with when it started and finished
+A run goes through six stages. Each is recorded on the run with when it started and finished
 and what it did; a run that is interrupted continues from the stage it was in.
 
 | Stage | What happens |
@@ -23,7 +23,8 @@ and what it did; a run that is interrupted continues from the stage it was in.
 | `inventory` | Each connection's repositories are listed with their settings, and the organization's members and teams are read. Repositories that disappeared are marked deleted; their results are kept. |
 | `plan` | For every repository in scope and every recipe, a fingerprint of what the result depends on is compared with the fingerprint of the stored result. Pairs whose fingerprint is unchanged are **carried forward** without any work. The rest become jobs — one per repository. |
 | `evaluate` | Workers take the jobs. A job downloads the repository's default branch at its head commit — only if a stale recipe reads files — evaluates the stale recipes in a separate process, and stores the results. |
-| `finalize` | The run's health is computed and stored; evaluation records past their retention are removed. |
+| `resolve` | What the control repo's [policies and exemptions](policies.md) make of the stored results: each result's enforcement, weight and the status that counts; results of recipes that no longer apply are retired; findings are opened and closed; scores are computed. Only repositories with new results are visited — or all of them, when policies, exemptions or scoring changed, or an exemption expired. Nothing is evaluated here. |
+| `finalize` | The run's health is computed and stored, and the day's figures are written: every repository's score, every group's, every recipe's compliance. A later run on the same day replaces them. Evaluation records past their retention are removed. |
 
 A result is evaluated again when something it declared to depend on changed: the repository's
 head commit (`content`), its settings (`settings`), the organization's members and teams
@@ -53,7 +54,10 @@ comes due while another is still in progress is recorded as `skipped` and not ma
 | `repositories.planned` | Repositories that had work to do in this run. |
 | `repositories.evaluated` / `failed` | Of those, how many were completed, and how many were given up — see below. |
 | `repositories.carriedForward` | Repositories with nothing to do. |
-| `pairs` | The same in (repository, recipe) pairs: `total`, `stale`, `carriedForward`. |
+| `pairs` | The same in (repository, recipe) pairs: `total`, `stale`, `carriedForward`, and `retired` — results removed because policies no longer apply the recipe there. |
+| `scores` | Repositories `scored`, and `unscored` — in scope, with no enforced recipe that passed or failed. |
+| `findings` | Findings `opened` and `closed` by this run, and of those opened, `regressions`. |
+| `exemptions` | Exemptions `defined` in the control repo and `active` today; `begun` and `ended` in this run. |
 | `downloads` | Repository archives fetched. |
 | `evaluations` | Evaluations made, by status. |
 | `errors` | Evaluations that ended in `error`, by kind. |

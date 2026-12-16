@@ -6,7 +6,8 @@ export function configFile(): string {
   return `# Lanterna Rubra control repo.
 #
 # This file marks the root of the control repo: \`lr\` looks for it in the current directory
-# and its parents. Recipes live under recipes/, templates for fixes under templates/.
+# and its parents. Recipes live under recipes/, policies under policies/, exemptions under
+# exemptions/, templates for fixes under templates/.
 #
 # Everything below the first two lines configures the server and is optional: none of it is
 # needed to write, test and run recipes locally. See docs/configuration.md.
@@ -21,6 +22,41 @@ kind: Config
 # schedule:
 #   cron: "0 1 * * *"
 #   timezone: UTC
+`;
+}
+
+export interface PolicyScaffold {
+  name: string;
+  priority: number;
+  description?: string;
+  entries: Array<{ id: string; enforcement: string }>;
+}
+
+/** A policy file to start from: every repository, the given recipes. */
+export function policyFile(scaffold: PolicyScaffold): string {
+  return `# yaml-language-server: $schema=https://raw.githubusercontent.com/lanterna-rubra/lanterna-rubra/main/packages/declarative/schema/policy.schema.json
+#
+# A policy says which recipes apply to which repositories, and how much they count.
+#
+#   enforcement: enforced   counts in the repository's score
+#                advisory   evaluated and shown, outside the score — where a new standard starts
+#                off        not evaluated here, even if a policy of lower priority applies it
+#
+# Where two policies that match a repository mention the same recipe, the one with the higher
+# priority decides. A recipe no matching policy mentions is not evaluated.
+apiVersion: lanterna-rubra/v1
+kind: Policy
+metadata:
+  name: ${scaffold.name}
+  priority: ${scaffold.priority}${scaffold.description ? `\n  description: ${scaffold.description}` : ""}
+spec:
+  # Every repository. To narrow it down:
+  # selector:
+  #   attributes: { visibility: public, topics: [service, library] }
+  #   exclude:
+  #     - repo: "github:your-organization/sandbox-*"
+  recipes:
+${scaffold.entries.map((entry) => `    - id: ${entry.id}\n      enforcement: ${entry.enforcement}`).join("\n")}
 `;
 }
 
@@ -82,6 +118,8 @@ The Lanterna Rubra control repo: the recipes this organization checks its reposi
 \`\`\`
 lanterna-rubra.yml   marks the root of the control repo
 recipes/             one directory per recipe: recipe.yml or recipe.ts, its test, its fixtures
+policies/            which recipes apply to which repositories, and how much they count
+exemptions/          repositories excused from a recipe, with a reason and an end date
 templates/           Handlebars templates used by fixes
 \`\`\`
 
@@ -91,8 +129,9 @@ templates/           Handlebars templates used by fixes
 bun install                                   # once: installs the recipe SDK
 lr recipe new my-recipe --yaml                # scaffold a recipe (omit --yaml for TypeScript)
 lr test                                       # run every recipe's tests
-lr validate                                   # check the whole catalog
-lr run --repo ../some-checkout                # evaluate a repository on this machine
+lr policy new my-policy --recipe my-recipe    # apply it: advisory first, enforced when ready
+lr validate                                   # check the catalog, the policies and the exemptions
+lr run --repo ../some-checkout                # evaluate a repository on this machine, with its score
 lr fix --repo ../some-checkout --recipe <id>  # show the fix a recipe proposes (add --apply to write it)
 \`\`\`
 

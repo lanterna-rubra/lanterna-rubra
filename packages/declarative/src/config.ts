@@ -54,6 +54,31 @@ const execution = z.strictObject({
     .describe("How often a job is tried before its repository is given up for the run."),
 });
 
+const scoring = z.strictObject({
+  weights: z
+    .strictObject({
+      critical: z.number().min(0).default(10),
+      high: z.number().min(0).default(5),
+      medium: z.number().min(0).default(2),
+      low: z.number().min(0).default(1),
+    })
+    .prefault({})
+    .describe("What a recipe weighs in the score, by its severity. A policy can give a recipe its own weight."),
+  grades: z
+    .strictObject({
+      A: z.number().min(0).max(100).default(90),
+      B: z.number().min(0).max(100).default(75),
+      C: z.number().min(0).max(100).default(60),
+      D: z.number().min(0).max(100).default(40),
+    })
+    .prefault({})
+    .describe("The lowest score of each grade. Anything below D is an F."),
+  criticalCap: z
+    .enum(["A", "B", "C", "D", "F", "none"])
+    .default("C")
+    .describe('The best grade of a repository that fails a critical recipe. "none" turns the cap off.'),
+});
+
 export const configurationDocument = z.strictObject({
   apiVersion: z.literal(API_VERSION),
   kind: z.literal("Config"),
@@ -63,6 +88,25 @@ export const configurationDocument = z.strictObject({
   catalog: z.strictObject({ standard: z.boolean().default(true).describe("Whether the standard catalog is evaluated.") }).prefault({}),
   execution: execution.prefault({}),
   retention: z.strictObject({ evaluationDays: z.number().int().min(1).default(90) }).prefault({}),
+  scoring: scoring.prefault({}),
+  exemptions: z
+    .strictObject({
+      maxDays: z
+        .number()
+        .int()
+        .min(1)
+        .default(180)
+        .describe("The longest an exemption may still have to run. Permanent ones are not limited."),
+    })
+    .prefault({}),
+  rollups: z
+    .strictObject({
+      dimensions: z
+        .array(z.string().min(1))
+        .default([])
+        .describe("Attributes that scores are also rolled up by, next to connection, organization and visibility."),
+    })
+    .prefault({}),
   circuitBreaker: z
     .strictObject({
       errorRatio: z
@@ -131,6 +175,10 @@ export function parseConfiguration(text: string, file = "lanterna-rubra.yml"): C
   });
   if (!isValidTimeZone(parsed.data.schedule.timezone)) {
     issues.push({ path: "schedule.timezone", message: `"${parsed.data.schedule.timezone}" is not a known time zone` });
+  }
+  const { A, B, C, D } = parsed.data.scoring.grades;
+  if (!(A > B && B > C && C > D && D > 0)) {
+    issues.push({ path: "scoring.grades", message: "must descend from A to D, each above 0" });
   }
   if (!isValidCron(parsed.data.schedule.cron)) {
     issues.push({ path: "schedule.cron", message: `"${parsed.data.schedule.cron}" is not a five-field cron expression` });

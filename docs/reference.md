@@ -1,9 +1,10 @@
 # Reference
 
-Recipes, the declarative format, the test helpers and the `lr` command line, as of milestone
-M1. The same recipes run on a local checkout with `lr` and, every night, on a server; for the
-server see [Installation](installation.md), [Configuration](configuration.md),
-[Operations](operations.md) and [the API](api.md).
+Recipes, the declarative format, the test helpers and the `lr` command line. The same recipes
+run on a local checkout with `lr` and, every night, on a server; for the server see
+[Installation](installation.md), [Configuration](configuration.md),
+[Operations](operations.md) and [the API](api.md). Which recipes apply to which repositories,
+and what a score is, is in [Policies, exemptions and scores](policies.md).
 
 - [Recipes](#recipes) · [Results](#results) · [Applicability](#applicability) ·
   [Dependencies](#dependencies) · [Parameters](#parameters)
@@ -391,8 +392,11 @@ String values may refer to `{{params.<name>}}` and `{{repo.<field>}}`. A value t
 one reference keeps the parameter's type.
 
 A JSON Schema for editors is published at
-[`packages/declarative/schema/recipe.schema.json`](../packages/declarative/schema/recipe.schema.json).
-Errors name the file, the YAML path and the line.
+[`packages/declarative/schema/recipe.schema.json`](../packages/declarative/schema/recipe.schema.json);
+next to it are the schemas of [policies](../packages/declarative/schema/policy.schema.json),
+[exemptions](../packages/declarative/schema/exemption.schema.json) and
+[`lanterna-rubra.yml`](../packages/declarative/schema/config.schema.json). Errors name the
+file, the YAML path and the line.
 
 ### Checks
 
@@ -556,16 +560,17 @@ parents. Without one, `lr run` and `lr fix` use the standard catalog alone.
 
 | Command | What it does |
 |---|---|
-| `lr init [dir] [--force] [--sdk <dir>]` | Create a control repo with one worked example. |
-| `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. |
-| `lr run [--repo <path\|url>] [--recipe <id>]…` | Evaluate a checkout, or a repository at GitHub. `--recipe` narrows to a recipe and what it depends on. |
+| `lr init [dir] [--force] [--sdk <dir>]` | Create a control repo with one worked example and a baseline policy. |
+| `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. Where `policies/baseline.yml` exists, the recipe is added to it as advisory. |
+| `lr policy new <name> [--recipe <id>]… [--enforcement advisory\|enforced] [--priority <n>]` | Write a policy for the named recipes — or, without `--recipe`, for those no policy mentions yet. |
+| `lr run [--repo <path\|url>] [--recipe <id>]… [--all-recipes]` | Evaluate a checkout, or a repository at GitHub, under the control repo's [policies and exemptions](policies.md), and score it. `--recipe` narrows to a recipe and what it depends on; `--all-recipes` evaluates the whole catalog, whatever the policies apply. |
 | `lr fix --recipe <id> [--repo <path\|url>] [--apply]` | Show the verified fix as a diff; write it with `--apply` (checkouts only). |
 | `lr test [id]… [-- <bun test options>]` | Run recipe tests; exits with the test runner's code. |
-| `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults and templates. Reports every problem at once. |
+| `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults, templates, policies and exemptions. Reports every problem at once. |
 | `lr server status` | What a server is doing: its run, workers, queue and inventory. |
 | `lr server run [--full] [--wait]` | Ask a server to start a run. |
 | `lr server rescan <owner>/<name> [--wait]` | Ask a server to evaluate one repository again. |
-| `lr server results <owner>/<name> [--status <status>]…` | A repository's results as the server has them. |
+| `lr server results <owner>/<name> [--status <status>]…` | A repository's results and score as the server has them. |
 
 Options shared by `run` and `fix`:
 
@@ -599,21 +604,22 @@ organization's members leaves the recipes that need them skipped, and says so.
 | Code | `lr run` | `lr fix` | `lr validate` |
 |---|---|---|---|
 | 0 | Nothing failed or errored | Fix shown or applied, or nothing to fix | No problems |
-| 1 | At least one recipe failed | — | Problems found |
+| 1 | At least one enforced recipe failed | — | Problems found |
 | 2 | At least one recipe errored, or a recipe could not be loaded | The fix was rejected, or the recipe could not be evaluated | — |
 | 3 | Usage error | Usage error | Usage error |
 
 ## JSON output
 
 `--format json` is available on `run`, `fix` and `validate`. Every document carries
-`schemaVersion` (currently `1`) and `command`. Fields are only ever added within a schema
-version.
+`schemaVersion` (currently `2`) and `command`. Fields are only ever added within a schema
+version. Version 2 came with policies: in `lr run`, `status` became the status that counts,
+next to the new `rawStatus`.
 
 `lr run --format json`:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "command": "run",
   "repository": {
     "path": "/work/some-service",
@@ -628,6 +634,8 @@ version.
   },
   "controlRepo": "/work/acme-standards",
   "catalogIssues": [],
+  "policyIssues": [],
+  "policies": ["baseline"],
   "results": [
     {
       "recipeId": "changelog-exists",
@@ -637,6 +645,11 @@ version.
       "category": "documentation",
       "docsUrl": null,
       "status": "fail",
+      "rawStatus": "fail",
+      "enforcement": "advisory",
+      "weight": 1,
+      "policy": "baseline",
+      "exemption": null,
       "message": "No CHANGELOG.md found at the repository root.",
       "evidence": [{ "path": "CHANGELOG.md", "detail": "not found" }],
       "evidenceTruncated": false,
@@ -650,12 +663,32 @@ version.
   "skipped": [
     { "recipeId": "codeowners-members-valid", "title": "Everyone in CODEOWNERS is a current member of the organization", "reason": "input_unavailable", "missingInputs": ["org"] }
   ],
-  "summary": { "pass": 0, "fail": 1, "error": 0, "blocked": 0, "not_applicable": 0, "skipped": 1 }
+  "summary": { "pass": 0, "fail": 1, "error": 0, "blocked": 0, "not_applicable": 0, "exempt": 0, "skipped": 1 },
+  "score": {
+    "score": null,
+    "grade": null,
+    "capped": false,
+    "passedWeight": 0,
+    "failedWeight": 0,
+    "criticalFailures": 0,
+    "enforced": { "pass": 0, "fail": 0, "not_applicable": 0, "blocked": 0, "exempt": 0, "error": 0 },
+    "advisory": { "pass": 0, "fail": 1, "not_applicable": 0, "blocked": 0, "exempt": 0, "error": 0 }
+  }
 }
 ```
 
-`status` is one of `pass`, `fail`, `not_applicable`, `blocked`, `error`. `error`, when present,
-is `{ "kind": "exception" | "timeout" | "invalid_result" | "invalid_params", "message": "…" }`.
+`rawStatus` is what the recipe found: one of `pass`, `fail`, `not_applicable`, `blocked`,
+`error`. `status` is what counts: the same, or `exempt` where an active exemption covers a
+`pass` or a `fail`; `exemption` then holds its `id`, `reason`, `permanent`, and `ticket` and
+`expires` when it has them. `enforcement` is `enforced` or `advisory`, and `null` for a recipe
+that no policy applies — one that was evaluated because another depends on it, or because
+`--recipe` asked for it; `weight` and `policy` are `null` with it. `policies` names the
+policies that match the repository, lowest priority first, and is empty when the control repo
+has none. `score` is `null` with `--recipe`; inside it, `score` and `grade` are `null` when
+nothing enforced has passed or failed. `policyIssues` has the shape of `issues` below.
+
+`error`, when present, is
+`{ "kind": "exception" | "timeout" | "invalid_result" | "invalid_params", "message": "…" }`.
 Results and skipped recipes are sorted by id. Apart from `durationMs`, two runs on the same
 checkout with the same catalog produce identical output.
 
@@ -663,7 +696,7 @@ checkout with the same catalog produce identical output.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "command": "fix",
   "recipeId": "changelog-exists",
   "status": "fixed",
@@ -683,7 +716,7 @@ document has `reason` and an empty `changes`. `action` is `create`, `modify` or 
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "command": "validate",
   "controlRepo": "/work/acme-standards",
   "valid": false,
@@ -700,6 +733,28 @@ document has `reason` and an empty `changes`. `action` is `create`, `modify` or 
       "hasFix": true
     }
   ],
+  "policies": [
+    {
+      "name": "baseline",
+      "priority": 0,
+      "file": "policies/baseline.yml",
+      "selector": {},
+      "recipes": [{ "id": "changelog-exists", "enforcement": "advisory", "params": null, "weight": null, "fixMode": "manual" }]
+    }
+  ],
+  "implicitPolicy": false,
+  "exemptions": [
+    {
+      "id": "docs-changelog",
+      "recipe": "changelog-exists",
+      "repos": ["github:acme/docs-*"],
+      "reason": "Generated sites have no releases.",
+      "ticket": null,
+      "expires": "2027-03-31",
+      "permanent": false,
+      "file": "exemptions/docs.yml"
+    }
+  ],
   "issues": [
     { "severity": "error", "code": "unknown_dependency", "recipeId": "a", "file": "recipes/a.yml", "message": "Recipe \"a\" depends on \"b\", which is not in the catalog" }
   ]
@@ -709,7 +764,11 @@ document has `reason` and an empty `changes`. `action` is `create`, `modify` or 
 `kind` is `code`, `yaml` or `standard`; `origin` is `local` or `standard`. Issue codes:
 `invalid_config`, `load_failed`, `duplicate_id`, `unknown_dependency`, `dependency_cycle`,
 `invalid_param_defaults`, `missing_template`, `dependencies_not_installed`, and the warning
-`shadows_standard`.
+`shadows_standard`. For policies and exemptions: `invalid_policy`, `invalid_exemption`,
+`duplicate_policy`, `priority_tie`, `unknown_recipe`, `invalid_params`, `dependency_off`,
+`duplicate_exemption`, `exemption_too_long`, and the warnings `exemption_expired` and
+`recipe_not_applied`. `implicitPolicy` is `true` when the control repo has no `policies/`:
+every recipe is then enforced on every repository.
 
 ## A checkout and a commit
 
@@ -738,8 +797,8 @@ that is not committed, or not on the default branch.
   interrupt a recipe stuck in a synchronous loop. On the server every repository is evaluated
   in a separate process ([isolation levels](operations.md#isolation-levels)).
 - **GitHub only.** Azure DevOps arrives in a later milestone.
-- **No policies.** Every recipe in the catalog is evaluated on every repository in scope, with
-  its default parameters (locally: unless `--params` says otherwise). Enforcement levels,
-  exemptions and scoring arrive in M2.
+- **Policies and exemptions are files in the control repo.** They cannot be created through
+  the API, and there is no web UI yet; see the
+  [limits of policies](policies.md#limits-of-this-version).
 - **No pull requests.** A fix can be shown and applied to a working tree; delivery as a pull
   request arrives in M3. The server never writes to a repository.

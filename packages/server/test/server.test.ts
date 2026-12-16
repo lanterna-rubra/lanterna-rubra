@@ -140,6 +140,17 @@ describe("an installation in front of the GitHub API", () => {
       "get /runs/{id}": { path: `/runs/${runId}` },
       "get /evaluations": { path: `/evaluations?runId=${runId}&limit=5` },
       "get /audit-log": { path: "/audit-log" },
+      "get /policies": { path: "/policies" },
+      "get /repositories/{id}/policies": { path: `/repositories/${repositoryId}/policies` },
+      "get /exemptions": { path: "/exemptions?state=active&state=expiring" },
+      "get /repositories/{id}/trend": { path: `/repositories/${repositoryId}/trend` },
+      "get /rollups": { path: "/rollups?limit=5" },
+      "get /rollups/{dimension}/trend": { path: "/rollups/organization/trend?value=acme" },
+      "get /recipes/{id}/trend": { path: "/recipes/has-readme/trend" },
+      "get /annotations": { path: "/annotations" },
+      "get /movers": { path: "/movers?limit=3" },
+      "get /attributes": { path: "/attributes" },
+      "get /findings": { path: "/findings?severity=medium&severity=high&minAgeDays=0&attribute=org:acme&limit=5" },
     };
     const document = openApiDocument() as { paths: Record<string, Record<string, { responses: Record<string, unknown> }>> };
     // The contract test covers the whole route table: a new endpoint without a sample fails here.

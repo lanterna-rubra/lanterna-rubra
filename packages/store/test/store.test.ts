@@ -103,9 +103,9 @@ describe("migrations", () => {
   test("a fresh database reports what it is missing, and concurrent migrators do not collide", async () => {
     const fresh = await testDatabase({ migrate: false });
     try {
-      expect(await pendingMigrations(fresh.db)).toEqual(["0001_initial"]);
+      expect(await pendingMigrations(fresh.db)).toEqual(["0001_initial", "0002_governance"]);
       const outcomes = await Promise.all([migrate(fresh.db), migrate(fresh.db), migrate(fresh.db)]);
-      expect(outcomes.flatMap((outcome) => outcome.applied)).toEqual(["0001_initial"]);
+      expect(outcomes.flatMap((outcome) => outcome.applied)).toEqual(["0001_initial", "0002_governance"]);
       expect(await pendingMigrations(fresh.db)).toEqual([]);
     } finally {
       await fresh.close();
@@ -189,6 +189,7 @@ describe("catalog versions", () => {
       digest: "catalog-digest",
       config: { schedule: { cron: "0 1 * * *" } },
       issues: [{ severity: "warning", code: "shadows_standard", message: "m" }],
+      governance: { implicit: true, policies: [], exemptions: [] },
       engineVersion: "0.1.0",
       recipes: [
         {

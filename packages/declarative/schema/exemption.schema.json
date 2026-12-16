@@ -1,0 +1,141 @@
+{
+  "$id": "https://lanterna-rubra/schemas/exemption.schema.json",
+  "title": "Lanterna Rubra exemption",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "lanterna-rubra/v1"
+    },
+    "kind": {
+      "type": "string",
+      "const": "Exemption"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Keeps the exemption's identity when its target changes."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "recipe": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+        },
+        "repos": {
+          "anyOf": [
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "Every attribute must match. A list means any of its values.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "exclude": {
+                  "description": "Repositories that are left out whatever their attributes.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "<provider>:<owner>/<name>; globs are allowed."
+                      }
+                    },
+                    "required": [
+                      "repo"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "description": "Which repositories this is about. Empty means all of them."
+            }
+          ],
+          "description": "A list of <provider>:<owner>/<name> references (globs allowed), or a selector."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why. Shown wherever the exemption is."
+        },
+        "ticket": {
+          "type": "string"
+        },
+        "expires": {
+          "description": "The last day the exemption applies, YYYY-MM-DD. Required unless permanent.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {}
+          ]
+        },
+        "permanent": {
+          "default": false,
+          "description": "No expiry. Reported separately.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "recipe",
+        "repos",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "spec"
+  ],
+  "additionalProperties": false
+}

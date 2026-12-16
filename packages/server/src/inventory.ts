@@ -1,6 +1,7 @@
 import {
   directoryHash,
   exclusionReason,
+  noOwners,
   providerMetadataAttributes,
   type ProviderRepository,
   repoDescriptorHash,
@@ -26,12 +27,13 @@ export interface InventoryResult {
   directoryError?: string;
 }
 
-function toUpsert(
+async function toUpsert(
+  deps: CoreDeps,
   provider: ScmProvider,
   connection: ConnectionRef,
   repository: ProviderRepository,
   exclusions: ScopeExclusions,
-): RepositoryUpsert {
+): Promise<RepositoryUpsert> {
   const attributes = providerMetadataAttributes.resolve(repository, { id: connection.id, organization: connection.organization });
   const info = repoInfoOf(provider.id, repository, attributes);
   const row: RepositoryUpsert = {
@@ -51,6 +53,8 @@ function toUpsert(
     settingsHash: settingsHash(repository.settings),
     descriptorHash: repoDescriptorHash(info),
     excludedReason: exclusionReason(repository, exclusions),
+    // Owners are not part of what a recipe sees, so they change no fingerprint.
+    owners: await (deps.ownership ?? noOwners).resolve(repository, { id: connection.id, organization: connection.organization }),
   };
   if (repository.defaultBranch !== undefined) row.defaultBranch = repository.defaultBranch;
   if (repository.headSha !== undefined) row.headSha = repository.headSha;
@@ -87,7 +91,7 @@ export async function syncConnection(
   const result: InventoryResult = { connectionId: connection.id, repositories: 0, inScope: 0, deleted: 0, requests: {} };
   try {
     for await (const page of provider.listRepositories()) {
-      const rows = page.map((repository) => toUpsert(provider, connection, repository, exclusions));
+      const rows = await Promise.all(page.map((repository) => toUpsert(deps, provider, connection, repository, exclusions)));
       await upsertRepositories(deps.db, connection.id, rows, seenAt);
       result.repositories += rows.length;
       result.inScope += rows.filter((row) => row.excludedReason === null).length;
@@ -122,6 +126,6 @@ export async function syncRepository(
 ): Promise<boolean> {
   const repository = await provider.getRepository(fullName);
   if (!repository) return false;
-  await upsertRepositories(deps.db, connection.id, [toUpsert(provider, connection, repository, exclusions)], new Date());
+  await upsertRepositories(deps.db, connection.id, [await toUpsert(deps, provider, connection, repository, exclusions)], new Date());
   return true;
 }

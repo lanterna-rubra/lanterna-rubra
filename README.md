@@ -4,12 +4,13 @@ Repository hygiene as code. An organization writes its standards as small, teste
 a check, and optionally a fix — and Lanterna Rubra runs them across every repository it owns,
 scores the results, tracks them over time and proposes fixes as pull requests.
 
-> **Status: milestone M1.** What exists today: the authoring experience — the recipe SDK, the
-> declarative (YAML) format, the `lr` command line, the first standard recipes — and a server
-> that evaluates a GitHub organization every night, re-evaluating only what changed, and serves
-> the results through a REST API. Read-only: it opens no pull requests. Scoring, policies, the
-> web UI, fix pull requests and Azure DevOps are designed in [docs/SPEC.md](docs/SPEC.md) and
-> not built yet.
+> **Status: milestone M2, in progress.** What exists today: the authoring experience — the
+> recipe SDK, the declarative (YAML) format, the `lr` command line, the first standard recipes —
+> and a server that evaluates a GitHub organization every night, re-evaluating only what
+> changed, and serves the results through a REST API. In the working tree, not yet released:
+> policies, exemptions, scores, findings and trends, in `lr` and in the API. Read-only: it opens
+> no pull requests. Sign-in, the web UI, fix pull requests and Azure DevOps are designed in
+> [docs/SPEC.md](docs/SPEC.md) and not built yet.
 
 ## What it looks like
 
@@ -58,6 +59,8 @@ Writing recipes:
   against a repository on your machine.
 - **[Reference](docs/reference.md)** — recipes, the context API, the declarative format, test
   helpers, the command line and its JSON output.
+- **[Policies, exemptions and scores](docs/policies.md)** — which recipes apply to which
+  repositories, how a standard is rolled out, how a repository is excused, what the score is.
 - **[Example control repo](examples/control-repo)** — a small, complete set of recipes.
 
 Running the server, which evaluates a whole GitHub organization every night:
@@ -71,7 +74,7 @@ The project:
 
 - **[Specification and architecture](docs/SPEC.md)** — the whole product, including what is not
   built yet. [M0 tasks and status](docs/m0-tasks.md); [M1 tasks and status](docs/m1-tasks.md);
-  [M2 tasks](docs/m2-tasks.md).
+  [M2 tasks and status](docs/m2-tasks.md).
 
 ## Repository layout
 

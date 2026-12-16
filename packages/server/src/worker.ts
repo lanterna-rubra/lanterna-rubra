@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 
 import {
+  calendarDay,
   canCarryForward,
   type ContentSource,
   type ContextTransport,
@@ -19,6 +20,7 @@ import {
   runInSandbox,
   type SandboxJob,
   type SandboxProcess,
+  type Status,
   type TrustedRecipeInfo,
 } from "@lanterna-rubra/core";
 import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
@@ -44,7 +46,7 @@ import {
 import { BrokerRefusedError, PACED } from "./broker.ts";
 import type { CoreDeps, ProviderKit, TokenBroker } from "./deps.ts";
 import { type IsolationLevel, type SandboxLauncher, spawnSandbox, verifyIsolation } from "./isolation.ts";
-import { ALL_INPUTS, closureOf, dependentsOf, fingerprints, type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
+import { ALL_INPUTS, closureOf, dependentsOf, fingerprints, govern, type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
 import { ENGINE_VERSION } from "./version.ts";
 
 export interface WorkerDeps extends CoreDeps {
@@ -64,6 +66,8 @@ export interface WorkerOptions {
   heartbeatMs?: number;
   /** Start sandbox processes some other way. For tests. */
   spawn?: () => SandboxProcess | Promise<SandboxProcess>;
+  /** The time results are stamped with. The system clock, unless a test moves time. */
+  now?: () => Date;
 }
 
 interface LoadedCatalog {
@@ -231,23 +235,30 @@ export class Worker {
     }
     const jobLog = log.child({ repository: repository.full_name });
     const headSha = job.payload.headSha;
+    // The same resolution the planner made: which recipes are evaluated here, with which parameters.
+    const repo = repoInfoFromRow(connection.provider, repository, headSha);
+    const resolved = plan.resolve(repo);
+    const exemptions = plan.exemptionIndex.for(repo, calendarDay(run.clock, config.schedule.timezone));
     const current = fingerprints(
       plan,
       { headSha, settingsHash: repository.settings_hash, directoryHash: connection.directory_hash, clock: run.clock },
       repository.descriptor_hash,
+      resolved,
     );
     const stored = (await loadStates(db, [repository.id])).get(repository.id) ?? new Map<string, { fingerprint: string; status: string }>();
 
     // A suspended recipe is left alone for the rest of the run, and so is whatever is built on it.
     const suspended = dependentsOf(plan, await suspendedRecipes(db, run.id));
-    const requested =
-      job.payload.recipes === "all" ? plan.recipes.map((recipe) => recipe.id) : job.payload.recipes.filter((id) => plan.byId.has(id));
+    const requested = job.payload.recipes === "all" ? resolved.ids : job.payload.recipes.filter((id) => resolved.members.has(id));
     let stale = requested.filter((id) => !suspended.has(id));
 
-    const write = (recipeId: string, fields: Omit<ResultWrite, "recipeId" | "recipeDigest" | "fingerprint">): ResultWrite => ({
+    const write = (recipeId: string, fields: Omit<ResultWrite, "recipeId" | "recipeDigest" | "fingerprint" | "governed">): ResultWrite => ({
       recipeId,
       recipeDigest: plan.byId.get(recipeId)?.digest ?? "",
       fingerprint: current.get(recipeId) ?? "",
+      // What counts is stored with what was found, so that an exempted pair does not look
+      // failing between this write and the effective-status stage.
+      governed: govern(plan, resolved, exemptions, config.scoring, recipeId, fields.status as Status),
       ...fields,
     });
     const failed = (recipeId: string, kind: ErrorKind, message: string) =>
@@ -342,14 +353,14 @@ export class Worker {
       if (evaluate.length > 0) {
         const transports = new Map<string, ContextTransport>();
         const sandboxJob: SandboxJob = {
-          repo: repoInfoFromRow(connection.provider, repository, headSha),
+          repo,
           recipes: evaluate.map((recipe) =>
             recipe.stored.source === undefined
               ? { id: recipe.id, kind: recipe.stored.kind }
               : { id: recipe.id, kind: recipe.stored.kind, source: recipe.stored.source },
           ),
           select: evaluate.map((recipe) => recipe.id),
-          params: {},
+          params: resolved.params,
           known: {},
           now: run.clock.toISOString(),
           timeoutMs: limits.recipeTimeoutSeconds * 1000,
@@ -447,7 +458,14 @@ export class Worker {
       const suspendedNow = await db.transaction().execute(async (tx) => {
         const held = buried === undefined ? await completeJob(tx, job.id, this.id, summary) : await buryJob(tx, job.id, this.id, buried);
         if (!held) throw new LeaseLostError();
-        await writeResults(tx, { runId: run.id, jobId: job.id, repositoryId: repository.id, headSha, at: new Date(), results: writes });
+        await writeResults(tx, {
+          runId: run.id,
+          jobId: job.id,
+          repositoryId: repository.id,
+          headSha,
+          at: this.options.now?.() ?? new Date(),
+          results: writes,
+        });
         return recordRecipeStats(tx, run.id, stats, config.circuitBreaker);
       });
       this.completed++;

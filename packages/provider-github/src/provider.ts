@@ -30,7 +30,11 @@ export interface GitHubProviderOptions {
   owner: string;
   auth: GitHubAuth;
   apiUrl?: string;
-  /** Repositories per inventory query. One query costs about `3 × pageSize / 100` points. */
+  /**
+   * Repositories per inventory query; 50 unless set. GitHub answers in about 90 ms per
+   * repository and gives up after 10 seconds, so 100 — the most it accepts — fails now and
+   * then. A query that fails is repeated with half as many.
+   */
   pageSize?: number;
   fetch?: typeof fetch;
   onRateLimit?: GitHubClientOptions["onRateLimit"];
@@ -79,7 +83,7 @@ export class GitHubProvider implements ScmProvider {
 
   constructor(private readonly options: GitHubProviderOptions) {
     this.owner = options.owner;
-    this.pageSize = Math.min(100, Math.max(1, options.pageSize ?? 100));
+    this.pageSize = Math.min(100, Math.max(1, options.pageSize ?? 50));
     const auth = options.auth;
     this.client = new GitHubClient({
       apiUrl: options.apiUrl,
@@ -121,12 +125,26 @@ export class GitHubProvider implements ScmProvider {
   async *listRepositories(): AsyncGenerator<ProviderRepository[], void> {
     const properties = await this.customProperties();
     let after: string | null = null;
+    let first = this.pageSize;
     for (;;) {
-      const page: InventoryPage = await this.client.graphql<InventoryPage>("inventory.page", INVENTORY_QUERY, {
-        owner: this.owner,
-        first: this.pageSize,
-        after,
-      });
+      let page: InventoryPage;
+      try {
+        // One retry at this size, for a failure that has nothing to do with the query.
+        page = await this.client.graphql<InventoryPage>(
+          "inventory.page",
+          INVENTORY_QUERY,
+          { owner: this.owner, first, after },
+          { maxRetries: 1 },
+        );
+      } catch (error) {
+        // The query takes time in proportion to the repositories it asks for, and GitHub stops
+        // it after ten seconds (a 502, or errors without data). Ask for fewer, and stay there:
+        // what was slow on this page is slow on the next.
+        const tooMuch = error instanceof ProviderError && (error.status === undefined || error.status >= 500);
+        if (!tooMuch || first === 1) throw error;
+        first = Math.ceil(first / 2);
+        continue;
+      }
       if (!page.repositoryOwner) throw new ProviderError(`"${this.owner}" is not an organization or user this connection can see`, 404);
       const { nodes, pageInfo } = page.repositoryOwner.repositories;
       yield nodes

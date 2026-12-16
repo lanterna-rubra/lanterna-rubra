@@ -11,7 +11,7 @@ tried, what was observed, and the decision. V1–V4 come from SPEC §11.3, V5–
 | [V3](v3-runtime-bundles.md) | Loading recipe bundles at run time | **Passed** | Works, including bundles that carry their own copy of the SDK. |
 | [V4](v4-node-libraries.md) | pg-boss, the PostgreSQL driver and Octokit on Bun | **Superseded in part** | The PostgreSQL driver (`pg`, under Kysely) is confirmed by the whole server test suite, which runs on a real PostgreSQL 18. pg-boss and Octokit were not adopted: M1 has its own queue and its own GitHub client, for the reasons in the M1 task list. |
 | [V5](v5-archive.md) | Archive extraction on Bun, streaming and safe | **Passed** | 2 GB unpacked in 2.5 s with 71 MB of memory; hostile archives refused. |
-| [V6](v6-inventory-cost.md) | Cost of inventory and of a full run on the GitHub API | **Measured in part** | The inventory query costs 3 points per 100 repositories on the real API. A full run of 10,000 repositories fits one installation's budget by arithmetic from the published limits; not yet confirmed with a real App at that size. |
+| [V6](v6-inventory-cost.md) | Cost of inventory and of a full run on the GitHub API | **Measured in part** | A complete run with a real GitHub App on 209 repositories. The inventory query takes about 90 ms per repository and GitHub stops it at 10 seconds, so pages are 50, not 100; at 2 points a page. A full run of 10,000 repositories fits one installation's budget by arithmetic from the published limits; not yet confirmed with a real App at that size. |
 | [V7](v7-planner-scale.md) | The planner at two million pairs | **Passed** | Under 3 seconds on an untuned PostgreSQL. |
 
 [The M1 scale measurement](m1-scale.md) is the record that exit conditions Y4, Y5 and Y11 and

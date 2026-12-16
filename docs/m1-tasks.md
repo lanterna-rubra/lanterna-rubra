@@ -10,7 +10,7 @@
 
 ## 0. Status (2026-12-16)
 
-The M1 code is written. It passes type-check, the formatter's check and 500 tests, which
+The M1 code is written. It passes type-check, the formatter's check and 505 tests, which
 include a whole installation — scheduler, workers, API server, a real PostgreSQL — in front of
 a stand-in for the GitHub API, also as separate operating-system processes and from the
 compiled executable. A checked box below means exactly that: built, and held by a test or a
@@ -21,15 +21,24 @@ That first CI run found two defects that macOS had hidden, both fixed: a databas
 cut in the middle of a transaction raised an error nobody caught, and under bubblewrap recipe
 code could see one environment variable (`PWD`).
 
+**The first run against GitHub itself** — a GitHub App on an organization and a personal
+account, 209 repositories — found two more, both fixed: GitHub cannot answer the inventory
+query for 100 repositories within its own 10 seconds, so more than half of the queries failed
+and were repeated; and a repository that has `README.md` next to `readme.md` could not be
+extracted on macOS. After the fixes: 136 of 136 repositories evaluated, no errors, and a
+second run that carried all 1,904 results forward without a single download
+([V6](validations/v6-inventory-cost.md#what-a-github-app-showed)).
+
 **What nothing here has ever touched** — and so what stands between this and calling M1 done:
 
 | Not done | Why | Affects |
 |---|---|---|
-| A run against a real GitHub organization with a GitHub App | No App was available. The GraphQL inventory query alone was sent to the real API, read-only, to validate it and measure its cost. | Y1, Y5, Y12, GH10, V6 |
+| A run against a *large* GitHub organization | The live run was 209 repositories. What 10,000 cost is arithmetic from it; whether GitHub limits the creation of 10,000 tokens in an hour and a half is still unknown. | Y5, V6 |
+| The conformance suite against the real API | It runs against the stand-in only; it has no way yet to be pointed at an organization. | GH10 |
 | The sandbox from inside a container | On a GitHub-hosted Linux runner the whole server suite, hostile recipes included, passes inside bubblewrap. That runner is a virtual machine. Whether bubblewrap can create its namespaces from inside the container image, under Docker's and Kubernetes' default settings, is still untested — which is the question of V1. | PRE1, SB3 |
 | A Compose deployment, started | CI builds the image, checks that it runs as a non-root user and answers, and validates both Compose files. Nobody has run `docker compose up` to a completed run. | Y1, SRV5 |
 | CI as a required check | CI runs and is green on Linux and Windows. Making it required is a repository setting. | PRE4 |
-| Publishing to npm | Needs a release. Until then a server can build only control repos that do not depend on the SDK package — in practice, declarative recipes and code recipes without imports. | PRE3, Y3 |
+| A release that publishes by itself | Version 0.1.0 of the six packages is on npm, published by hand, and npm is set to trust the release workflow. The workflow itself has never run. The example control repo has not been built by a server yet. | PRE3, Y3 |
 | The two timed walkthroughs | Manual. | PRE5, Y13 |
 
 **Where M1 departs from this plan and from the spec.** Each is recorded in §5 (R15–R27) and
@@ -98,7 +107,7 @@ double of the GitHub API (task GH9); "live" means a real GitHub organization.
       a control repo location brings up an installation that, with no further input, builds the
       catalog, discovers the organization's repositories, evaluates all of them and serves the
       results through the API. Verified live.
-  - *Open: met against the fake GitHub API by the test suite (an `all` process, no input after start). The image builds in CI. Never done with `docker compose up`, nor against a real organization.*
+  - *Open in part: met live with a GitHub App — an `all` process started with nothing but its settings built the catalog, discovered 209 repositories, evaluated the 136 in scope and served the results. That process ran from source on macOS; `docker compose up` has never been run.*
 - [x] **Y2 — Second night costs what changed.** A run that follows a completed run, with nothing
       changed in between, executes **zero** evaluations and downloads **zero** archives.
       After a push to one repository, only that repository is evaluated; after a change to one
@@ -116,7 +125,7 @@ double of the GitHub API (task GH9); "live" means a real GitHub organization.
       and the API calls consumed per connection are recorded per run. A full run of 10,000
       repositories fits in the budget of one GitHub App installation, with the arithmetic
       written down.
-  - *Open in part: calls are recorded per run and connection, hourly budgets are obeyed, the arithmetic is in [V6](validations/v6-inventory-cost.md), and requests are paced to the per-minute limit — which is tested at small scale, while the 10,000-repository measurement ran unpaced. Not confirmed with a real App.*
+  - *Open in part: calls are recorded per run and connection, hourly budgets are obeyed, the arithmetic is in [V6](validations/v6-inventory-cost.md), and requests are paced to the per-minute limit — which is tested at small scale, while the 10,000-repository measurement ran unpaced. Confirmed with a real App on 136 repositories: the pace held the run to GitHub's per-minute limit and GitHub refused nothing. Not confirmed at 10,000.*
 - [x] **Y6 — Resilience.** Killing a worker, the scheduler, or the database connection in the
       middle of a run loses no result and repeats no completed repository; the run finishes.
       One repository that cannot be fetched and one recipe that always throws do not fail the
@@ -136,9 +145,9 @@ double of the GitHub API (task GH9); "live" means a real GitHub organization.
       authenticated and written to the audit log.
 - [x] **Y11 — Availability.** The API answers within its normal latency while a full run is in
       progress, and serves the last good data after a run fails.
-- [ ] **Y12 — No secrets at rest.** The database and the logs of a complete live run contain no
+- [x] **Y12 — No secrets at rest.** The database and the logs of a complete live run contain no
       token, private key or installation credential.
-  - *Open: holds for a complete run against the fake GitHub API (database and logs searched for every credential). No live run was made.*
+  - *Every row of every table and every log line of a complete live run were searched for installation tokens, App tokens and the private key: nothing. The test suite does the same against the stand-in on every run.*
 - [ ] **Y13 — Operable.** Following the installation guide, a person who has not seen the
       project reaches a first completed run in under an hour. (Manual; the scored dashboard of
       SPEC §9 arrives with M2.)
@@ -282,7 +291,7 @@ Changes to what M0 built. They come first because the planner and the sandbox de
   - It is what Y2–Y6 run against, and what the Azure DevOps provider will be held to in M4.
 - [ ] **GH10 — Live verification.** The conformance suite and Y1 pass against a real
       organization, run on demand, not on every pull request.
-  - *Open: needs the App and the organization of §6.*
+  - *Open in part: a complete run passed against a real organization and a personal account (Y1). The conformance suite cannot be pointed at a real organization yet.*
 
 ### CB. Catalog build
 
@@ -478,7 +487,7 @@ Spikes, written up under `docs/validations/` like V1–V4.
       the inventory query with settings, measured against a real organization and extrapolated
       to 10,000 repositories.
   - Outcome: the page size and query shape GH3 and GH4 use, and the arithmetic behind Y5.
-  - *Open in part: the query's cost was measured on the real API; the extrapolation is arithmetic. A large organization with an App was not available.*
+  - *Open in part: measured with a GitHub App on 209 repositories — cost, time (90 ms per repository, which made the page size 50 rather than 100) and the hourly budget an installation reports. The extrapolation to 10,000 is arithmetic; a large organization was not available.*
 - [x] **V7 — Planner at scale.** Two million (repository, recipe) pairs in PostgreSQL: time to
       plan, and to write a full run's results.
   - Outcome: the indexes and batch sizes ST2 and PL6 use, or a change to the storage model
@@ -544,8 +553,8 @@ Made while building M1:
 
 | Item | Blocks |
 |---|---|
-| A GitHub App with the read-only permissions of SPEC §8.3, installed on an organization that can be used for testing, and its credentials as CI secrets | GH10, V6, Y1, Y12 |
-| The first publish of the six packages by hand, and `npm trust` for each, after which CI publishes by itself ([CONTRIBUTING.md](../CONTRIBUTING.md#releasing)) | PRE3 |
+| ~~A GitHub App with the read-only permissions of SPEC §8.3, installed on an organization that can be used for testing~~ — done. Its credentials are not CI secrets, so live verification stays a thing done by hand. | GH10, V6, Y1, Y12 |
+| ~~The first publish of the six packages by hand, and `npm trust` for each~~ — done. A tag, to see CI publish by itself ([CONTRIBUTING.md](../CONTRIBUTING.md#releasing)). | PRE3 |
 | Where the container image is published (GitHub Container Registry under the organization is assumed) | SRV4 |
 | Branch protection on `main` with the CI checks required | PRE4 |
 | Confirmation of the scale target for Y4 (10,000 repositories × 200 recipes, from SPEC §9) and a machine or budget to run it on | Y4, Y5, V7 |

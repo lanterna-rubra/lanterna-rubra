@@ -38,6 +38,34 @@ select repositories, if only some are to be evaluated. The control repo must be 
 
 Repositories the App is not installed on do not exist as far as Lanterna Rubra is concerned.
 
+## Several organizations
+
+One App can serve several organizations, and personal accounts too. Create it with **Where can
+this GitHub App be installed?** set to **Any account**, install it on each of them, and name
+each as a connection in `lanterna-rubra.yml`:
+
+```yaml
+connections:
+  - id: platform
+    provider: github
+    organization: first-organization
+  - id: research
+    provider: github
+    organization: second-organization
+```
+
+- The App ID and the private key are the same for all of them. **Leave
+  `LR_GITHUB_INSTALLATION_ID` unset**: the server finds each organization's installation by
+  its name, and with the setting it would use one installation for everything.
+- GitHub's limits are counted per installation, and so are the server's: each connection has
+  its own hourly budget and its own pace.
+- An App that can be installed on any account is public: anyone can find it and install it on
+  their own account. That gives them nothing of yours, and the server reads only the
+  connections it is told about. Once it is installed elsewhere, GitHub does not let it be made
+  private again until those installations are removed.
+- A personal account is named under `organization` like any other. It has no teams and no
+  custom properties, and its owner is its only member.
+
 ## Give it to the server
 
 | Setting | Value |
@@ -78,6 +106,13 @@ For a trial, a token works in place of the App: set `LR_GITHUB_TOKEN` (or `LR_GI
 instead of the App's ID and key. The server then uses that one token for everything, and every
 worker job receives it. Use a fine-grained token with the same read-only permissions, and move
 to an App before the installation matters.
+
+## What has been verified
+
+A complete run with an App created by these steps — the five permissions above and no others,
+installed on an organization and on a personal account — read everything the standard catalog
+needs, branch protection and rulesets included, and GitHub refused nothing
+([measurements](validations/v6-inventory-cost.md#what-a-github-app-showed)).
 
 ## Changing permissions later
 

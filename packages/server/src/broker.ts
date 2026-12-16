@@ -42,6 +42,12 @@ export class Pacer {
 }
 
 /**
+ * The "resource" of a refusal that comes from the server's own pacing (`LR_PROVIDER_POINTS_PER_MINUTE`)
+ * rather than from the provider: nothing went wrong, the job is simply early.
+ */
+export const PACED = "requests per minute";
+
+/**
  * Issue the read token for the repository of a job — after checking, in the database, that the
  * job exists, is in progress and is held by the worker that asks. The worker never names a
  * repository: it gets the token for its job's repository and for no other.
@@ -61,7 +67,7 @@ export async function issueToken(db: Db, kit: ProviderKit, job: { id: number; wo
   const connection = { id: row.id, provider: row.provider, organization: row.organization, apiUrl: row.api_url };
   // The worker puts the job aside until then, and holds the connection's other jobs back too.
   const wait = pacer?.take(row.id, kit.contentCost?.(connection) ?? 1);
-  if (wait !== undefined) throw new RateLimitedError("requests per minute", wait);
+  if (wait !== undefined) throw new RateLimitedError(PACED, wait);
   return kit.provider(connection).mintToken(row.full_name);
 }
 

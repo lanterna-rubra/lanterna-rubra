@@ -139,10 +139,17 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       GH10.
   - Records what a real installation's rate-limit headers say, and whether creating a token
     per repository at volume meets a limit GitHub does not document (the open half of V6).
+  - *Done in part on 2026-12-16: a complete run with a GitHub App on 209 repositories, which
+    closed M1 Y12 and found two defects, both fixed
+    ([V6](validations/v6-inventory-cost.md#what-a-github-app-showed)). Left: a large
+    organization, and a way to point the conformance suite at a real one.*
 - [ ] **CO2 — The packages are on npm.** The first version of the six published packages by
       hand, `npm trust` for each, then one release from a tag that publishes by itself
       ([CONTRIBUTING.md](../CONTRIBUTING.md#releasing)). Closes M1 PRE3.
   - After it, the example control repo runs on a server (the open part of M1 Y3).
+  - *Done in part on 2026-12-16: version 0.1.0 of the six packages is on npm and npm trusts
+    the release workflow. Left: a release from a tag, and the example control repo on a
+    server.*
 - [ ] **CO3 — A Compose deployment, started.** `docker compose up` to a completed run, from the
       published image, following the installation guide. Closes M1 SRV5 and the Compose half
       of Y1.
@@ -465,8 +472,8 @@ Made here to make M2 well-defined. Each should be confirmed and then folded into
 
 | Item | Blocks |
 |---|---|
-| A GitHub App with the read-only permissions of SPEC §8.3 on an organization that can be used for testing (carried from M1) | CO1, Z4 live |
-| The first publish of the six packages by hand, and `npm trust` for each | CO2 |
+| An organization with thousands of repositories to run against, if one can be had. The App exists and is installed on a small one. | CO1 |
+| A tag, to try the release workflow | CO2 |
 | A tenant of Microsoft Entra ID or Okta for testing sign-in, and a client registered in it | AUT1, V9, Z8 |
 | Whether sign-in with GitHub is needed in M2 (S13). It is a separate piece of work, not a setting. | AUT1 |
 | Whether approvers of exemptions must be recorded in M2 (S7). It adds the *Pull requests: read* permission to the App. | EXM3 |

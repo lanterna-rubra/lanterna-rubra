@@ -64,6 +64,11 @@ export interface FakeGitHubOptions {
   appPublicKey?: string;
   /** Milliseconds each archive download takes, to resemble a network. */
   archiveDelayMs?: number;
+  /**
+   * The most repositories one inventory query may ask for before it is answered with a 502, as
+   * GitHub answers a query it could not finish in ten seconds.
+   */
+  inventoryTimesOutAbove?: number;
 }
 
 interface Failure {
@@ -442,6 +447,10 @@ export class FakeGitHub {
       if (body.query.includes("query Inventory")) {
         this.count("graphql.inventory");
         const first = Number(body.variables.first ?? 100);
+        if (first > (this.options.inventoryTimesOutAbove ?? Infinity)) {
+          this.count("graphql.timeout");
+          return this.json({ message: "Server Error" }, 502);
+        }
         // Three nested connections per repository: about three points per hundred repositories.
         const refused = this.charge("graphql", Math.max(1, Math.round((first * 3 + 1) / 100)));
         if (refused) return refused;

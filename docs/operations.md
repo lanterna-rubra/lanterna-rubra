@@ -185,10 +185,13 @@ downloading its files (a read). The scheduler therefore hands out tokens at a me
 
 | | Requests | At the default pace |
 |---|---|---|
-| Inventory of 10,000 repositories | 100 GraphQL queries of 3 points each, 100 requests for attributes, a handful for members and teams | under a minute |
+| Inventory of 10,000 repositories | 200 GraphQL queries of 2 points each, 100 requests for attributes, a handful for members and teams | about 15 minutes: GitHub answers in about 90 ms per repository |
 | Evaluating one repository | 1 token + 1 download = 6 points | 116 repositories a minute |
 | A night with 1,000 changed repositories | 1,000 + 1,000 | 9 minutes |
 | A full run of 10,000 repositories | 10,000 + 10,000 | 86 minutes |
+
+Every run begins with the inventory, so its time is added to each of the others — also to a
+night on which nothing changed.
 
 A full run of 10,000 repositories makes 10,000 downloads. An installation with that many
 repositories has the maximum hourly budget of 12,500 by GitHub's rule, and the per-minute pace

@@ -122,11 +122,13 @@ export class GitHubClient {
       resource?: string;
       expect?: number[];
       redirect?: "follow" | "manual" | "error";
+      /** Fewer retries than the client's own, for a caller that has something better to do than repeat itself. */
+      maxRetries?: number;
     } = {},
   ): Promise<GitHubResponse> {
     const url = path.startsWith("http") ? path : `${this.apiUrl}${path}`;
     const resource = init.resource ?? "core";
-    const maxRetries = this.options.maxRetries ?? 4;
+    const maxRetries = Math.min(init.maxRetries ?? Infinity, this.options.maxRetries ?? 4);
 
     for (let attempt = 0; ; attempt++) {
       await this.respectBudget(resource);
@@ -194,8 +196,13 @@ export class GitHubClient {
   }
 
   /** One GraphQL query. The point cost and remaining budget are read from the `rateLimit` field when the query asks for it. */
-  async graphql<T>(kind: string, query: string, variables: Record<string, unknown>): Promise<T> {
-    const response = await this.request(kind, this.graphqlUrl, { method: "POST", body: { query, variables }, resource: "graphql" });
+  async graphql<T>(kind: string, query: string, variables: Record<string, unknown>, options: { maxRetries?: number } = {}): Promise<T> {
+    const response = await this.request(kind, this.graphqlUrl, {
+      method: "POST",
+      body: { query, variables },
+      resource: "graphql",
+      ...options,
+    });
     const payload = await response.json<{
       data?: T & { rateLimit?: { limit: number; remaining: number; resetAt: string } };
       errors?: Array<{ message: string; type?: string }>;

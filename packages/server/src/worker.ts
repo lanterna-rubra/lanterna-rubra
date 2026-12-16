@@ -41,7 +41,7 @@ import {
   writeResults,
 } from "@lanterna-rubra/store";
 
-import { BrokerRefusedError } from "./broker.ts";
+import { BrokerRefusedError, PACED } from "./broker.ts";
 import type { CoreDeps, ProviderKit, TokenBroker } from "./deps.ts";
 import { type IsolationLevel, type SandboxLauncher, spawnSandbox, verifyIsolation } from "./isolation.ts";
 import { ALL_INPUTS, closureOf, dependentsOf, fingerprints, type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
@@ -316,7 +316,10 @@ export class Worker {
               error: error.message,
               refund: true,
             });
-            jobLog.warn("rate limit reached; the connection is paused", { connection: connection.id, until: error.resetAt.toISOString() });
+            const detail = { connection: connection.id, until: error.resetAt.toISOString() };
+            // The server holding itself back is the plan working; the provider saying no is news.
+            if (error.resource === PACED) jobLog.debug("the connection's budget for this minute is spent; the job waits", detail);
+            else jobLog.warn("rate limit reached; the connection is paused", detail);
             return;
           }
           const message = (error as Error).message;

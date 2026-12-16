@@ -207,7 +207,17 @@ export async function extractTarGz(
       const target = join(directory, path);
       ensureDir(dirname(target));
       // "wx": never write through something that is already there.
-      const fd = openSync(target, "wx", 0o644);
+      let fd: number;
+      try {
+        fd = openSync(target, "wx", 0o644);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        // The same path twice, or — where file names ignore case, as on macOS and Windows —
+        // `README.md` next to `readme.md`. The first one stays; the repository is still evaluated.
+        result.skipped.push({ path, reason: "another file already has this name" });
+        await input.drain(size + padding(size));
+        continue;
+      }
       try {
         await input.drain(size, (part) => {
           writeSync(fd, part);

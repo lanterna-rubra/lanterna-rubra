@@ -161,10 +161,33 @@ describe("inventory", () => {
     const provider = tokenProvider(fake);
     const repositories = await all(provider);
     expect(repositories).toHaveLength(450);
-    // 5 inventory pages of 100, 5 pages of custom properties. Nothing per repository.
-    expect(fake.requests).toEqual({ "graphql.inventory": 5, "rest.properties": 5 });
-    expect(provider.usage().requests).toEqual({ "inventory.page": 5, "inventory.properties": 5 });
+    // 9 inventory pages of 50, 5 pages of custom properties. Nothing per repository.
+    expect(fake.requests).toEqual({ "graphql.inventory": 9, "rest.properties": 5 });
+    expect(provider.usage().requests).toEqual({ "inventory.page": 9, "inventory.properties": 5 });
     expect(provider.usage().rateLimits.map((limit) => limit.resource)).toEqual(["core", "graphql"]);
+  });
+
+  test("a page GitHub cannot answer in time is asked for again with half as many repositories", async () => {
+    // Measured on the real API: about 90 ms per repository, and a 502 after ten seconds.
+    const fake = started(new FakeGitHub({ inventoryTimesOutAbove: 15 }));
+    generateEstate(fake, 60);
+    const waits: number[] = [];
+    const provider = tokenProvider(fake, { sleep: async (ms) => void waits.push(ms) });
+    const repositories = await all(provider);
+    expect(repositories).toHaveLength(60);
+    expect(new Set(repositories.map((repository) => repository.fullName)).size).toBe(60);
+    // 50 and 25 fail twice each (one retry at a size), then 13 works and is kept: 5 pages of it.
+    expect(fake.requests).toMatchObject({ "graphql.timeout": 4, "graphql.inventory": 9 });
+    expect(waits).toHaveLength(2);
+  });
+
+  test("a failure that halving cannot cure is still an error", async () => {
+    const fake = started(new FakeGitHub({ inventoryTimesOutAbove: 0 }));
+    generateEstate(fake, 3);
+    const error = await all(tokenProvider(fake, { sleep: async () => {} })).catch((caught) => caught);
+    expect(error).toMatchObject({ name: "ProviderError", status: 502, transient: true });
+    // 50, 25, 13, 7, 4, 2, 1 — twice each — and no further.
+    expect(fake.requests["graphql.timeout"]).toBe(14);
   });
 
   test("an organization the connection cannot see is an error, not an empty inventory", async () => {
@@ -259,7 +282,7 @@ describe("failures and rate limits", () => {
   test("transient failures are retried with backoff; the caller never sees them", async () => {
     const fake = started(new FakeGitHub());
     generateEstate(fake, 5);
-    fake.failNext(/POST \/graphql/, 502, 2);
+    fake.failNext(/properties/, 502, 2);
     const waits: number[] = [];
     const provider = tokenProvider(fake, { sleep: async (ms) => void waits.push(ms) });
     expect(await all(provider)).toHaveLength(5);
@@ -420,6 +443,22 @@ describe("content", () => {
       "The archive has more than 20 entries",
     );
     expect(await extractTarGz(archive(), join(scratch(), "c"))).toMatchObject({ files: 50, bytes: 50_000 });
+  });
+
+  test("two files that cannot both exist do not cost the repository its evaluation: the first stays", async () => {
+    // Found on a real repository with README.md next to readme.md, extracted where file names
+    // ignore case. The same path twice is that situation on every file system.
+    const archive = tarGz([
+      { path: "top/README.md", content: "first" },
+      { path: "top/src/a.ts", content: "a" },
+      { path: "top/README.md", content: "second" },
+      { path: "top/src/b.ts", content: "b" },
+    ]);
+    const directory = join(scratch(), "twice");
+    const result = await extractTarGz(stream(archive), directory);
+    expect(result).toMatchObject({ files: 3, skipped: [{ path: "README.md", reason: "another file already has this name" }] });
+    expect(readFileSync(join(directory, "README.md"), "utf8")).toBe("first");
+    expect(readFileSync(join(directory, "src/b.ts"), "utf8")).toBe("b");
   });
 
   test("a truncated archive is an error, not a partial repository taken for a whole one", async () => {

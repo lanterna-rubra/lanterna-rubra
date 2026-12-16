@@ -381,7 +381,9 @@ describe("pacing", () => {
     // 45 repositories are 270 points: 300 were there at the start, so nothing had to wait...
     // One token per repository, and the installation's own, which the inventory was read with.
     expect(fake.requests["app.token"]).toBe(1 + 45);
-    expect(installation.logs.some((line) => String(line.message).startsWith("rate limit reached"))).toBe(false);
+    expect(installation.logs.some((line) => String(line.message).startsWith("the connection's budget for this minute is spent"))).toBe(
+      false,
+    );
 
     // ...and a second helping right away finds the budget nearly spent, and waits for it.
     for (let index = 0; index < 45; index++) fake.push(`service-${String(index).padStart(5, "0")}`, { "CHANGES.md": "more\n" });
@@ -390,7 +392,9 @@ describe("pacing", () => {
     expect((second.health as typeof health).repositories).toMatchObject({ planned: 45, evaluated: 45, failed: 0 });
     expect((second.health as typeof health).errors).toEqual({});
     expect(fake.requests["app.token"]).toBe(1 + 90);
-    expect(installation.logs.some((line) => String(line.message).startsWith("rate limit reached"))).toBe(true);
+    expect(installation.logs.some((line) => String(line.message).startsWith("the connection's budget for this minute is spent"))).toBe(
+      true,
+    );
     // 540 points in all, 300 at the start and 20 a second after: at least 12 seconds.
     expect(Date.now() - started).toBeGreaterThan(11_000);
   }, 180_000);

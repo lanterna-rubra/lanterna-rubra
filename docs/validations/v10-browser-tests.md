@@ -20,7 +20,7 @@ page — the contrast of every piece of text against what is painted behind it.
 
 ## Observed
 
-- 20 browser tests take about 5 seconds on macOS (Apple silicon), after about 5 seconds of
+- The browser tests (22 by now) take under 10 seconds on macOS (Apple silicon), after about 5 seconds of
   building the estate. No dependency was added.
 - `click(selector)` waits for the element to be there, still and on top; it does not scroll to
   it, so the tests scroll first. `press("ArrowLeft")` is an editing command, not a key event:
@@ -42,6 +42,6 @@ page — the contrast of every piece of text against what is painted behind it.
   updated with it. If Chrome cannot start there, the fallback is `LR_BROWSER_TESTS=off` in
   that job and the macOS job for the browser tests.
 - One engine per platform: WebKit on macOS, Chrome on Linux. Firefox is not exercised.
-- Dark appearance is not rendered in a test; its colours are checked by computation.
+- The dark appearance is rendered and checked for contrast on six pages, not on every state.
 - No screen reader is driven. The tests hold what a screen reader depends on — one heading,
   landmarks, names for controls and pictures, focus moving with the page.

@@ -2,7 +2,7 @@
 import { createMemo, For, Show } from "solid-js";
 
 import { A, Async, Empty, GradeBadge, PageHeader, ScoreText, Section, SeverityBadge, Stat, TableFrame } from "../components/basics.tsx";
-import { GradeBar, Meter, TrendChart } from "../components/charts.tsx";
+import { GradeBar, Meter, ScoreRing, TrendChart } from "../components/charts.tsx";
 import { useTitle } from "../components/hooks.ts";
 import { createPaged, MoreButton } from "../components/paged.tsx";
 import type { Query } from "../lib/api.ts";
@@ -56,7 +56,9 @@ export function Overview(props: { dimension: string; value: string }) {
             <>
               <div class="hero">
                 <div class="hero-figure">
-                  <span class="hero-value">{formatScore(rollup().score)}</span>
+                  <ScoreRing score={rollup().score}>
+                    <span class="hero-value">{formatScore(rollup().score)}</span>
+                  </ScoreRing>
                   <span class="hero-label">
                     {rollup().score === null ? "No repository is scored yet" : "Score, out of 100"} · {formatDay(rollup().day)}
                   </span>
@@ -82,19 +84,21 @@ export function Overview(props: { dimension: string; value: string }) {
                 </div>
               </div>
 
-              <Section title="Score over time" note="One point per day that a run completed. A break in the line is a day without one.">
-                <TrendChart
-                  label={`Score of ${whole() ? "all repositories" : props.value} per day`}
-                  measure="Score"
-                  format={(value) => formatScore(value)}
-                  points={trend().items.map((item) => ({ day: item.day, value: item.score }))}
-                  markers={whole() ? annotations().items.map((item) => ({ day: item.day, label: annotationLabel(item) })) : []}
-                />
-              </Section>
+              <div class="split">
+                <Section title="Score over time" note="One point per day that a run completed. A break in the line is a day without one.">
+                  <TrendChart
+                    label={`Score of ${whole() ? "all repositories" : props.value} per day`}
+                    measure="Score"
+                    format={(value) => formatScore(value)}
+                    points={trend().items.map((item) => ({ day: item.day, value: item.score }))}
+                    markers={whole() ? annotations().items.map((item) => ({ day: item.day, label: annotationLabel(item) })) : []}
+                  />
+                </Section>
 
-              <Section title="Repositories by grade">
-                <GradeBar grades={rollup().grades} unscored={rollup().unscored} />
-              </Section>
+                <Section title="Repositories by grade" note="Of the repositories that have a score.">
+                  <GradeBar grades={rollup().grades} unscored={rollup().unscored} />
+                </Section>
+              </div>
 
               <Show when={findings()}>
                 {(summary) => (

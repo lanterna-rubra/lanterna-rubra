@@ -24,7 +24,7 @@ none failed, scored under the implicit policy, and every page of the web UI open
 result without an error. The owner signed in to it through GitHub.
 
 A checked box below means what it meant in M1: built, and held by a test. The code passes
-type-check, the formatter's check and 622 tests on the machine it was built on (macOS, arm64);
+type-check, the formatter's check and 623 tests on the machine it was built on (macOS, arm64);
 it has not been through CI yet — which matters most for the browser tests, whose Linux side has
 never run ([V10](validations/v10-browser-tests.md)). The tests that carry the exit conditions:
 
@@ -53,7 +53,7 @@ never run ([V10](validations/v10-browser-tests.md)). The tests that carry the ex
 | The tables of sign-in (UPG1) | Sessions have their table (migration `0003_sessions`). Managed tokens come with AUT6. |
 | Sign-in against GitHub itself (AUT9, Z8) | Against github.com with the real App, without a browser: GitHub recognises the client, refuses a wrong secret and a wrong code the way the code expects, and the revocation endpoint authenticates as expected. A whole sign-in by a person was done once, by the owner, on a local server. Membership is decided from the directory the inventory last read, so someone who joined an organization since the last run is refused until the next one. |
 | The UI's states (UI8) | All are shown in a browser test. Two of them — a suspended recipe, an in-scope repository without a score — are set up by writing to the database what the API would report, not reached through a run. |
-| The UI for everyone (UI9) | Held by tests: one heading and one main landmark per page, a name for every control and picture, focus moving with the page, a keyboard path through the charts, no sideways overflow at 375 pixels, and a contrast of at least 4.5:1 for every piece of text in the light appearance. Not held by a test: the dark appearance (its colour pairs are checked by computation, not rendered), any screen reader, and any browser engine but WebKit on macOS. |
+| The UI for everyone (UI9) | Held by tests: one heading and one main landmark per page, a name for every control and picture, focus moving with the page, a keyboard path through the charts, no sideways overflow at 375 pixels, and a contrast of at least 4.5:1 for every piece of text in the light appearance on every page. The same contrast is held in the dark appearance on six pages. Not held by a test: any screen reader, and any browser engine but WebKit on macOS. |
 | The UI at scale (UI10) | Lists of repositories, results, findings, exemptions and runs are paged. The recipes list, the groups table and a trend are asked for whole — a catalog, the values of the roll-up dimensions, up to 500 days. Nothing has been measured at the scale target (Z11). |
 | A recipe's health (UI4) | From the most recent 200 evaluation records, not all of them. |
 | A group that is an organization read through several connections (UI2) | Its figures are shown; its list of repositories is not. |
@@ -512,7 +512,7 @@ Written up under `docs/validations/` like V1–V7.
 - [ ] **V10 — Browser tests.** Driving a real browser from `bun test` in CI, without a second
       test runner.
   - Outcome: the tool, and what a view's test costs in CI time.
-  - *[On macOS](validations/v10-browser-tests.md): `Bun.WebView`, 20 tests in about 5 seconds. Open until it has run in CI on Linux.*
+  - *[On macOS](validations/v10-browser-tests.md): `Bun.WebView`, 22 tests in under 10 seconds. Open until it has run in CI on Linux.*
 - [ ] **V11 — Derivation at scale.** Deriving effective statuses, findings, scores and three
       kinds of snapshots for two million pairs in PostgreSQL, set-based.
   - Outcome: the statements and indexes RSV1 and SNP1 use, or a change to the plan before it

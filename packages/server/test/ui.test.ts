@@ -377,11 +377,11 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     await until(`document.querySelectorAll('[aria-label="Recipes applied to this repository"] tbody tr').length === 4`, "its results");
     const rows = await texts('[aria-label="Recipes applied to this repository"] tbody tr');
     // Failures first, with what was found and since when.
-    expect(rows[0]).toMatch(/^has-license ✕ Failing Enforced · baseline Missing: LICENSE Evidence \(1\) \d+ \w+ \d{4}$/);
-    expect(rows.slice(1).map((row) => row.split(" ").slice(0, 3).join(" "))).toEqual([
-      "has-ci ✓ Passing",
-      "has-codeowners ✓ Passing",
-      "has-readme ✓ Passing",
+    expect(rows[0]).toMatch(/^has-license Failing Enforced · baseline Missing: LICENSE Evidence \(1\) \d+ \w+ \d{4}$/);
+    expect(rows.slice(1).map((row) => row.split(" ").slice(0, 2).join(" "))).toEqual([
+      "has-ci Passing",
+      "has-codeowners Passing",
+      "has-readme Passing",
     ]);
     expect(await texts(".section p strong")).toContain("baseline, tier-1");
     await accessible("repository");
@@ -487,7 +487,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     await until(`document.querySelectorAll('[aria-label="Repositories where the recipe fails"] tbody tr').length === 2`, "where it fails");
     await follow(`[aria-label="Repositories where the recipe fails"] tbody tr details summary`);
     const row = await text('[aria-label="Repositories where the recipe fails"] tbody tr');
-    expect(row).toMatch(/^acme\/billing-api ✕ Failing Enforced · baseline Missing: LICENSE Evidence \(1\) .*LICENSE.* \d+ \w+ \d{4}$/);
+    expect(row).toMatch(/^acme\/billing-api Failing Enforced · baseline Missing: LICENSE Evidence \(1\) .*LICENSE.* \d+ \w+ \d{4}$/);
   }, 60_000);
 
   test("UI7, UI8: a run that was asked for is shown waiting, followed while it runs, and shown ended — without reloading", async () => {
@@ -592,6 +592,43 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
         .execute();
       await db.updateTable("repository_score").set(scored).where("repository_id", "=", ledger.id).execute();
     }
+  }, 60_000);
+
+  test("UI9: the appearance can be chosen, is kept across a reload, and the dark one reads as well as the light", async () => {
+    const settled = `document.querySelector("main h1") !== null && document.querySelector(".loading") === null`;
+    await open("/");
+    await heading("Overview");
+    await until(`document.querySelector(".hero-value") !== null`, "the overview");
+    expect(await page<string>(`getComputedStyle(document.body).backgroundColor`)).toBe("rgb(246, 247, 249)");
+    await view.click('.theme button[aria-label="Dark appearance"]');
+    await until(`document.documentElement.dataset.theme === "dark"`, "the dark appearance");
+    expect(await page<string>(`getComputedStyle(document.body).backgroundColor`)).toBe("rgb(12, 13, 16)");
+    expect(await page<string>(`document.querySelector('.theme button[aria-pressed="true"]').getAttribute("aria-label")`)).toBe(
+      "Dark appearance",
+    );
+    try {
+      // Links and buttons ease into their new colours.
+      await Bun.sleep(400);
+      await accessible("the overview, dark");
+      // A reload is a new page: the choice was kept by the browser, not by the page.
+      for (const path of ["/findings", "/repositories", "/exemptions", "/runs"]) {
+        await open(path);
+        await until(`${settled} && document.querySelector("main tbody tr") !== null`, `the page ${path}`);
+        expect([path, await page<string>(`document.documentElement.dataset.theme`)]).toEqual([path, "dark"]);
+        await accessible(`${path}, dark`);
+      }
+      await follow("main tbody th a");
+      await until(
+        `${settled} && document.querySelector(".hero-text") === null && document.querySelector("main tbody tr") !== null`,
+        "a run",
+      );
+      await accessible("a run, dark");
+    } finally {
+      await view.click(`.theme button[aria-label="Follow the system's appearance"]`);
+    }
+    await until(`document.documentElement.dataset.theme === undefined`, "the system's appearance");
+    expect(await page<string | null>(`localStorage.getItem("lr-theme")`)).toBeNull();
+    expect(await page<string>(`getComputedStyle(document.body).backgroundColor`)).toBe("rgb(246, 247, 249)");
   }, 60_000);
 
   test("UI8: an address that is no page says so, inside the frame", async () => {

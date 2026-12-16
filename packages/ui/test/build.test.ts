@@ -51,7 +51,10 @@ test("UI11: the page asks nothing of any other host, and carries no script or st
   expect(page).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
   expect(page).not.toMatch(/<style|\sstyle=/);
   const stylesheet = await Bun.file(join(outdir, assets().stylesheet)).text();
-  expect(stylesheet).not.toMatch(/@import|url\(/);
+  expect(stylesheet).not.toMatch(/@import/);
+  // The only addresses in it are small pictures written into the stylesheet itself.
+  const addresses = [...stylesheet.matchAll(/url\(\s*["']?([^"')]{0,24})/g)].map((match) => match[1] as string);
+  expect(addresses.filter((address) => !address.startsWith("data:image/svg+xml,"))).toEqual([]);
   const script = await Bun.file(join(outdir, assets().script)).text();
   // No address of another host, apart from the names of XML vocabularies, which are not fetched.
   const hosts = new Set([...script.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((match) => match[1]));

@@ -6,6 +6,7 @@ import { ApiError } from "../lib/api.ts";
 import { capitalize, formatScore, statusLabel } from "../lib/format.ts";
 import type { Enforcement, Grade, Status } from "../lib/types.ts";
 import { navigate } from "../state.ts";
+import { Icon, type IconName } from "./icons.tsx";
 
 /** A link to another page of the UI: an ordinary link that does not reload the page. */
 export function A(props: { href: string; class?: string; current?: boolean; children: JSX.Element }) {
@@ -54,7 +55,7 @@ export function Async(props: { children: JSX.Element; on?: unknown }) {
         on={props.on}
         fallback={
           <p class="loading" role="status">
-            Loading…
+            <span class="visually-hidden">Loading…</span>
           </p>
         }
       >
@@ -68,6 +69,9 @@ export function Async(props: { children: JSX.Element; on?: unknown }) {
 export function Empty(props: { title: string; children?: JSX.Element }) {
   return (
     <div class="empty">
+      <span class="empty-mark" aria-hidden="true">
+        <Icon name="inbox" size={22} />
+      </span>
       <p class="empty-title">{props.title}</p>
       <Show when={props.children}>
         <p>{props.children}</p>
@@ -118,14 +122,21 @@ export function ScoreText(props: { score: number | null | undefined }) {
   );
 }
 
-const STATUS_ICONS: Record<Status, string> = { pass: "✓", fail: "✕", not_applicable: "–", blocked: "⏸", exempt: "◇", error: "!" };
+const STATUS_ICONS: Record<Status, IconName> = {
+  pass: "check",
+  fail: "cross",
+  not_applicable: "minus",
+  blocked: "pause",
+  exempt: "shield",
+  error: "bang",
+};
 
 /** A result's status: an icon and a word, never the colour alone. */
 export function StatusBadge(props: { status: Status | string }) {
   return (
     <span class={["status", `status-${props.status}`]}>
       <span class="status-icon" aria-hidden="true">
-        {STATUS_ICONS[props.status as Status] ?? "?"}
+        <Icon name={STATUS_ICONS[props.status as Status] ?? "minus"} size={12} weight={3} />
       </span>
       {statusLabel(props.status)}
     </span>
@@ -181,7 +192,14 @@ export function PageHeader(props: {
 }) {
   return (
     <header class="page-header">
-      <Show when={props.back}>{(back) => <A href={back().href} class="back">{`← ${back().label}`}</A>}</Show>
+      <Show when={props.back}>
+        {(back) => (
+          <A href={back().href} class="back">
+            <Icon name="back" size={16} />
+            {back().label}
+          </A>
+        )}
+      </Show>
       <div class="page-header-row">
         <h1 tabindex="-1">{props.title}</h1>
         <Show when={props.actions}>

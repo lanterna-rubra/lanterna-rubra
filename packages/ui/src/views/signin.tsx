@@ -3,6 +3,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { Async, Notice } from "../components/basics.tsx";
 import { useTitle } from "../components/hooks.ts";
+import { GitHubMark } from "../components/icons.tsx";
 import { ApiError } from "../lib/api.ts";
 import { returnPath } from "../lib/routes.ts";
 import { api, loadSession, location, navigate, queryValue } from "../state.ts";
@@ -47,50 +48,59 @@ export function SignIn() {
     }
   };
   return (
-    <main id="main" class="sign-in">
-      <h1>
-        <span class="brand-mark" aria-hidden="true" /> Lanterna Rubra
-      </h1>
-      <p class="lead">Sign in to see how your repositories stand.</p>
-      <Show when={ERRORS[queryValue("error")]}>{(message) => <Notice kind="error">{message()}</Notice>}</Show>
-      <Async>
-        <For each={methods().methods.filter((method) => method.kind === "redirect" && method.url)}>
-          {(method) => (
-            // Leaves the page: the provider's own sign-in, then back.
-            <a class="button button-primary button-wide" href={`${method.url}?returnTo=${encodeURIComponent(target())}`}>
-              Sign in with {method.label}
-            </a>
-          )}
-        </For>
-        <Show when={methods().methods.some((method) => method.kind === "token")}>
-          <details class="token-sign-in" open={!methods().methods.some((method) => method.kind === "redirect")}>
-            <summary>Sign in with an API token</summary>
-            <form onSubmit={(event) => void submit(event)}>
-              <label>
-                API token
-                <input
-                  type="password"
-                  name="token"
-                  autocomplete="off"
-                  spellcheck={false}
-                  value={token()}
-                  onInput={(event) => setToken(event.currentTarget.value)}
-                  aria-describedby="token-help"
-                />
-              </label>
-              <p id="token-help" class="muted">
-                One of the tokens configured for this installation. It is exchanged for a session and not kept in the browser.
-              </p>
-              <Show when={failure()}>
-                <Notice kind="error">{failure()}</Notice>
-              </Show>
-              <button type="submit" class="button" disabled={busy()}>
-                {busy() ? "Signing in…" : "Sign in"}
-              </button>
-            </form>
-          </details>
-        </Show>
-      </Async>
-    </main>
+    <div class="sign-in-page">
+      <main id="main" class="sign-in">
+        <span class="brand-mark brand-mark-large" aria-hidden="true" />
+        <h1>Lanterna Rubra</h1>
+        <p class="lead">Sign in to see how your repositories stand.</p>
+        <Show when={ERRORS[queryValue("error")]}>{(message) => <Notice kind="error">{message()}</Notice>}</Show>
+        <Async>
+          <For each={methods().methods.filter((method) => method.kind === "redirect" && method.url)}>
+            {(method) => (
+              // Leaves the page: the provider's own sign-in, then back.
+              <a class="button button-primary button-wide" href={`${method.url}?returnTo=${encodeURIComponent(target())}`}>
+                <Show when={method.id === "github"}>
+                  <GitHubMark />
+                </Show>
+                Sign in with {method.label}
+              </a>
+            )}
+          </For>
+          <Show when={methods().methods.some((method) => method.kind === "token")}>
+            <details class="token-sign-in" open={!methods().methods.some((method) => method.kind === "redirect")}>
+              <summary>Sign in with an API token</summary>
+              <form onSubmit={(event) => void submit(event)}>
+                <label>
+                  API token
+                  <input
+                    type="password"
+                    name="token"
+                    autocomplete="off"
+                    spellcheck={false}
+                    value={token()}
+                    onInput={(event) => setToken(event.currentTarget.value)}
+                    aria-describedby="token-help"
+                  />
+                </label>
+                <p id="token-help" class="muted">
+                  One of the tokens configured for this installation. It is exchanged for a session and not kept in the browser.
+                </p>
+                <Show when={failure()}>
+                  <Notice kind="error">{failure()}</Notice>
+                </Show>
+                <button
+                  type="submit"
+                  class={["button", "button-wide", { "button-primary": !methods().methods.some((method) => method.kind === "redirect") }]}
+                  disabled={busy()}
+                >
+                  {busy() ? "Signing in…" : "Sign in"}
+                </button>
+              </form>
+            </details>
+          </Show>
+        </Async>
+      </main>
+      <p class="sign-in-foot">Repository hygiene, by the recipes of your own control repo.</p>
+    </div>
   );
 }

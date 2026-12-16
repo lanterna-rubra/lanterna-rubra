@@ -58,8 +58,10 @@ beside a grade means it is held at C because a critical recipe fails
 ## What it asks of a browser
 
 Current versions of Chrome, Edge, Firefox and Safari. JavaScript is required. The pages follow
-the system's light or dark appearance, work with a keyboard alone, and fit a phone: a table
-wider than the screen scrolls inside its own frame.
+the system's light or dark appearance unless one is chosen with the switch at the foot of the
+navigation; the choice is kept in that browser and nowhere else. They work with a keyboard
+alone, and fit a phone: the navigation moves from the side to the top, and a table wider than
+the screen scrolls inside its own frame.
 
 ## How it is served
 
@@ -84,7 +86,11 @@ first serves the API alone and says so in its log.
 
 ## Working on it
 
-The sources are in `packages/ui`: [SolidJS](https://www.solidjs.com/), bundled by Bun.
+The sources are in `packages/ui`: [SolidJS](https://www.solidjs.com/), bundled by Bun. One
+stylesheet, `src/styles.css`, holds the whole look: every colour is a token with a light and a
+dark value, and no component carries a style of its own — the page's security policy would
+refuse it. The few pictures are line drawings in `src/components/icons.tsx`; there is no icon
+font and no web font.
 
 ```bash
 bun run ui:demo      # the UI over a made-up estate with nine days of history
@@ -100,7 +106,7 @@ Its tests run with everything else, under `bun test`:
 - the build: one page, one script, one stylesheet, nothing from another host, and a size
   budget for what a browser downloads;
 - each view in a real browser, over the demo estate: what it shows, every state it can be in,
-  the keyboard, a narrow screen, and the contrast of every piece of text. The browser is the
+  the keyboard, a narrow screen, and the contrast of every piece of text in both appearances. The browser is the
   system's WebKit on macOS and an installed Chrome elsewhere; `LR_BROWSER_TESTS=off` leaves
   these out and says so.
 

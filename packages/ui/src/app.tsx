@@ -3,9 +3,11 @@ import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from
 
 import { A, Async, Empty, Failure } from "./components/basics.tsx";
 import { usePolling, useTitle } from "./components/hooks.ts";
+import { Icon, type IconName } from "./components/icons.tsx";
 import { formatDateTime, relativeTime } from "./lib/format.ts";
 import { hrefOf, returnPath, sectionOf } from "./lib/routes.ts";
 import { api, can, loadSession, navigate, pathname, queryValue, route, session, signOut } from "./state.ts";
+import { setTheme, type Theme, theme } from "./theme.ts";
 import { Exemptions } from "./views/exemptions.tsx";
 import { Findings } from "./views/findings.tsx";
 import { Overview } from "./views/overview.tsx";
@@ -21,14 +23,20 @@ const boot = () => {
 };
 boot();
 
-const NAVIGATION = [
+const NAVIGATION: { section: IconName; href: string; label: string }[] = [
   { section: "overview", href: "/", label: "Overview" },
   { section: "repositories", href: "/repositories", label: "Repositories" },
   { section: "recipes", href: "/recipes", label: "Recipes" },
   { section: "findings", href: "/findings", label: "Findings" },
   { section: "exemptions", href: "/exemptions", label: "Exemptions" },
   { section: "runs", href: "/runs", label: "Runs" },
-] as const;
+];
+
+const THEMES: { value: Theme; label: string; icon: IconName }[] = [
+  { value: "system", label: "Follow the system's appearance", icon: "system" },
+  { value: "light", label: "Light appearance", icon: "sun" },
+  { value: "dark", label: "Dark appearance", icon: "moon" },
+];
 
 export function App() {
   // Someone who is signed in has no business on the sign-in page: on to where they were going.
@@ -41,14 +49,17 @@ export function App() {
   return (
     <Switch>
       <Match when={bootError()}>
-        <main id="main" class="sign-in">
-          <h1>Lanterna Rubra</h1>
-          <Failure error={bootError()} onRetry={boot} />
-        </main>
+        <div class="sign-in-page">
+          <main id="main" class="sign-in">
+            <span class="brand-mark brand-mark-large" aria-hidden="true" />
+            <h1>Lanterna Rubra</h1>
+            <Failure error={bootError()} onRetry={boot} />
+          </main>
+        </div>
       </Match>
       <Match when={session() === undefined}>
-        <p class="loading" role="status">
-          Loading…
+        <p class="loading loading-page" role="status">
+          <span class="visually-hidden">Loading…</span>
         </p>
       </Match>
       <Match when={session() === null}>
@@ -88,6 +99,13 @@ function Shell() {
     const current = page();
     return current.name === "group" ? current : undefined;
   };
+  const name = () => session()?.subject.name ?? session()?.subject.login ?? "";
+  const initials = () => {
+    const parts = name()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")).toUpperCase();
+  };
   const leave = async () => {
     await signOut().catch(() => undefined);
     navigate("/", { replace: true });
@@ -97,71 +115,97 @@ function Shell() {
       <a class="skip-link" href="#main">
         Skip to the content
       </a>
-      <header class="top">
-        <A href="/" class="brand">
-          <span class="brand-mark" aria-hidden="true" /> Lanterna Rubra
-        </A>
-        <nav aria-label="Main">
-          <ul>
-            <For each={NAVIGATION}>
-              {(item) => (
-                <li>
-                  <A href={item.href} current={sectionOf(page()) === item.section}>
-                    {item.label}
-                  </A>
-                </li>
-              )}
-            </For>
-          </ul>
-        </nav>
-        <div class="who">
-          <span
-            class="who-name"
-            title={session()?.subject.kind === "token" ? "Signed in with an API token" : `Signed in through ${session()?.provider}`}
-          >
-            {session()?.subject.name ?? session()?.subject.login}
-          </span>
-          <Show when={session()?.session}>
-            <button type="button" class="button button-quiet" onClick={() => void leave()}>
-              Sign out
-            </button>
+      <div class="shell">
+        <header class="side">
+          <A href="/" class="brand">
+            <span class="brand-mark" aria-hidden="true" /> <span class="brand-name">Lanterna Rubra</span>
+          </A>
+          <nav aria-label="Main">
+            <ul>
+              <For each={NAVIGATION}>
+                {(item) => (
+                  <li>
+                    <A href={item.href} current={sectionOf(page()) === item.section}>
+                      <Icon name={item.section} />
+                      <span>{item.label}</span>
+                    </A>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </nav>
+          <div class="side-foot">
+            <div class="theme" role="group" aria-label="Appearance">
+              <For each={THEMES}>
+                {(item) => (
+                  <button
+                    type="button"
+                    class="theme-choice"
+                    aria-pressed={theme() === item.value ? "true" : "false"}
+                    aria-label={item.label}
+                    title={item.label}
+                    onClick={() => setTheme(item.value)}
+                  >
+                    <Icon name={item.icon} size={16} />
+                  </button>
+                )}
+              </For>
+            </div>
+            <div class="who">
+              <span class="avatar" aria-hidden="true">
+                {initials()}
+              </span>
+              <span
+                class="who-name"
+                title={session()?.subject.kind === "token" ? "Signed in with an API token" : `Signed in through ${session()?.provider}`}
+              >
+                {name()}
+              </span>
+              <Show when={session()?.session}>
+                <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" onClick={() => void leave()}>
+                  <Icon name="signOut" />
+                </button>
+              </Show>
+            </div>
+          </div>
+        </header>
+        <div class="content">
+          <Show when={can("status:read")}>
+            <Standing />
           </Show>
+          <main id="main" tabindex="-1" ref={(element) => (main = element)}>
+            <Async on={pathname()}>
+              <Switch fallback={<NotFound />}>
+                <Match when={page().name === "overview"}>
+                  <Overview dimension="all" value="all" />
+                </Match>
+                <Match when={group()}>{(current) => <Overview dimension={current().dimension} value={current().value} />}</Match>
+                <Match when={page().name === "repositories"}>
+                  <Repositories />
+                </Match>
+                <Match when={repositoryId()}>{(id) => <RepositoryPage id={id()} />}</Match>
+                <Match when={page().name === "recipes"}>
+                  <Recipes />
+                </Match>
+                <Match when={recipeId()}>{(id) => <RecipePage id={id()} />}</Match>
+                <Match when={page().name === "findings"}>
+                  <Findings />
+                </Match>
+                <Match when={page().name === "exemptions"}>
+                  <Exemptions />
+                </Match>
+                <Match when={page().name === "runs"}>
+                  <Runs />
+                </Match>
+                <Match when={runId()}>{(id) => <RunPage id={id()} />}</Match>
+              </Switch>
+            </Async>
+          </main>
+          <footer class="bottom">
+            <p class="muted">Lanterna Rubra — repository hygiene, by the recipes of your own control repo.</p>
+          </footer>
         </div>
-      </header>
-      <Show when={can("status:read")}>
-        <Standing />
-      </Show>
-      <main id="main" tabindex="-1" ref={(element) => (main = element)}>
-        <Async on={pathname()}>
-          <Switch fallback={<NotFound />}>
-            <Match when={page().name === "overview"}>
-              <Overview dimension="all" value="all" />
-            </Match>
-            <Match when={group()}>{(current) => <Overview dimension={current().dimension} value={current().value} />}</Match>
-            <Match when={page().name === "repositories"}>
-              <Repositories />
-            </Match>
-            <Match when={repositoryId()}>{(id) => <RepositoryPage id={id()} />}</Match>
-            <Match when={page().name === "recipes"}>
-              <Recipes />
-            </Match>
-            <Match when={recipeId()}>{(id) => <RecipePage id={id()} />}</Match>
-            <Match when={page().name === "findings"}>
-              <Findings />
-            </Match>
-            <Match when={page().name === "exemptions"}>
-              <Exemptions />
-            </Match>
-            <Match when={page().name === "runs"}>
-              <Runs />
-            </Match>
-            <Match when={runId()}>{(id) => <RunPage id={id()} />}</Match>
-          </Switch>
-        </Async>
-      </main>
-      <footer class="bottom">
-        <p class="muted">Lanterna Rubra — repository hygiene, by the recipes of your own control repo.</p>
-      </footer>
+      </div>
     </>
   );
 }

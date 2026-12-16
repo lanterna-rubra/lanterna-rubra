@@ -1,10 +1,13 @@
 /** The UI's charts. Each has a table of the same figures beside it: nothing is readable only by hovering. */
+import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { nearest, type Point, segments, trendGeometry } from "../lib/chart.ts";
 import { formatDay } from "../lib/format.ts";
 
-const FRAME = { height: 220, left: 40, right: 16, top: 12, bottom: 28 };
+const FRAME = { height: 240, left: 40, right: 16, top: 16, bottom: 28 };
+
+let fades = 0;
 
 export interface Marker {
   day: string;
@@ -27,6 +30,7 @@ export function TrendChart(props: {
 }) {
   const [width, setWidth] = createSignal(640);
   const [active, setActive] = createSignal<number | null>(null);
+  const fade = `chart-fade-${++fades}`;
   const geometry = createMemo(() => trendGeometry(props.points, { ...FRAME, width: width() }, { min: 0, max: props.max ?? 100 }));
   const current = createMemo(() => {
     const index = active();
@@ -103,6 +107,12 @@ export function TrendChart(props: {
             onBlur={() => setActive(null)}
             onFocus={() => setActive(geometry().points.length - 1)}
           >
+            <defs>
+              <linearGradient id={fade} x1="0" y1="0" x2="0" y2="1">
+                <stop class="chart-fade" offset="0" stop-opacity="0.22" />
+                <stop class="chart-fade" offset="1" stop-opacity="0" />
+              </linearGradient>
+            </defs>
             <For each={geometry().ticks}>
               {(tick) => (
                 <>
@@ -132,7 +142,7 @@ export function TrendChart(props: {
                 </text>
               )}
             </For>
-            <For each={geometry().areas}>{(path) => <path class="chart-area" d={path} />}</For>
+            <For each={geometry().areas}>{(path) => <path class="chart-area" d={path} fill={`url(#${fade})`} />}</For>
             <For each={geometry().lines}>{(path) => <path class="chart-line" d={path} />}</For>
             <For each={geometry().lonely}>{(dot) => <circle class="chart-dot" cx={dot.x} cy={dot.y} r="4" />}</For>
             <For each={visibleMarkers()}>
@@ -146,7 +156,7 @@ export function TrendChart(props: {
                   <Show when={readout()}>
                     {(box) => (
                       <g transform={`translate(${box().x} ${box().y})`}>
-                        <rect class="chart-tip" width={box().width} height={box().marks > 0 ? 62 : 46} rx="6" />
+                        <rect class="chart-tip" width={box().width} height={box().marks > 0 ? 62 : 46} rx="8" />
                         <text class="chart-tip-value" x="10" y="20">
                           {props.format(at().value)}
                         </text>
@@ -241,14 +251,14 @@ export function GradeBar(props: { grades: Record<string, number>; unscored: numb
     <figure class="chart">
       <Show when={scored() > 0} fallback={<p class="muted">No repository has a score yet.</p>}>
         <div ref={measure}>
-          <svg width={width()} height="28" viewBox={`0 0 ${width()} 28`} role="img" aria-label={`Repositories by grade. ${summary()}`}>
+          <svg width={width()} height="32" viewBox={`0 0 ${width()} 32`} role="img" aria-label={`Repositories by grade. ${summary()}`}>
             <For each={parts()}>
               {(part) => (
                 <g>
                   <title>{`Grade ${part.key}: ${part.count} (${Math.round(part.share * 100)}%)`}</title>
-                  <rect class={`grade-fill-${part.key.toLowerCase()}`} x={part.x} y="0" width={part.width} height="28" rx="4" />
+                  <rect class={`grade-fill-${part.key.toLowerCase()}`} x={part.x} y="0" width={part.width} height="32" rx="6" />
                   <Show when={part.labelled}>
-                    <text class={`grade-ink-${part.key.toLowerCase()}`} x={part.x + 8} y="19">
+                    <text class={`grade-ink-${part.key.toLowerCase()}`} x={part.x + 9} y="21">
                       {Math.round(part.share * 100)}%
                     </text>
                   </Show>
@@ -265,15 +275,15 @@ export function GradeBar(props: { grades: Record<string, number>; unscored: numb
               <svg width="12" height="12" aria-hidden="true">
                 <rect class={`grade-fill-${grade.toLowerCase()}`} width="12" height="12" rx="3" />
               </svg>
-              <span>
-                <strong>{grade}</strong> {(props.grades[grade] ?? 0).toLocaleString("en")}
-              </span>
+              <strong>{grade}</strong>
+              <span class="legend-count">{(props.grades[grade] ?? 0).toLocaleString("en")}</span>
             </li>
           )}
         </For>
         <Show when={props.unscored > 0}>
-          <li>
-            <span class="muted">Not scored {props.unscored.toLocaleString("en")}</span>
+          <li class="muted">
+            <span>Not scored</span>
+            <span class="legend-count">{props.unscored.toLocaleString("en")}</span>
           </li>
         </Show>
       </ul>
@@ -285,10 +295,41 @@ export function GradeBar(props: { grades: Record<string, number>; unscored: numb
 export function Meter(props: { share: number | null; label: string }) {
   return (
     <Show when={props.share !== null} fallback={<span class="muted">—</span>}>
-      <svg class="meter" width="64" height="8" viewBox="0 0 64 8" role="img" aria-label={props.label}>
-        <rect class="meter-track" width="64" height="8" rx="4" />
-        <rect class="meter-fill" width={Math.max(0, Math.min(64, (props.share ?? 0) * 64))} height="8" rx="4" />
+      <svg class="meter" width="72" height="6" viewBox="0 0 72 6" role="img" aria-label={props.label}>
+        <rect class="meter-track" width="72" height="6" rx="3" />
+        <rect class="meter-fill" width={Math.max(0, Math.min(72, (props.share ?? 0) * 72))} height="6" rx="3" />
       </svg>
     </Show>
+  );
+}
+
+const RING = { size: 148, stroke: 10 };
+
+/**
+ * A score out of 100 as a ring around its number. The number is the content — it is what the
+ * caller puts inside — and the ring only repeats it.
+ */
+export function ScoreRing(props: { score: number | null | undefined; children: JSX.Element }) {
+  const radius = (RING.size - RING.stroke) / 2;
+  const around = 2 * Math.PI * radius;
+  const share = () => Math.max(0, Math.min(1, (props.score ?? 0) / 100));
+  return (
+    <span class="ring">
+      <svg width={RING.size} height={RING.size} viewBox={`0 0 ${RING.size} ${RING.size}`} aria-hidden="true">
+        <circle class="ring-track" cx={RING.size / 2} cy={RING.size / 2} r={radius} stroke-width={RING.stroke} />
+        <Show when={props.score !== null && props.score !== undefined && share() > 0}>
+          <circle
+            class="ring-value"
+            cx={RING.size / 2}
+            cy={RING.size / 2}
+            r={radius}
+            stroke-width={RING.stroke}
+            stroke-dasharray={`${share() * around} ${around}`}
+            transform={`rotate(-90 ${RING.size / 2} ${RING.size / 2})`}
+          />
+        </Show>
+      </svg>
+      {props.children}
+    </span>
   );
 }

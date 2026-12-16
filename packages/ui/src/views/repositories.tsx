@@ -14,7 +14,7 @@ import {
   StatusBadge,
   TableFrame,
 } from "../components/basics.tsx";
-import { TrendChart } from "../components/charts.tsx";
+import { ScoreRing, TrendChart } from "../components/charts.tsx";
 import { createAction, useTitle } from "../components/hooks.ts";
 import { createPaged, MoreButton } from "../components/paged.tsx";
 import { formatDay, formatScore, plural, relativeTime, statusLabel } from "../lib/format.ts";
@@ -222,11 +222,13 @@ export function RepositoryPage(props: { id: number }) {
 
       <div class="hero">
         <div class="hero-figure">
-          <span class="hero-value">
-            <Show when={repository().score?.score !== null && repository().score !== null} fallback="—">
-              {formatScore(repository().score?.score)}
-            </Show>
-          </span>
+          <ScoreRing score={repository().score?.score}>
+            <span class="hero-value">
+              <Show when={repository().score?.score !== null && repository().score !== null} fallback="—">
+                {formatScore(repository().score?.score)}
+              </Show>
+            </span>
+          </ScoreRing>
           <span class="hero-label">
             <Show when={repository().score?.grade} fallback="Not scored">
               <GradeBadge grade={repository().score?.grade} capped={repository().score?.capped} /> Score, out of 100

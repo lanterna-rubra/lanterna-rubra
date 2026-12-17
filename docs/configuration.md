@@ -233,3 +233,39 @@ Recipes page says of each which package it came from and at which version.
 `lr validate` and `lr run` read the same packages from the control repo's `node_modules`, so
 run `bun install` there first.
 
+### Writing a package of recipes
+
+A package is an npm package with `recipes/` and `templates/` laid out as in a control repo,
+and no `lanterna-rubra.yml`, policies or exemptions — those belong to whoever names it.
+
+```console
+$ lr init --package --name @your-scope/recipes-node recipes-node
+$ cd recipes-node
+$ bun install
+$ lr test
+$ lr validate
+Valid. 1 recipe in the package @your-scope/recipes-node@0.1.0.
+```
+
+`lr init --package` writes a `package.json` that says what the directory is —
+`"lanterna-rubra": { "kind": "recipes" }` — and that publishes `recipes/` and `templates/`.
+From there `lr` works as in a control repo: `lr recipe new` scaffolds a recipe, `lr test` runs
+the tests, `lr run --repo <checkout>` evaluates a repository with the package's recipes, and
+`lr fix` shows what a recipe's fix would change.
+
+`lr validate` checks the recipes, the templates their fixes render, and the package itself: a
+name it can be published under, a version, at least one recipe, a `files` list that leaves
+out neither `recipes/` nor `templates/`, and no recipe id or template name that the standard
+catalog already has. Each of these would otherwise show only later, as a failed build in the
+control repo that names the package.
+
+Two things to keep in mind when writing for others:
+
+- **Names are shared.** Recipe ids and template names are one set across every package a
+  control repo names. Begin each with what the package is about — `node-engines-set`,
+  `node-changelog.md.hbs` — as the scaffold does.
+- **A version is a promise.** A change that can turn a passing repository into a failing one is
+  a major version of the recipe, and of the package: whoever updates should have to decide to.
+
+Publish it as any npm package. `lr` does not publish.
+

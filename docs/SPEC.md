@@ -609,6 +609,29 @@ until a policy is changed as well.
 A package's recipes run at the isolation level and within the limits of any recipe, and their
 fixes are delivered under the same guardrails.
 
+**Writing a package.** A package of recipes says what it is in its `package.json`:
+`"lanterna-rubra": { "kind": "recipes" }`. That statement is for `lr` (§9.3), which works in
+such a directory as it does in a control repo; a build of the catalog does not read it, and
+loads any named package that has recipes. A package has no `lanterna-rubra.yml`, no policies
+and no exemptions: those are an organization's. A directory that has both the statement and a
+`lanterna-rubra.yml` is a control repo.
+
+In a package of recipes:
+
+| Command | What it does there |
+|---|---|
+| `lr init --package [--name <name>]` | Creates one: a `package.json` with the statement, a name and a version, `files` that publish `recipes/` and `templates/`, and one worked example. |
+| `lr recipe new` | Scaffolds a recipe as in a control repo, and writes to no policy. |
+| `lr test` | Runs the recipes' tests. |
+| `lr validate` | Checks the recipes as in a control repo, the templates their fixes render, and the package: a name it can be published under, a version, at least one recipe, `files` that leaves out neither `recipes/` nor a `templates/` that exists, and no recipe id or template name that the standard catalog has. `policies/` or `exemptions/` in a package are reported as a warning and not read. |
+| `lr run`, `lr fix` | Evaluate a checkout with the package's own recipes, each enforced, and with no others unless `--recipe` or `--all-recipes` asks for them. |
+| `lr policy new` | Refused: it needs a control repo. |
+
+What `lr init --package` and `lr recipe new` scaffold in a package begins with the package's
+subject — for a package named `@scope/recipes-node`, the id `node-changelog-exists` and the
+template `node-changelog.md.hbs` — since ids and template names are one set across every
+package a control repo names. Nothing requires an id to begin so.
+
 ---
 
 ## 5. The control repo and configuration
@@ -1525,11 +1548,13 @@ at the root of its host, not under a path prefix.
 ### 9.3 The command line
 
 `lr` is the author's tool: it runs recipes on a laptop with the same engine the server uses,
-and it is a client of a server's API.
+and it is a client of a server's API. It works in a control repo, found by its
+`lanterna-rubra.yml`, or in a package of recipes, found by the statement in its `package.json`
+(§4.14) — whichever is nearest, from the current directory upward.
 
 | Command | What it does |
 |---|---|
-| `lr init` | Create a control repo with one worked example and a baseline policy. |
+| `lr init` | Create a control repo with one worked example and a baseline policy. With `--package`, a package of recipes with one worked example. |
 | `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. |
 | `lr policy new <name>` | Write a policy for named recipes, or for those no policy mentions yet. |
 | `lr run [--repo <path\|url>]` | Evaluate a checkout, or a repository at GitHub, under the control repo's policies and exemptions, and score it. |
@@ -2246,8 +2271,12 @@ this version, not a defect.
 - Ids are not qualified by their package. Two packages that use one id cannot both be named.
 - A package does not say which version of the engine it was written for. One that does not
   suit the installed version fails as any recipe that does not load.
-- Validation checks that the templates a fix renders exist for the control repo's own recipes,
-  not for a package's.
+- Validation checks that the templates a fix renders exist for the recipes of the directory it
+  runs in: a package's own, in the package. In a control repo that names a package, the
+  templates of that package's recipes are not checked.
+- `lr validate` in a package checks what its `package.json` says is published. It does not
+  build the package or look inside what a registry holds.
+- Nothing requires the recipe ids or the template names of a package to begin with its subject.
 - Where the control repo is a directory, its installed dependencies are not part of what
   identifies its content: a package changed in place, with no change to the control repo's
   files, builds no new catalog version.
@@ -2270,8 +2299,11 @@ this version, not a defect.
   and an Ingress.
 - Recipes from packages have run through whole runs with a package placed beside a control repo
   that is a directory, and through a build that installs a package from the lockfile of a
-  fetched control repo — a package that is a directory of that control repo. No package has
-  been installed from a registry by a test, and none has been named by an installation.
+  fetched control repo — a package that is a directory of that control repo. The authoring
+  end-to-end makes a package with `lr init --package`, packs it as it would be published,
+  installs that tarball in a control repo and names it there, with the compiled `lr`. No
+  package has been installed from a registry by a test, and none has been named by an
+  installation.
 
 **History**
 

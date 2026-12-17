@@ -592,9 +592,15 @@ Fixtures are read as they are and never modified, including by fixes.
 `lr` finds the control repo by looking for `lanterna-rubra.yml` in the current directory and its
 parents. Without one, `lr run` and `lr fix` use the standard catalog alone.
 
+It works the same way in a [package of recipes](configuration.md#writing-a-package-of-recipes),
+which it knows by `"lanterna-rubra": { "kind": "recipes" }` in the `package.json`. There
+`lr validate` also checks the package, `lr run` evaluates with the package's own recipes, and
+`lr policy new` is refused: policies belong to a control repo.
+
 | Command | What it does |
 |---|---|
 | `lr init [dir] [--force] [--sdk <dir>]` | Create a control repo with one worked example and a baseline policy. |
+| `lr init [dir] --package [--name <name>]` | Create a package of recipes with one worked example. `--name` is the name it is published under; the default is the directory's name. |
 | `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. Where `policies/baseline.yml` exists, the recipe is added to it as advisory. |
 | `lr policy new <name> [--recipe <id>]… [--enforcement advisory\|enforced] [--priority <n>]` | Write a policy for the named recipes — or, without `--recipe`, for those no policy mentions yet. |
 | `lr run [--repo <path\|url>] [--recipe <id>]… [--all-recipes]` | Evaluate a checkout, or a repository at GitHub, under the control repo's [policies and exemptions](policies.md), and score it. `--recipe` narrows to a recipe and what it depends on; `--all-recipes` evaluates the whole catalog, whatever the policies apply. |
@@ -761,6 +767,7 @@ document has `reason` and an empty `changes`. `action` is `create`, `modify` or 
 {
   "schemaVersion": 2,
   "command": "validate",
+  "kind": "control-repo",
   "controlRepo": "/work/acme-standards",
   "valid": false,
   "recipes": [

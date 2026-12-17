@@ -47,8 +47,9 @@ The token is read from the LR_API_TOKEN environment variable.`;
 const TARGET_HELP = `      --repo <path|url>      The checkout to evaluate, or the URL of a repository at GitHub,
                              which is read with the token in GITHUB_TOKEN: its files,
                              settings and organization. Default: the current directory.
-      --control-repo <path>  The control repo. Default: found from the current directory;
-                             without one, only the standard catalog is used.
+      --control-repo <path>  The control repo, or a package of recipes. Default: found from
+                             the current directory; without one, only the standard catalog
+                             is used.
       --params <file>        YAML or JSON mapping recipe ids to parameter overrides.
       --context <file>       YAML or JSON with data a checkout does not carry:
                              settings, org (members, teams), attributes.
@@ -68,15 +69,20 @@ interface Command {
 
 const COMMANDS: Record<string, Command> = {
   init: {
-    summary: "Create a control repo",
-    usage: "lr init [directory] [--force] [--sdk <dir>]",
+    summary: "Create a control repo, or a package of recipes",
+    usage: "lr init [directory] [--package [--name <name>]] [--force] [--sdk <dir>]",
     help: `Scaffolds a control repo: lanterna-rubra.yml, recipes/ with one worked example,
 templates/, and a package.json that depends on the recipe SDK.
 
+      --package              A package of recipes instead: what others install and name in
+                             their control repo. No lanterna-rubra.yml and no policies; its
+                             package.json says what it is.
+      --name <name>          With --package: the name it is published under, for example
+                             @your-scope/recipes-node. Default: the directory's name.
       --force                Write into a directory that is not empty.
       --sdk <dir>            Take the recipe SDK from packed tarballs in this directory
                              instead of the npm registry (for builds that are not published).`,
-    options: { force: { type: "boolean" }, sdk: { type: "string" } },
+    options: { force: { type: "boolean" }, sdk: { type: "string" }, package: { type: "boolean" }, name: { type: "string" } },
     run: (values, positionals, _rest, io) => initCommand(values, positionals, io),
   },
   "recipe new": {
@@ -86,7 +92,8 @@ templates/, and a package.json that depends on the recipe SDK.
 \`lr test\` and \`lr validate\` as generated.
 
       --yaml                 A declarative (YAML) recipe instead of TypeScript.
-      --control-repo <path>  The control repo. Default: found from the current directory.`,
+      --control-repo <path>  The control repo, or a package of recipes. Default: found from
+                             the current directory.`,
     options: { yaml: { type: "boolean" }, "control-repo": { type: "string" } },
     run: (values, positionals, _rest, io) => recipeNewCommand(values, positionals, io),
   },
@@ -146,7 +153,8 @@ ${TARGET_HELP}`,
     help: `Runs the tests under recipes/ with Bun's test runner, and exits with its exit code.
 With ids, only the tests of those recipes. Anything after -- is passed to the runner.
 
-      --control-repo <path>  The control repo. Default: found from the current directory.`,
+      --control-repo <path>  The control repo, or a package of recipes. Default: found from
+                             the current directory.`,
     options: { "control-repo": { type: "string" } },
     run: (values, positionals, rest, io) => testCommand(values, positionals, rest, io),
   },
@@ -343,8 +351,10 @@ ${SERVER_HELP}`,
     usage: "lr validate [--format json]",
     help: `Checks lanterna-rubra.yml, every recipe's schema, unique ids, the dependency graph,
 parameter defaults and the templates fixes refer to. Reports every problem in one run.
+In a package of recipes: its recipes, and that its package.json publishes them.
 
-      --control-repo <path>  The control repo. Default: found from the current directory.
+      --control-repo <path>  The control repo, or a package of recipes. Default: found from
+                             the current directory.
       --format <human|json>  Output format. Default: human.
 
 Exit code: 0 only when there are no problems.`,

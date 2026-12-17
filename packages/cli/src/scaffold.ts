@@ -86,6 +86,81 @@ export function packageJson(name: string, localSdk?: LocalSdk): string {
   )}\n`;
 }
 
+/** The `package.json` of a package of recipes: published, and marked as what it is. */
+export function recipePackageJson(name: string, localSdk?: LocalSdk): string {
+  return `${JSON.stringify(
+    {
+      name,
+      version: "0.1.0",
+      description: "TODO: what these recipes check",
+      type: "module",
+      // What makes this a package of recipes to `lr`.
+      "lanterna-rubra": { kind: "recipes" },
+      // What is published: the recipes with their tests, and the templates their fixes render.
+      files: ["recipes", "templates"],
+      scripts: { test: "lr test", validate: "lr validate" },
+      // The recipes are bundled where they are used, with the SDK that is installed there.
+      peerDependencies: { "@lanterna-rubra/sdk": SDK_RANGE },
+      devDependencies: { "@lanterna-rubra/sdk": localSdk?.["@lanterna-rubra/sdk"] ?? SDK_RANGE, "@types/bun": "latest" },
+      ...(localSdk
+        ? {
+            overrides: {
+              "@lanterna-rubra/core": localSdk["@lanterna-rubra/core"],
+              "@lanterna-rubra/declarative": localSdk["@lanterna-rubra/declarative"],
+            },
+          }
+        : {}),
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+export function recipePackageReadme(name: string, example: string): string {
+  return `# ${name}
+
+A package of [Lanterna Rubra](https://github.com/lanterna-rubra/lanterna-rubra) recipes.
+
+\`\`\`
+package.json   the name and version it is installed under; "lanterna-rubra": { "kind": "recipes" } marks it
+recipes/       one directory per recipe: recipe.yml or recipe.ts, its test, its fixtures
+templates/     Handlebars templates used by fixes
+\`\`\`
+
+## Using it
+
+In a control repo:
+
+\`\`\`bash
+bun add ${name}
+\`\`\`
+
+Then name it in \`lanterna-rubra.yml\`, and name the recipes you want in a policy. Nothing of a
+package applies until a policy says so.
+
+\`\`\`yaml
+catalog:
+  packages:
+    - "${name}"
+\`\`\`
+
+## Working on it
+
+\`\`\`bash
+bun install                                   # once: installs the recipe SDK
+lr recipe new ${example.replace(/-changelog-exists$/, "") || "my"}-something-holds --yaml   # scaffold a recipe (omit --yaml for TypeScript)
+lr test                                       # run every recipe's tests
+lr validate                                   # check the recipes and the package
+lr run --repo ../some-checkout                # evaluate a repository on this machine with these recipes
+lr fix --repo ../some-checkout --recipe <id>  # show the fix a recipe proposes
+\`\`\`
+
+Recipe ids and template names are shared by every package a control repo names, so begin each
+with what this package is about. A change that can turn a passing repository into a failing
+one is a major version of the recipe, and of the package.
+`;
+}
+
 export function tsconfigJson(): string {
   return `${JSON.stringify(
     {
@@ -146,6 +221,31 @@ export interface RecipeScaffold {
   id: string;
   /** Use the worked example (a changelog check with a fix) instead of TODO placeholders. */
   example?: boolean;
+  /** The template the scaffolded fix renders. In a package of recipes it carries the package's subject. */
+  template?: string;
+}
+
+/** The template a scaffolded fix renders, where nothing says otherwise. */
+export const DEFAULT_TEMPLATE = "changelog.md.hbs";
+
+/**
+ * What a package of recipes is about, from its name: `@acme/recipes-node` is about `node`.
+ * Recipe ids and templates have one set of names across every package a control repo names,
+ * so what a package scaffolds begins with its subject.
+ */
+export function packageSubject(name: string): string {
+  return name
+    .replace(/^@[^/]+\//, "")
+    .replace(/^(lanterna-rubra-)?recipes-/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^[^a-z]+|-+$/g, "");
+}
+
+/** The template name scaffolded recipes use in a package of that name. */
+export function packageTemplate(name: string | undefined): string {
+  const subject = name === undefined ? "" : packageSubject(name);
+  return subject === "" ? DEFAULT_TEMPLATE : `${subject}-${DEFAULT_TEMPLATE}`;
 }
 
 function metadata(scaffold: RecipeScaffold) {
@@ -183,7 +283,7 @@ spec:
     title: Add a changelog
     createFile:
       path: CHANGELOG.md
-      template: changelog.md.hbs
+      template: ${scaffold.template ?? DEFAULT_TEMPLATE}
 `;
 }
 
@@ -211,7 +311,7 @@ export default defineRecipe({
   // Optional. Record the changes a fix pull request should make; the engine verifies that
   // the check passes with them applied before it proposes them.
   async fix(ctx) {
-    ctx.changes.write("CHANGELOG.md", await ctx.templates.render("changelog.md.hbs", { repo: ctx.repo }));
+    ctx.changes.write("CHANGELOG.md", await ctx.templates.render(${JSON.stringify(scaffold.template ?? DEFAULT_TEMPLATE)}, { repo: ctx.repo }));
     return { title: "Add a changelog", body: "This repository has no changelog. This adds an empty one to start from." };
   },
 });

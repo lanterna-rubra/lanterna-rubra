@@ -9,6 +9,7 @@
  * Installing the control repo's dependencies is the one step that may use the network.
  */
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -153,7 +154,49 @@ try {
   lr(control, ["fix", "--repo", checkout, "--recipe", "e2e-code", "--apply"], { out: ["Applied to"] });
   lr(control, ["run", "--repo", checkout, "--recipe", "e2e-code", "--recipe", "e2e-yaml"], { out: ["2 passed, 0 failed"] });
 
-  // 3. The example control repo from this repository, installed the same way.
+  // 3. A package of recipes, from nothing — and then packed as it would be published, installed
+  // in the control repo above from that tarball, and named there.
+  console.log("\nA package of recipes");
+  lr(work, ["init", "pack", "--package", "--name", "@e2e/recipes-node", "--sdk", packDir], { out: ["Created a package of recipes"] });
+  const pack = join(work, "pack");
+  must([process.execPath, "install", "--ignore-scripts"], pack);
+  if (realpathSync(join(pack, "node_modules", "@lanterna-rubra", "sdk")).startsWith(repoRoot))
+    throw new Error("the SDK resolves into the workspace");
+  lr(pack, ["recipe", "new", "node-e2e-code"], { out: ["Created recipe node-e2e-code (TypeScript)", "part of the package"] });
+  lr(pack, ["test"], { out: ["4 pass", "0 fail"] });
+  lr(pack, ["validate"], { out: ["Valid. 2 recipes in the package @e2e/recipes-node@0.1.0."] });
+  const bare = join(work, "bare");
+  cpSync(join(pack, "recipes/node-e2e-code/fixtures/failing"), bare, { recursive: true });
+  lr(pack, ["run", "--repo", bare], { code: 1, out: [/FAIL\s+node-changelog-exists/, /FAIL\s+node-e2e-code/, "package of recipes"] });
+  lr(pack, ["fix", "--repo", bare, "--recipe", "node-e2e-code", "--dry-run"], { out: ["+++ b/CHANGELOG.md"] });
+
+  must([process.execPath, "pm", "pack", "--destination", work], pack);
+  const packed = readdirSync(work).find((entry) => entry.endsWith(".tgz"));
+  if (!packed) throw new Error("bun pm pack produced no tarball for the package of recipes");
+  const controlPackage = JSON.parse(readFileSync(join(control, "package.json"), "utf8"));
+  controlPackage.dependencies = { "@e2e/recipes-node": `file:${join(work, packed)}` };
+  writeFileSync(join(control, "package.json"), `${JSON.stringify(controlPackage, null, 2)}\n`);
+  appendFileSync(join(control, "lanterna-rubra.yml"), '\ncatalog:\n  packages:\n    - "@e2e/recipes-node"\n');
+  must([process.execPath, "install", "--ignore-scripts"], control);
+  // The package as installed is what was published: its recipes and templates, and no tests' leftovers.
+  const installedPack = join(control, "node_modules", "@e2e", "recipes-node");
+  for (const wanted of ["recipes/node-e2e-code/recipe.ts", "recipes/node-changelog-exists/recipe.yml", "templates/node-changelog.md.hbs"]) {
+    if (!existsSync(join(installedPack, wanted))) throw new Error(`the installed package has no ${wanted}`);
+  }
+  if (existsSync(join(installedPack, "node_modules", "@lanterna-rubra")))
+    throw new Error("the package brought a recipe SDK of its own; it must use the control repo's");
+  lr(control, ["validate"], { out: ["Valid. 3 recipes in", "2 from the package @e2e/recipes-node@0.1.0"] });
+  // Installed is not applied: the policy of the control repo names none of the package's recipes.
+  const quiet = lr(control, ["run", "--repo", bare], { code: 1 });
+  if (quiet.includes("node-e2e-code")) throw new Error("a recipe of a package was applied without a policy naming it");
+  lr(control, ["policy", "new", "node", "--recipe", "node-e2e-code", "--recipe", "node-changelog-exists"], { out: ["node"] });
+  lr(control, ["run", "--repo", bare], {
+    code: 1,
+    out: [/FAIL\s+node-e2e-code.*\(advisory\)/, /FAIL\s+node-changelog-exists.*\(advisory\)/],
+  });
+  lr(control, ["fix", "--repo", bare, "--recipe", "node-e2e-code", "--dry-run"], { out: ["+++ b/CHANGELOG.md", "+# Changelog"] });
+
+  // 4. The example control repo from this repository, installed the same way.
   console.log("\nexamples/control-repo");
   const example = join(work, "example");
   cpSync(join(repoRoot, "examples/control-repo"), example, {
@@ -179,7 +222,7 @@ try {
     },
   );
 
-  // 4. Every package installs from its tarball and imports cleanly (task A5).
+  // 5. Every package installs from its tarball and imports cleanly (task A5).
   console.log("\nPacked packages in a scratch project");
   const scratch = join(work, "scratch");
   mkdirSync(scratch);
@@ -201,7 +244,7 @@ try {
   const binVersion = must([process.execPath, join(scratch, "node_modules/.bin/lr"), "--version"], scratch);
   console.log(`  all ${PUBLISHED.length} packages import; node_modules/.bin/lr --version → ${binVersion.trim()}`);
 
-  // 5. No control repo at all: the standard catalog embedded in the executable.
+  // 6. No control repo at all: the standard catalog embedded in the executable.
   console.log("\nNo control repo");
   lr(checkout, ["run", "--recipe", "readme-exists", "--recipe", "gitignore-exists"], {
     code: 1,

@@ -24,15 +24,7 @@ import {
 
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
 import { fetchRemoteTarget, isRemoteReference } from "../remote.ts";
-import {
-  findControlRepo,
-  loadWorkspace,
-  parseAttributes,
-  readContextFile,
-  readParamsFile,
-  requireControlRepo,
-  type Workspace,
-} from "../workspace.ts";
+import { findRoot, loadWorkspace, parseAttributes, readContextFile, readParamsFile, requireRoot, type Workspace } from "../workspace.ts";
 
 export interface TargetFlags {
   /** Evaluate the whole catalog, enforced, whatever the policies say. */
@@ -75,7 +67,8 @@ export async function prepareTarget(flags: TargetFlags, io: Io) {
   const repoPath = remote ? (flags.repo as string) : resolve(io.cwd, flags.repo ?? ".");
   if (!remote && (!existsSync(repoPath) || !statSync(repoPath).isDirectory())) throw new UsageError(`--repo: not a directory: ${repoPath}`);
 
-  const root = flags["control-repo"] !== undefined ? requireControlRepo(io.cwd, flags["control-repo"]) : findControlRepo(io.cwd);
+  // A control repo or a package of recipes; neither, and the standard catalog alone is evaluated.
+  const root = flags["control-repo"] !== undefined ? requireRoot(io.cwd, flags["control-repo"]).root : findRoot(io.cwd)?.root;
   const workspace = await loadWorkspace(root, { standard: !flags["no-standard"] });
   const context = flags.context !== undefined ? await readContextFile(resolve(io.cwd, flags.context)) : {};
   const overrides = flags.params !== undefined ? await readParamsFile(resolve(io.cwd, flags.params)) : {};
@@ -251,7 +244,7 @@ export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
     io.out(`${c.bold(report.repo.name)}  ${c.dim(repoPath)}${where ? c.dim(`  (${where})`) : ""}`);
     io.out(
       c.dim(
-        `${workspace.catalog.recipes.length} recipes${workspace.root ? ` — control repo ${workspace.root}` : " — standard catalog only"}`,
+        `${workspace.catalog.recipes.length} recipes${workspace.root ? ` — ${workspace.kind === "package" ? "package of recipes" : "control repo"} ${workspace.root}` : " — standard catalog only"}`,
       ),
     );
     if (!implicit) {

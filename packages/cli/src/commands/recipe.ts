@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { isSeq, parseDocument } from "yaml";
 
 import { EXIT, type Io, painter, UsageError } from "../io.ts";
-import { CHANGELOG_TEMPLATE, recipeFiles } from "../scaffold.ts";
-import { loadWorkspace, requireControlRepo } from "../workspace.ts";
+import { CHANGELOG_TEMPLATE, DEFAULT_TEMPLATE, packageTemplate, recipeFiles } from "../scaffold.ts";
+import { loadWorkspace, requireRoot } from "../workspace.ts";
 import { writeFiles } from "./init.ts";
 
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -37,7 +37,7 @@ export async function recipeNewCommand(flags: { yaml?: boolean; "control-repo"?:
       `Invalid recipe id ${JSON.stringify(id)}: use kebab-case (lowercase letters, digits and dashes), for example "readme-exists"`,
     );
 
-  const root = requireControlRepo(io.cwd, flags["control-repo"]);
+  const { root, kind: where, package: own } = requireRoot(io.cwd, flags["control-repo"]);
   const { catalog, governance } = await loadWorkspace(root);
   const existing = catalog.entries.find((entry) => entry.recipe.id === id);
   if (existing) {
@@ -54,9 +54,12 @@ export async function recipeNewCommand(flags: { yaml?: boolean; "control-repo"?:
   }
 
   const kind = flags.yaml ? "yaml" : "code";
-  const files = recipeFiles({ id }, kind);
-  // The scaffold's fix renders this template; create it only if the organization has none.
-  if (!existsSync(join(root, "templates/changelog.md.hbs"))) files["templates/changelog.md.hbs"] = CHANGELOG_TEMPLATE;
+  // In a package of recipes the template carries the package's subject: template names are
+  // shared by every package a control repo names.
+  const template = where === "package" ? packageTemplate(own?.name) : DEFAULT_TEMPLATE;
+  const files = recipeFiles({ id, template }, kind);
+  // The scaffold's fix renders this template; create it only if there is none.
+  if (!existsSync(join(root, "templates", template))) files[`templates/${template}`] = CHANGELOG_TEMPLATE;
   await writeFiles(root, files);
 
   const c = painter(io.color);
@@ -66,7 +69,9 @@ export async function recipeNewCommand(flags: { yaml?: boolean; "control-repo"?:
   io.out(`It works as generated — it checks for a CHANGELOG.md. Replace the rule with your own, then:`);
   io.out(`  lr test ${id}`);
   io.out("");
-  if (!governance.hasPolicies) {
+  if (where === "package") {
+    io.out("It is part of the package from its next version. Whoever names the package decides, in a policy, where it applies.");
+  } else if (!governance.hasPolicies) {
     io.out("This control repo has no policies, so the recipe is enforced on every repository.");
   } else if (addToBaseline(root, id)) {
     io.out(`Added to ${BASELINE} as advisory: evaluated and shown, outside the score.`);

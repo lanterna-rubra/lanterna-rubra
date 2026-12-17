@@ -2,6 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
+import { PACKAGE_NAME } from "@lanterna-rubra/core";
 import { standardRecipes } from "@lanterna-rubra/standard-catalog";
 
 import { EXIT, type Io, painter, UsageError } from "../io.ts";
@@ -11,9 +12,13 @@ import {
   GITIGNORE,
   type LocalSdk,
   packageJson,
+  packageSubject,
+  packageTemplate,
   policyFile,
   readme,
   recipeFiles,
+  recipePackageJson,
+  recipePackageReadme,
   tsconfigJson,
 } from "../scaffold.ts";
 import { CONFIG_FILE } from "../workspace.ts";
@@ -48,7 +53,11 @@ function localSdk(dir: string): LocalSdk {
   };
 }
 
-export async function initCommand(flags: { force?: boolean; sdk?: string }, positionals: string[], io: Io): Promise<number> {
+export async function initCommand(
+  flags: { force?: boolean; sdk?: string; package?: boolean; name?: string },
+  positionals: string[],
+  io: Io,
+): Promise<number> {
   if (positionals.length > 1) throw new UsageError("lr init takes at most one directory");
   const root = resolve(io.cwd, positionals[0] ?? ".");
 
@@ -68,9 +77,12 @@ export async function initCommand(flags: { force?: boolean; sdk?: string }, posi
     basename(root)
       .toLowerCase()
       .replace(/[^a-z0-9-_.]+/g, "-") || "control-repo";
+  const sdk = flags.sdk !== undefined ? localSdk(resolve(io.cwd, flags.sdk)) : undefined;
+  if (flags.name !== undefined && !flags.package) throw new UsageError("--name names a package of recipes: use it with --package");
+  if (flags.package) return initPackage(root, flags.name ?? name, sdk, positionals[0], io);
   const files: Record<string, string> = {
     [CONFIG_FILE]: configFile(),
-    "package.json": packageJson(name, flags.sdk !== undefined ? localSdk(resolve(io.cwd, flags.sdk)) : undefined),
+    "package.json": packageJson(name, sdk),
     "tsconfig.json": tsconfigJson(),
     ".gitignore": GITIGNORE,
     "README.md": readme(name),
@@ -102,5 +114,41 @@ export async function initCommand(flags: { force?: boolean; sdk?: string }, posi
   io.out("  lr test                 # runs the example recipe's tests");
   io.out("  lr recipe new <id>      # scaffolds your first recipe");
   io.out("  lr run --repo <path>    # evaluates a checkout against policies/baseline.yml");
+  return EXIT.ok;
+}
+
+/** `lr init --package`: a package of recipes that others install and name in their control repo. */
+async function initPackage(root: string, name: string, sdk: LocalSdk | undefined, directory: string | undefined, io: Io): Promise<number> {
+  if (!PACKAGE_NAME.test(name)) {
+    throw new UsageError(
+      `${JSON.stringify(name)} is not a name a package can be published under. Give one with --name, for example --name @your-scope/recipes-node`,
+    );
+  }
+  // What the package is about begins every id and template in it: they share their names with
+  // every other package a control repo names.
+  const subject = packageSubject(name);
+  const example = subject === "" ? "changelog-exists" : `${subject}-changelog-exists`;
+  const template = packageTemplate(name);
+  const files: Record<string, string> = {
+    "package.json": recipePackageJson(name, sdk),
+    "tsconfig.json": tsconfigJson(),
+    ".gitignore": GITIGNORE,
+    "README.md": recipePackageReadme(name, example),
+    [`templates/${template}`]: CHANGELOG_TEMPLATE,
+    ...recipeFiles({ id: example, example: true, template }, "yaml"),
+  };
+  await writeFiles(root, files);
+
+  const c = painter(io.color);
+  io.out(`${c.green("Created a package of recipes")} ${c.bold(name)} in ${root}`);
+  io.out("");
+  for (const path of Object.keys(files).sort()) io.out(c.dim(`  ${path}`));
+  io.out("");
+  io.out("Next:");
+  if (root !== resolve(io.cwd)) io.out(`  cd ${directory}`);
+  io.out("  bun install             # installs the recipe SDK");
+  io.out("  lr test                 # runs the example recipe's tests");
+  io.out("  lr validate             # checks the recipes and the package");
+  io.out("  lr recipe new <id>      # scaffolds a recipe; begin its id with what the package is about");
   return EXIT.ok;
 }

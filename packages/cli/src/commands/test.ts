@@ -1,10 +1,7 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-
 import { discoverRecipeFiles } from "@lanterna-rubra/core";
 
 import { EXIT, type Io, UsageError } from "../io.ts";
-import { requireControlRepo } from "../workspace.ts";
+import { requireRoot, sdkInstalled } from "../workspace.ts";
 
 /** The command line that runs the test runner, and the environment it needs. */
 export function testRunnerCommand(args: string[]): { cmd: string[]; env: Record<string, string> } {
@@ -19,8 +16,8 @@ export async function testCommand(
   passthrough: string[],
   io: Io,
 ): Promise<number> {
-  const root = requireControlRepo(io.cwd, flags["control-repo"]);
-  if (!existsSync(join(root, "node_modules", "@lanterna-rubra", "sdk"))) {
+  const { root } = requireRoot(io.cwd, flags["control-repo"]);
+  if (!sdkInstalled(root)) {
     throw new UsageError(`The recipe SDK is not installed in ${root}. Run \`bun install\` there first.`);
   }
 

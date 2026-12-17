@@ -6,7 +6,7 @@
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-16 |
 | **Builds on** | [M1](m1-tasks.md) |
-| **Status** | In progress: everything that can be built and measured without the owner, a Docker daemon or a large organization is built, tested and measured. Open: what needs a person, a container, a release, or was deferred (OIDC). See §0 |
+| **Status** | In progress: everything that can be built and measured without the owner, a Docker daemon or a large organization is built, tested and measured. Open: what needs a person, a container, a release, or was deferred (OIDC) — carried to [M3](m3-tasks.md), group CF. See §0 |
 
 Task and condition IDs in this document do not collide with those of M0 and M1: exit conditions
 are **Z**, decisions are **S**, task groups have their own prefixes, and validations continue
@@ -27,9 +27,9 @@ result without an error. The owner signed in to it through GitHub.
 
 A checked box below means what it meant in M1: built, and held by a test. The code passes
 type-check, the formatter's check and 647 tests on the machine it was built on (macOS, arm64).
-CI has run the commit before this work — 623 tests on Linux, the browser tests among them
-([V10](validations/v10-browser-tests.md)) — and not yet this work itself. The tests that carry
-the exit conditions:
+CI has run it as well: the same 647 tests on Linux, the browser tests among them
+([V10](validations/v10-browser-tests.md)), the executables, the image and the smoke tests. The
+tests that carry the exit conditions:
 
 | Condition | Held by |
 |---|---|

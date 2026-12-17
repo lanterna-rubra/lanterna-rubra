@@ -38,8 +38,8 @@ page — the contrast of every piece of text against what is painted behind it.
 ## Not covered
 
 - **Linux, outside CI.** On CI's hosted Linux runners the `Check` job runs the whole suite,
-  the browser tests included, against the Chrome that is installed there: 623 tests, none
-  failing, the browser tests within the 40 seconds that file takes. That is the only Linux
+  the browser tests included, against the Chrome that is installed there: 647 tests, none
+  failing. That is the only Linux
   the Chrome backend has run on. The job that runs the server suite inside the Linux sandbox
   leaves the browser tests out (`LR_BROWSER_TESTS=off`), and says so.
 - One engine per platform: WebKit on macOS, Chrome on Linux. Firefox is not exercised.

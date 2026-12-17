@@ -78,7 +78,7 @@ The project:
 
 - **[Specification and architecture](docs/SPEC.md)** — the whole product, including what is not
   built yet. [M0 tasks and status](docs/m0-tasks.md); [M1 tasks and status](docs/m1-tasks.md);
-  [M2 tasks and status](docs/m2-tasks.md).
+  [M2 tasks and status](docs/m2-tasks.md); [M3 tasks](docs/m3-tasks.md).
 
 ## Repository layout
 

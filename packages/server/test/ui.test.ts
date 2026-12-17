@@ -470,7 +470,11 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     expect(await text(".section .facts")).toMatch(/^Asked for by admin · .* Checked on commit [0-9a-f]{10} Run run \d+$/);
     expect(await texts(".diff-file h3")).toEqual(["Added CODEOWNERS"]);
     expect(await text(".diff .section-note")).toBe("1 file: 1 line added, 0 removed.");
-    expect(await texts(".diff-line")).toEqual(["@@ -0,0 +1,1 @@", "+added: * @acme/platform"]);
+    // The mark, the words a screen reader is given for it, and the line. Browsers differ in the space between the first two.
+    expect((await texts(".diff-line")).map((line) => line.replace(/^\+\s*added:/, "+added:"))).toEqual([
+      "@@ -0,0 +1,1 @@",
+      "+added: * @acme/platform",
+    ]);
     expect(await count('.diff-scroll[role=region][tabindex="0"][aria-label="The change to CODEOWNERS"]')).toBe(1);
     await accessible("a fix, with its change");
 

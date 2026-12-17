@@ -1,6 +1,6 @@
 {
   "name": "@lanterna-rubra/provider-github",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lanterna Rubra GitHub provider: inventory, settings, directory and content of GitHub repositories",
   "license": "MIT",
   "repository": {

@@ -1,0 +1,26 @@
+# The settings that are not secrets. Each role is given only the ones it reads.
+# The secrets are in the Secret `lanterna-rubra` (see kustomization.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lanterna-rubra
+data:
+  # The control repo: the repository that holds lanterna-rubra.yml and your recipes.
+  LR_CONTROL_REPO: https://github.com/your-organization/lanterna-control
+  # The GitHub App (docs/github-app.md). Its private key is in the Secret.
+  LR_GITHUB_APP_ID: ""
+  # Optional: an App of its own for the remediator, the one role that writes (docs/fixes.md).
+  # Its key is `github-write-private-key` in the Secret.
+  LR_GITHUB_WRITE_APP_ID: ""
+  # Optional: sign-in through GitHub (docs/sign-in.md). The address people reach the server at,
+  # and the App's client ID; the client secret is `signin-github-client-secret` in the Secret.
+  LR_PUBLIC_URL: ""
+  LR_SIGNIN_GITHUB_CLIENT_ID: ""
+  # Logins that may sign in besides the members of the connected organizations.
+  LR_SIGNIN_USERS: ""
+  # Score badges for READMEs (docs/ui.md).
+  LR_BADGES: "false"
+  # How recipe code is confined: "process" or "sandbox". See docs/operations.md before changing.
+  LR_ISOLATION: process
+  # How many repositories one worker evaluates at a time.
+  LR_WORKER_CONCURRENCY: "4"

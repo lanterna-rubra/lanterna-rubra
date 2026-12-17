@@ -6,7 +6,7 @@ import { FakeGitHub, generateEstate } from "@lanterna-rubra/provider-github/fake
 import { createRun, getRun, type RunRow } from "@lanterna-rubra/store";
 
 import { createApp } from "../src/api/app.ts";
-import { BrokerRefusedError, httpBroker, issueToken, Pacer } from "../src/broker.ts";
+import { BrokerRefusedError, BrokerUnreachableError, httpBroker, issueToken, Pacer } from "../src/broker.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
 import { githubKit, rateLimitReporter } from "../src/wiring.ts";
@@ -451,5 +451,123 @@ describe("the token broker", () => {
     // A finished job no longer entitles anyone to a token.
     expect((await ask({ jobId: active.id, workerId: active.worker_id })).status).toBe(403);
     expect(JSON.stringify(installation.logs)).not.toContain("memory-token:");
+  }, 120_000);
+
+  test("a worker's broker keeps asking while no scheduler answers, and gives up only after its wait", async () => {
+    const answers: Array<() => Response> = [
+      () => {
+        throw new Error("ECONNREFUSED");
+      },
+      () => new Response("no upstream", { status: 503 }),
+      () => Response.json({ token: "t-1", expiresAt: "2030-01-01T00:00:00.000Z" }),
+    ];
+    let clock = 0;
+    const slept: number[] = [];
+    const options = {
+      waitMs: 10_000,
+      now: () => clock,
+      sleep: async (ms: number) => {
+        slept.push(ms);
+        clock += ms;
+      },
+    };
+    let asked = 0;
+    const patient = httpBroker(
+      "http://scheduler:8080",
+      INTERNAL_TOKEN,
+      (async () => (answers[asked++] as () => Response)()) as never,
+      options,
+    );
+    expect(await patient.tokenFor({ id: 1, workerId: "w" })).toEqual({ token: "t-1", expiresAt: "2030-01-01T00:00:00.000Z" });
+    expect(asked).toBe(3);
+    expect(slept).toEqual([500, 1_000]);
+
+    // Nobody ever answers: it asks for as long as it was told to wait, and no longer.
+    clock = 0;
+    slept.length = 0;
+    asked = 0;
+    const alone = httpBroker(
+      "http://scheduler:8080",
+      INTERNAL_TOKEN,
+      (async () => {
+        asked++;
+        throw new Error("ECONNREFUSED");
+      }) as never,
+      options,
+    );
+    const failure = await alone.tokenFor({ id: 1, workerId: "w" }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(BrokerUnreachableError);
+    expect((failure as Error).message).toBe(
+      "The scheduler at http://scheduler:8080 did not answer a request for a token for 10 s: ECONNREFUSED",
+    );
+    expect(slept).toEqual([500, 1_000, 2_000, 4_000, 2_500]);
+    expect(asked).toBe(6);
+
+    // An answer that is a refusal is an answer: it is not asked again.
+    asked = 0;
+    const refused = httpBroker(
+      "http://scheduler:8080",
+      INTERNAL_TOKEN,
+      (async () => {
+        asked++;
+        return Response.json({ error: { message: "not yours" } }, { status: 403 });
+      }) as never,
+      options,
+    );
+    expect(refused.tokenFor({ id: 1, workerId: "w" })).rejects.toBeInstanceOf(BrokerRefusedError);
+    expect(asked).toBe(1);
+
+    // A worker that is leaving does not wait.
+    const leaving = new AbortController();
+    leaving.abort();
+    asked = 0;
+    const gone = await alone.tokenFor({ id: 1, workerId: "w", signal: leaving.signal }).catch((error: unknown) => error);
+    expect(gone).toBeInstanceOf(BrokerUnreachableError);
+    expect(asked).toBe(1);
+  });
+
+  test("a scheduler that is away costs a job none of its attempts", async () => {
+    control = await writeControlRepo({
+      // One attempt: a job that spent it on the scheduler's absence would be given up.
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nexecution:\n  maxAttempts: 1\n"),
+      "recipes/slow-check.ts": slow(10),
+    });
+    const provider = estate(4);
+    const kit = providerKit({ main: provider });
+    let brokerUrl = "";
+    let refusedConnections = 0;
+    const backAt = Date.now() + 2_500;
+    const broker = httpBroker(
+      "http://placeholder",
+      INTERNAL_TOKEN,
+      ((_input: unknown, init?: RequestInit) => {
+        if (Date.now() < backAt) {
+          refusedConnections++;
+          return Promise.reject(new Error("ECONNREFUSED"));
+        }
+        return fetch(`${brokerUrl}/internal/v1/token`, init);
+      }) as typeof fetch,
+      // It gives up quickly, so that jobs are put back and taken again while the scheduler is away.
+      { waitMs: 300 },
+    );
+    installation = await testInstallation({ control, kit, broker, workers: 2, worker: { concurrency: 1, schedulerRetryMs: 200 } });
+    const app = createApp({ db: installation.db, log: installation.log, broker: { kit, internalToken: INTERNAL_TOKEN } });
+    const http = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
+    cleanup.push(() => http.stop(true));
+    brokerUrl = `http://127.0.0.1:${http.port}`;
+
+    const run = await createRun(installation.db, { kind: "incremental", trigger: "api" });
+    const driver = drive(installation);
+    const finished = await finishedRun(installation, run.id);
+    await driver.stop();
+
+    expect(refusedConnections).toBeGreaterThan(2);
+    expect(finished.status).toBe("completed");
+    expect((finished.health as { repositories: object }).repositories).toMatchObject({ evaluated: 4, failed: 0 });
+    expect((finished.health as { errors: object }).errors).toEqual({});
+    const jobs = await installation.db.selectFrom("job").select(["status", "attempts"]).where("run_id", "=", run.id).execute();
+    expect(jobs.every((job) => job.status === "done" && job.attempts === 1)).toBe(true);
+    expect(installation.logs.some((line) => line.message === "the scheduler could not be reached for a token; the job waits")).toBe(true);
+    expect(installation.logs.some((line) => String(line.message).includes("given up"))).toBe(false);
   }, 120_000);
 });

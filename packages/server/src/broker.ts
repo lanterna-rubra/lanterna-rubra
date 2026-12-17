@@ -8,6 +8,14 @@ export class BrokerRefusedError extends Error {
 }
 
 /**
+ * The scheduler that hands out tokens did not answer, for as long as the broker was willing to
+ * wait. Nothing is wrong with the job: it is put back without having spent an attempt.
+ */
+export class BrokerUnreachableError extends Error {
+  override readonly name = "BrokerUnreachableError";
+}
+
+/**
  * A budget of provider rate-limit points per minute, per connection, spent as tokens are issued.
  *
  * Every download of a repository begins with a token from the broker, so pacing the broker paces
@@ -89,20 +97,75 @@ export function localBroker(db: Db, kit: ProviderKit, pacer?: Pacer): TokenBroke
   return { tokenFor: (job) => issueToken(db, kit, job, pacer) };
 }
 
-/** The broker of a worker: it asks a scheduler over the internal endpoint. */
-export function httpBroker(baseUrl: string, internalToken: string, fetchImpl: typeof fetch = fetch): TokenBroker {
+export interface HttpBrokerOptions {
+  /** How long one request for a token waits for a scheduler that does not answer. Default: two minutes. */
+  waitMs?: number;
+  /** How long a single attempt may take. Default: 30 seconds. */
+  attemptTimeoutMs?: number;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  now?: () => number;
+}
+
+const abortableSleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+
+/**
+ * The broker of a worker: it asks a scheduler over the internal endpoint.
+ *
+ * A scheduler is restarted, upgraded and replaced like any other process, and a run must not
+ * pay for that. While no scheduler answers — the connection fails, or whatever stands in front
+ * of it says there is none — the broker keeps asking, a little more slowly each time, and the
+ * job in the worker's hands simply takes longer. Only after `waitMs` does it give up, with a
+ * `BrokerUnreachableError`, which costs the job nothing either.
+ */
+export function httpBroker(
+  baseUrl: string,
+  internalToken: string,
+  fetchImpl: typeof fetch = fetch,
+  options: HttpBrokerOptions = {},
+): TokenBroker {
   const url = `${baseUrl.replace(/\/+$/, "")}/internal/v1/token`;
+  const waitMs = options.waitMs ?? 120_000;
+  const attemptTimeoutMs = options.attemptTimeoutMs ?? 30_000;
+  const sleep = options.sleep ?? abortableSleep;
+  const now = options.now ?? Date.now;
   return {
     async tokenFor(job) {
-      let response: Response;
-      try {
-        response = await fetchImpl(url, {
-          method: "POST",
-          headers: { authorization: `Bearer ${internalToken}`, "content-type": "application/json" },
-          body: JSON.stringify({ jobId: job.id, workerId: job.workerId, ...(job.kind === "fix" ? { kind: "fix" } : {}) }),
-        });
-      } catch (error) {
-        throw new ProviderError(`The token broker at ${baseUrl} could not be reached: ${(error as Error).message}`, undefined, true);
+      const startedAt = now();
+      let response: Response | undefined;
+      let reason = "";
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const timeout = AbortSignal.timeout(attemptTimeoutMs);
+          response = await fetchImpl(url, {
+            method: "POST",
+            headers: { authorization: `Bearer ${internalToken}`, "content-type": "application/json" },
+            body: JSON.stringify({ jobId: job.id, workerId: job.workerId, ...(job.kind === "fix" ? { kind: "fix" } : {}) }),
+            signal: job.signal ? AbortSignal.any([timeout, job.signal]) : timeout,
+          });
+          // What a proxy or a load balancer answers when no scheduler stands behind it.
+          if (response.status !== 502 && response.status !== 503 && response.status !== 504) break;
+          reason = `HTTP ${response.status}`;
+          await response.body?.cancel().catch(() => {});
+          response = undefined;
+        } catch (error) {
+          reason = (error as Error).message;
+        }
+        const waited = now() - startedAt;
+        if (job.signal?.aborted || waited >= waitMs)
+          throw new BrokerUnreachableError(
+            `The scheduler at ${baseUrl} did not answer a request for a token${job.signal?.aborted ? "" : ` for ${Math.round(waited / 1000)} s`}: ${reason}`,
+          );
+        await sleep(Math.min(8_000, 500 * 2 ** attempt, Math.max(1, waitMs - waited)), job.signal);
       }
       const body = (await response.json().catch(() => ({}))) as {
         token?: string;

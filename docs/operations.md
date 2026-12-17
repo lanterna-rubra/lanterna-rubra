@@ -7,7 +7,7 @@ it. For bringing one up, see [Installation](installation.md); for every setting,
 - [What a run does](#what-a-run-does) · [Kinds of run](#kinds-of-run) ·
   [Reading a run](#reading-a-run)
 - [When something goes wrong](#when-something-goes-wrong)
-- [Roles and deployments](#roles-and-deployments) · [Isolation levels](#isolation-levels)
+- [Roles and deployments](#roles-and-deployments) · [Kubernetes](#kubernetes) · [Isolation levels](#isolation-levels)
 - [The provider's rate limits](#the-providers-rate-limits) · [Sizing](#sizing) ·
   [Storage](#storage)
 - [Upgrading](#upgrading) · [Logs](#logs) · [Troubleshooting](#troubleshooting)
@@ -120,14 +120,77 @@ Two deployments are provided in [`deploy/compose`](../deploy/compose):
   given a GitHub App of its own (`LR_GITHUB_WRITE_APP_ID` in `.env`), and left out altogether
   with `--scale remediator=0`: an installation without one writes nothing.
 
+For Kubernetes, [`deploy/kubernetes`](../deploy/kubernetes) holds the same deployment by roles
+— see [Kubernetes](#kubernetes) below.
+
 More than one scheduler may run: one leads, the others stand by and take over within about
 half a minute if it disappears. The same holds for the remediator. Without a remediator
 nothing is written: connections are read-only in effect, and say that this is why. It talks to
 the other roles through the database only. More than one `api` process may run behind a load
 balancer.
 
+A worker that finds no scheduler to ask for a token — one is being restarted, upgraded or
+replaced — keeps asking for two minutes, then puts the repository back without counting an
+attempt and takes it again a little later. A run is slower for a scheduler's absence, never
+poorer.
+
 Every process answers `GET /healthz` (it is up) and `GET /readyz` (it can reach a database with
 a current schema); `lanterna-rubra healthcheck` asks the latter from inside a container.
+
+### Kubernetes
+
+[`deploy/kubernetes/base`](../deploy/kubernetes/base) is a [kustomization](https://kustomize.io):
+a Deployment for each of `scheduler`, `worker`, `remediator` and `api`, a Service `scheduler`
+that workers ask for tokens, and a Service `api`. PostgreSQL is yours to provide, and so is
+the Ingress or Gateway that makes the Service `api` reachable.
+
+```bash
+kubectl create namespace lanterna-rubra
+kubectl -n lanterna-rubra create secret generic lanterna-rubra \
+  --from-literal=database-url='postgres://user:password@host:5432/lanterna' \
+  --from-literal=internal-token="$(openssl rand -hex 24)" \
+  --from-literal=api-tokens="admin:$(openssl rand -hex 24)" \
+  --from-file=github-private-key=./github-app.pem
+```
+
+Then set the control repo and the App's ID in `config.yaml`, name the version to run in
+`kustomization.yaml`, and:
+
+```bash
+kubectl apply -k deploy/kubernetes/base
+kubectl -n lanterna-rubra logs -f deployment/scheduler
+kubectl -n lanterna-rubra port-forward service/api 8080:8080
+```
+
+| Key of the Secret | Is | Given to |
+|---|---|---|
+| `database-url` | `LR_DATABASE_URL` | every role |
+| `internal-token` | `LR_INTERNAL_TOKEN` | `scheduler`, `worker` |
+| `github-private-key` | The App's private key, as a file | `scheduler`, `remediator` |
+| `api-tokens` | `LR_API_TOKENS` | `api` |
+| `signin-github-client-secret` | `LR_SIGNIN_GITHUB_CLIENT_SECRET`; optional | `api` |
+| `github-write-private-key` | The key of the remediator's own App; optional | `remediator` |
+
+Things to know:
+
+- **Every pod migrates before it starts**, in an init container. Migrations take turns, so
+  nothing has to be ordered by hand; on an upgrade the first new pod brings the schema forward.
+  Read [Upgrading](upgrading.md) before changing the version.
+- **Scale workers** with `kubectl -n lanterna-rubra scale deployment/worker --replicas=4`. A
+  worker that is deleted finishes the repositories in its hands first; one that is killed
+  loses nothing, since the others take them over.
+- **The pods are locked down**: not root, a read-only root file system, no capabilities, no
+  token for the cluster's API. The server writes only to an `emptyDir`.
+- **What must be reachable from the pods**: the provider, from the scheduler, the workers and
+  the remediator; the package registry your control repo's lockfile names, from the
+  scheduler; the hosts your recipes declare, from the workers; and GitHub's sign-in, from the
+  API, when that is on.
+- **`sandbox` isolation does not work in a pod as it is** (see
+  [isolation levels](#isolation-levels)); the manifests run at `process`, where the pod that
+  runs recipes holds no key.
+- **To try it out**, [`deploy/kubernetes/trial`](../deploy/kubernetes/trial) is the same with a
+  PostgreSQL that lives and dies with its pod: `kubectl apply -k deploy/kubernetes/trial`,
+  with `postgres://lanterna:lanterna@postgres:5432/lanterna` as the `database-url`.
 
 ## Remediation
 

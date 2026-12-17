@@ -47,6 +47,8 @@ export interface TokenRequest {
   workerId: string;
   /** `job` unless said otherwise. */
   kind?: "job" | "fix";
+  /** Aborted when the asker stops: a broker that is waiting for its scheduler gives up at once. */
+  signal?: AbortSignal;
 }
 
 /**

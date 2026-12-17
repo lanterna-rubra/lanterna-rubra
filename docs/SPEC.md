@@ -851,6 +851,7 @@ sequenceDiagram
 | A repository cannot be downloaded | Retried up to `execution.maxAttempts`. Then the recipes that needed files get `error` of kind `provider`; recipes that read only settings are evaluated all the same. |
 | The provider's rate limit is reached | Work on that connection pauses until the limit resets. Nothing fails. |
 | A worker dies | Its jobs are taken by other workers once their lease runs out. |
+| No scheduler answers a worker that asks for a token | The worker keeps asking for two minutes, the job in its hands simply taking longer. Then it puts the job back, without counting an attempt, to be taken again a little later. A job waits for a scheduler for as long as it takes; none fails for one's absence. |
 | A job kills every worker that touches it | After `execution.maxAttempts` starts it is given up, with `error` of kind `infrastructure`. |
 | The scheduler dies | A standby takes over when the lease runs out and continues the run from its stage. Without a standby, the run continues when a scheduler is back. |
 | The database is unreachable | Everything waits and retries. No state is kept outside the database. |
@@ -1926,6 +1927,20 @@ Both run at the default isolation level, `process` (§12.3). Where recipe code i
 away from every credential at that level, deploy by roles: there the process that runs recipes
 holds no key.
 
+For Kubernetes, manifests deploy the same roles: a Deployment each for `scheduler`, `worker`,
+`remediator` and `api`, a Service in front of the scheduler for the workers, and one in front
+of the API.
+
+- Every pod brings the schema up to date in an init container before its role starts;
+  migrations take turns, so the first to come migrates and the others find nothing to do.
+- The settings that are not secrets are in a ConfigMap and the secrets in a Secret, and each
+  role is given only what it reads: the App's key is mounted in the scheduler and the
+  remediator, and nowhere else.
+- Pods run as a user that is not root, on a read-only root file system, with no capabilities
+  and without a token for the cluster's API — which recipe code would otherwise find.
+- PostgreSQL, and whatever makes the API reachable from outside the cluster, are the
+  installation's own. A second set of manifests adds a throwaway PostgreSQL, for a trial.
+
 ### 13.2 Scaling
 
 - **Workers** scale horizontally and need no registration. Add them when recipes are slow or
@@ -2186,6 +2201,12 @@ this version, not a defect.
   shared between workers, a worker killed and the scheduler stopped in the middle of a run,
   an orderly stop and a restart on the same database. Its remediator has delivered nothing
   there.
+- The Kubernetes manifests have run on one single-node cluster, against GitHub, with
+  connections that only read, a PostgreSQL inside the cluster and the control repo as a
+  directory: full runs, a scheduler away for longer than a worker waits, and the leader of two
+  schedulers and a busy worker deleted in the middle of a run. Not tried: a cluster of several
+  nodes, an upgrade from one version to the next, a control repo fetched from the provider,
+  and an Ingress.
 
 **History**
 

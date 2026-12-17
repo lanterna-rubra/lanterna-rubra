@@ -1,0 +1,35 @@
+# Lanterna Rubra on Kubernetes, with each role in a Deployment of its own: one scheduler, any
+# number of workers, one remediator, one API server. See docs/operations.md.
+#
+#   kubectl create namespace lanterna-rubra
+#   kubectl -n lanterna-rubra create secret generic lanterna-rubra \
+#     --from-literal=database-url='postgres://user:password@host:5432/lanterna' \
+#     --from-literal=internal-token="$(openssl rand -hex 24)" \
+#     --from-literal=api-tokens="admin:$(openssl rand -hex 24)" \
+#     --from-file=github-private-key=./github-app.pem
+#   # edit config.yaml: the control repo and the GitHub App's ID at least
+#   kubectl apply -k deploy/kubernetes/base
+#
+# PostgreSQL is not part of this: give it a database of yours. Nothing here is reachable from
+# outside the cluster until an Ingress or a Gateway of yours points at the Service `api`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: lanterna-rubra
+
+resources:
+  - config.yaml
+  - scheduler.yaml
+  - worker.yaml
+  - remediator.yaml
+  - api.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: lanterna-rubra
+    includeSelectors: true
+
+# The version that runs. Name a release here rather than follow `latest`.
+images:
+  - name: ghcr.io/lanterna-rubra/lanterna-rubra
+    newTag: latest

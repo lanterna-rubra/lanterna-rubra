@@ -1,0 +1,18 @@
+# For trying Lanterna Rubra out on a cluster: everything in ../base, and a PostgreSQL that keeps its
+# data only as long as its pod lives. Not for an installation that matters.
+#
+#   kubectl create namespace lanterna-rubra
+#   kubectl -n lanterna-rubra create secret generic lanterna-rubra \
+#     --from-literal=database-url='postgres://lanterna:lanterna@postgres:5432/lanterna' \
+#     --from-literal=internal-token="$(openssl rand -hex 24)" \
+#     --from-literal=api-tokens="admin:$(openssl rand -hex 24)" \
+#     --from-file=github-private-key=./github-app.pem
+#   kubectl apply -k deploy/kubernetes/trial
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: lanterna-rubra
+
+resources:
+  - ../base
+  - postgres.yaml

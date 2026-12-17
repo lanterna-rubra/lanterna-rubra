@@ -1,0 +1,88 @@
+# Evaluates repositories: downloads their content and runs the recipes. It holds no key — a
+# token per repository, which can only read and lasts an hour. Scale it as the estate grows:
+#   kubectl -n lanterna-rubra scale deployment/worker --replicas=4
+# A worker that disappears in the middle of a run loses nothing: its repositories are taken by
+# the others. One that is asked to stop finishes the repositories in its hands first.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels:
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: worker
+    spec:
+      # Nothing here talks to the cluster's API, and recipe code must not find a token for it.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Brings the database schema up to date before the role starts. Every role does it, and
+        # they take turns: whichever comes first migrates, the others find nothing to do.
+        - name: migrate
+          image: ghcr.io/lanterna-rubra/lanterna-rubra
+          args: [migrate]
+          env:
+            - name: LR_DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: lanterna-rubra, key: database-url }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: worker
+          image: ghcr.io/lanterna-rubra/lanterna-rubra
+          args: [worker]
+          env:
+            - name: LR_DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: lanterna-rubra, key: database-url }
+            - name: LR_BROKER_URL
+              value: http://scheduler:8080
+            - name: LR_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef: { name: lanterna-rubra, key: internal-token }
+            - name: LR_WORKER_CONCURRENCY
+              valueFrom:
+                configMapKeyRef: { name: lanterna-rubra, key: LR_WORKER_CONCURRENCY, optional: true }
+            - name: LR_ISOLATION
+              valueFrom:
+                configMapKeyRef: { name: lanterna-rubra, key: LR_ISOLATION, optional: true }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: home, mountPath: /var/lib/lanterna-rubra }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        # The only place the server writes: downloaded repositories, catalog builds, caches.
+        - name: home
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

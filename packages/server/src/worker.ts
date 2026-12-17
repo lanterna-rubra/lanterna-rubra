@@ -59,7 +59,7 @@ import {
   writeResults,
 } from "@lanterna-rubra/store";
 
-import { BrokerRefusedError, PACED } from "./broker.ts";
+import { BrokerRefusedError, BrokerUnreachableError, PACED } from "./broker.ts";
 import type { CoreDeps, ProviderKit, TokenBroker } from "./deps.ts";
 import { changeSetLimits, fixBasis, whyNotFixable } from "./fixes.ts";
 import { type IsolationLevel, type SandboxLauncher, spawnSandbox, verifyIsolation } from "./isolation.ts";
@@ -81,6 +81,8 @@ export interface WorkerOptions {
   /** How long to wait before asking again when there was no job. */
   pollMs?: number;
   heartbeatMs?: number;
+  /** How long a job rests after no scheduler answered a request for its token. */
+  schedulerRetryMs?: number;
   /** Start sandbox processes some other way. For tests. */
   spawn?: () => SandboxProcess | Promise<SandboxProcess>;
   /** The time results are stamped with. The system clock, unless a test moves time. */
@@ -119,6 +121,8 @@ export class Worker {
   private slots: Promise<void>[] = [];
   private stopping = false;
   private killed = false;
+  /** Aborted when the worker stops, so that nothing it is waiting for holds it back. */
+  private readonly leaving = new AbortController();
   private active = 0;
   private beat: ReturnType<typeof setInterval> | undefined;
   /** Jobs this worker finished, for tests and logs. */
@@ -158,9 +162,10 @@ export class Worker {
 
   private readonly startedAt = new Date();
 
-  /** Stop claiming, finish the jobs in flight, and leave. */
+  /** Stop claiming, finish the jobs in flight — a job that is waiting for a token is given back — and leave. */
   async stop(): Promise<void> {
     this.stopping = true;
+    this.leaving.abort();
     await Promise.all(this.slots);
     clearInterval(this.beat);
     await removeWorker(this.deps.db, this.id).catch(() => {});
@@ -174,6 +179,7 @@ export class Worker {
   async kill(): Promise<void> {
     this.killed = true;
     this.stopping = true;
+    this.leaving.abort();
     clearInterval(this.beat);
     for (const child of this.children) child.kill();
     await Promise.all(this.slots);
@@ -228,6 +234,11 @@ export class Worker {
 
   private backoff(attempt: number): number {
     return Math.min(60_000, 1_000 * 2 ** Math.max(0, attempt - 1));
+  }
+
+  /** How long a job rests after no scheduler answered for it. Spread, so that workers do not return together. */
+  private schedulerDelay(): number {
+    return this.stopping ? 0 : (this.options.schedulerRetryMs ?? 15_000) * (0.75 + Math.random() * 0.5);
   }
 
   private catalog(id: number): Promise<LoadedCatalog> {
@@ -345,7 +356,7 @@ export class Worker {
       let content: ContentSource = new MemoryContent({});
       if (headSha !== null && stale.some((id) => plan.needsContent.has(id))) {
         try {
-          const token = await this.deps.broker.tokenFor({ id: job.id, workerId: this.id });
+          const token = await this.deps.broker.tokenFor({ id: job.id, workerId: this.id, signal: this.leaving.signal });
           requests.token = 1;
           workspace = await mkdtemp(join(this.deps.workDir, `job-${job.id}-`));
           requests["content.archive"] = 1;
@@ -363,6 +374,12 @@ export class Worker {
           content = new DirectoryContent(workspace, { enumerate: "walk" });
         } catch (error) {
           if (error instanceof BrokerRefusedError) throw error;
+          if (error instanceof BrokerUnreachableError) {
+            // No scheduler answered. That says nothing about the job: it waits, and keeps its attempts.
+            await releaseJob(db, job.id, this.id, { delayMs: this.schedulerDelay(), error: error.message, refund: true });
+            if (!this.stopping) jobLog.warn("the scheduler could not be reached for a token; the job waits", { error: error.message });
+            return;
+          }
           if (error instanceof RateLimitedError) {
             // Nobody's fault: put the job aside until the limit resets, and hold back the others too.
             await pauseConnection(db, connection.id, error.resetAt);
@@ -631,7 +648,7 @@ export class Worker {
       let unwritten = new Map<string, string>();
       let content: ContentSource;
       try {
-        const token = await this.deps.broker.tokenFor({ id: attempt.id, workerId: this.id, kind: "fix" });
+        const token = await this.deps.broker.tokenFor({ id: attempt.id, workerId: this.id, kind: "fix", signal: this.leaving.signal });
         workspace = await mkdtemp(join(this.deps.workDir, `fix-${attempt.id}-`));
         const materialized = await this.deps.kit.fetchContent(
           { id: connection.id, provider: connection.provider, organization: connection.organization, apiUrl: connection.api_url },
@@ -648,6 +665,11 @@ export class Worker {
         content = new DirectoryContent(workspace, { enumerate: "walk" });
       } catch (error) {
         if (error instanceof BrokerRefusedError) throw error;
+        if (error instanceof BrokerUnreachableError) {
+          await releaseFix(db, attempt.id, this.id, { delayMs: this.schedulerDelay(), error: error.message, refund: true });
+          if (!this.stopping) log.warn("the scheduler could not be reached for a token; the fix waits", { error: error.message });
+          return;
+        }
         if (error instanceof RateLimitedError) {
           await pauseConnection(db, connection.id, error.resetAt);
           await releaseFix(db, attempt.id, this.id, {

@@ -1,0 +1,99 @@
+# The one role that writes to repositories: it opens the pull requests of fixes and follows
+# them. It writes only to connections the control repo declares `mode: read-write`
+# (docs/fixes.md). Scale it to 0 to be sure nothing can be written:
+#   kubectl -n lanterna-rubra scale deployment/remediator --replicas=0
+#
+# It uses the same App as the scheduler unless it is given one of its own: set
+# LR_GITHUB_WRITE_APP_ID in config.yaml, add `github-write-private-key` to the Secret, and
+# uncomment the two lines below.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: remediator
+  labels:
+    app.kubernetes.io/component: remediator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: remediator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: remediator
+    spec:
+      # Nothing here talks to the cluster's API, and recipe code must not find a token for it.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Brings the database schema up to date before the role starts. Every role does it, and
+        # they take turns: whichever comes first migrates, the others find nothing to do.
+        - name: migrate
+          image: ghcr.io/lanterna-rubra/lanterna-rubra
+          args: [migrate]
+          env:
+            - name: LR_DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: lanterna-rubra, key: database-url }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: remediator
+          image: ghcr.io/lanterna-rubra/lanterna-rubra
+          args: [remediator]
+          env:
+            - name: LR_DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: lanterna-rubra, key: database-url }
+            - name: LR_GITHUB_APP_ID
+              valueFrom:
+                configMapKeyRef: { name: lanterna-rubra, key: LR_GITHUB_APP_ID }
+            - name: LR_GITHUB_PRIVATE_KEY_FILE
+              value: /run/secrets/lanterna-rubra/github-private-key
+            - name: LR_GITHUB_WRITE_APP_ID
+              valueFrom:
+                configMapKeyRef: { name: lanterna-rubra, key: LR_GITHUB_WRITE_APP_ID, optional: true }
+            # - name: LR_GITHUB_WRITE_PRIVATE_KEY_FILE
+            #   value: /run/secrets/lanterna-rubra/github-write-private-key
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: home, mountPath: /var/lib/lanterna-rubra }
+            - { name: tmp, mountPath: /tmp }
+            - { name: keys, mountPath: /run/secrets/lanterna-rubra, readOnly: true }
+      volumes:
+        # The only place the server writes: downloaded repositories, catalog builds, caches.
+        - name: home
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: keys
+          secret:
+            secretName: lanterna-rubra
+            defaultMode: 0440
+            optional: false
+            items:
+              - { key: github-private-key, path: github-private-key }
+              # - { key: github-write-private-key, path: github-write-private-key }

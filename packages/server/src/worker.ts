@@ -433,6 +433,17 @@ export class Worker {
           if (outcome.blockedBy !== undefined) fields.blockedBy = outcome.blockedBy;
           if (outcome.error !== undefined) fields.error = outcome.error;
           if (outcome.logs.length > 0) fields.logs = outcome.logs;
+          // A full run looks at everything again, and nearly everything is as it was. Such a
+          // result is a confirmation: it moves the time the result was last verified, and
+          // leaves no record of its own (S16).
+          if (
+            run.kind === "full" &&
+            canCarryForward(before, current.get(recipe.id) ?? "") &&
+            before?.status === outcome.status &&
+            outcome.error === undefined &&
+            outcome.logs.length === 0
+          )
+            fields.confirmed = true;
           writes.push(write(recipe.id, fields));
           stats.set(recipe.id, {
             evaluated: 1,
@@ -452,6 +463,7 @@ export class Worker {
         evaluated: stats.size,
         errors: writes.filter((item) => item.status === "error").length,
         inconsistent: writes.filter((item) => item.inconsistent).length,
+        confirmed: writes.filter((item) => item.confirmed).length,
         requests,
       };
       // The results and the job's fate are one fact: stored together or not at all.

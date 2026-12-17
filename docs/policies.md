@@ -193,6 +193,11 @@ spec:
 | `spec.expires` | The last day the exemption holds, `YYYY-MM-DD`, in the time zone of `schedule.timezone`. |
 | `spec.permanent` | `true` instead of `expires`, for what will never apply. One or the other is required. |
 
+An exemption that is in effect and matches no repository in scope — a name that was mistyped,
+a repository that was renamed or archived — excuses nothing. It does not stop the catalog from
+being built; every run says so in its log (`Exemption "…" of <recipe> matches no repository in
+scope`), and counts such exemptions in its health as `exemptions.unmatched`.
+
 What an exemption does, and does not:
 
 - The recipe **is still evaluated**. An exempted repository's result is `exempt`, and next to

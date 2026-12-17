@@ -184,6 +184,7 @@ export async function uiEstate(options: { port?: number; ui?: Record<string, str
           permissions: ["status:read", "inventory:read", "catalog:read", "results:read", "scores:read", "runs:read"],
         },
       ],
+      badges: true,
     },
     ui,
   });

@@ -6,7 +6,7 @@
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-16 |
 | **Builds on** | [M1](m1-tasks.md) |
-| **Status** | In progress: policies, exemptions, scores, findings, trends, their API, the authorization seam, sign-in through GitHub with sessions, and the web UI are built and tested; managed tokens, the badge, back-fill and the measurements at scale are not started. See §0 |
+| **Status** | In progress: everything that can be built and measured without the owner, a Docker daemon or a large organization is built, tested and measured. Open: what needs a person, a container, a release, or was deferred (OIDC). See §0 |
 
 Task and condition IDs in this document do not collide with those of M0 and M1: exit conditions
 are **Z**, decisions are **S**, task groups have their own prefixes, and validations continue
@@ -17,16 +17,19 @@ the numbering of V1–V7.
 The half of M2 that decides *what counts* is written: policies, exemptions, effective status,
 findings, scores, daily snapshots, the ownership seam, and the API and `lr` output for all of
 them, and the authorization seam every operation goes through. Of the half that people *look
-at*, sign-in through GitHub, sessions and the web UI are written; managed tokens and the badge
-are not started. Nothing of M2 has been released. Against GitHub itself it has run once, on the
+at*, sign-in through GitHub, sessions, the web UI, managed API tokens and the score badge are
+written. An installation from before M2 gets its history derived when it is upgraded, and the
+whole has been measured at the scale target against the stand-in for GitHub
+([the record](validations/m2-scale.md)). Nothing of M2 has been released. Against GitHub itself it has run once, on the
 owner's machine with a real App: a full run over two connections, 136 repositories in scope,
 none failed, scored under the implicit policy, and every page of the web UI opened over the
 result without an error. The owner signed in to it through GitHub.
 
 A checked box below means what it meant in M1: built, and held by a test. The code passes
-type-check, the formatter's check and 623 tests on the machine it was built on (macOS, arm64);
-it has not been through CI yet — which matters most for the browser tests, whose Linux side has
-never run ([V10](validations/v10-browser-tests.md)). The tests that carry the exit conditions:
+type-check, the formatter's check and 647 tests on the machine it was built on (macOS, arm64).
+CI has run the commit before this work — 623 tests on Linux, the browser tests among them
+([V10](validations/v10-browser-tests.md)) — and not yet this work itself. The tests that carry
+the exit conditions:
 
 | Condition | Held by |
 |---|---|
@@ -42,29 +45,31 @@ never run ([V10](validations/v10-browser-tests.md)). The tests that carry the ex
 
 | | |
 |---|---|
-| The estate of Z3 is 65 repositories | It has every grade, a capped one, unscored ones, both kinds of exemption — and is three orders of magnitude from the scale target. Z11 is untouched. |
+| The estate of Z3 is 65 repositories | It has every grade, a capped one, unscored ones, both kinds of exemption. Correctness is held there; cost is measured apart, at the scale target, where nothing compares the figures with a second computation (Z11). |
 | Who approved an exemption (S7) | The commit of the control repo that introduced it is recorded. Its author and reviewers are not; `approvedBy` is always null. |
-| An exemption that matches no repository (EXM2) | Not reported as a warning. `GET /exemptions` shows that it covers no results. |
-| One selector implementation (POL2, S6) | Policies, exemptions and `appliesTo` share one. The API's `attribute=` filter is SQL of its own, with the same meaning and no test that holds the two together. |
+| An exemption that matches no repository (EXM2) | Reported by the server, in every run: a warning in the log and a count in the run's health. `lr validate` cannot report it — it reads the control repo and knows no inventory. |
+| One selector implementation (POL2, S6) | Policies, exemptions and `appliesTo` share one. The API's `attribute=` filter is SQL, because it selects in the database; `packages/server/test/selectors.test.ts` holds it to the one implementation over 32 filters. Roll-ups group by an attribute's values and select nothing. |
 | The `resolve` stage after an interruption (RSV1) | Written to continue from a checkpoint like the other stages; no test interrupts it. |
 | Daily figures count enforced findings | Open, opened, fixed, regressions, time to resolve and ages are of enforced findings. Advisory findings are recorded and listed, and counted nowhere per day. |
-| History before M2 (FND4, SNP3, UPG2, Z12) | Not built. The first run after the upgrade derives enforcement, scores and findings for the results as they stand, evaluating nothing, and dates each finding from when its failure began (`packages/server/test/upgrade.test.ts`). No snapshot is reconstructed for earlier days, and a failure that was fixed before the upgrade leaves no finding. The test starts from the state the migration leaves, produced from a run of this version — not from a database that M1's own code wrote. |
-| A full run still writes a row per result (CO6, S16) | Not built. |
-| The tables of sign-in (UPG1) | Sessions have their table (migration `0003_sessions`). Managed tokens come with AUT6. |
+| History before M2 (FND4, SNP3, UPG2, Z12) | Derived by `migrate` from the log of changes: a finding for every stretch of failure, and a snapshot for every day since the first result. `packages/server/test/backfill.test.ts` holds that what is derived equals what runs on those days wrote, with the derivation interrupted after every second piece and resumed, and started three times at once. The limits are in the nature of the log and stated in [Upgrading](upgrading.md): attributes, severities and scoring rules are today's, and a repository that left scope without being deleted is counted until the upgrade. The tests start from the state the migration leaves of an M1 database, built by the tests — no database written by the released 0.1.0 has been upgraded. |
+| What a full run stores (CO6, S16) | Built. A recipe's health in the UI (UI4) is computed from evaluation records, so a full run no longer adds to it for results that did not change. |
 | Sign-in against GitHub itself (AUT9, Z8) | Against github.com with the real App, without a browser: GitHub recognises the client, refuses a wrong secret and a wrong code the way the code expects, and the revocation endpoint authenticates as expected. A whole sign-in by a person was done once, by the owner, on a local server. Membership is decided from the directory the inventory last read, so someone who joined an organization since the last run is refused until the next one. |
 | The UI's states (UI8) | All are shown in a browser test. Two of them — a suspended recipe, an in-scope repository without a score — are set up by writing to the database what the API would report, not reached through a run. |
 | The UI for everyone (UI9) | Held by tests: one heading and one main landmark per page, a name for every control and picture, focus moving with the page, a keyboard path through the charts, no sideways overflow at 375 pixels, and a contrast of at least 4.5:1 for every piece of text in the light appearance on every page. The same contrast is held in the dark appearance on six pages. Not held by a test: any screen reader, and any browser engine but WebKit on macOS. |
-| The UI at scale (UI10) | Lists of repositories, results, findings, exemptions and runs are paged. The recipes list, the groups table and a trend are asked for whole — a catalog, the values of the roll-up dimensions, up to 500 days. Nothing has been measured at the scale target (Z11). |
+| The UI at scale (UI10) | Lists of repositories, results, findings, exemptions and runs are paged. The recipes list, the groups table and a trend are asked for whole — a catalog, the values of the roll-up dimensions, up to 500 days. At the scale target the requests of the overview and of a repository page were timed during runs ([the record](validations/m2-scale.md)); the measurement found the findings summary slow, and it was reshaped. No browser was pointed at an estate of that size. |
 | A recipe's health (UI4) | From the most recent 200 evaluation records, not all of them. |
 | A group that is an organization read through several connections (UI2) | Its figures are shown; its list of repositories is not. |
 | What a policy hides (Z9, AUT5) | A repository denied to a subject is absent from every list and "not found" by id. It is still counted: in `/status`, in a recipe's results by status, in roll-ups and trends. An exemption that names it in `repos` still shows the name. "User" in the test is a token: no user exists until sign-in does. |
-| Audit (Z13) | Changes of policies, exemptions and scoring that a catalog version brings are in the audit log, attributed to the commit. Sign-in and tokens do not exist yet. |
+| The derivation is not set-based SQL (RSV4, V11) | It runs in the server's process, over the repositories whose inputs changed, and writes in batches — so that the rules exist once, in the code `lr` shares. Measured at the scale target: 8 seconds for everything, 0.4 on a quiet night. |
+| Audit (Z13) | Held by tests in three places rather than one: changes of policies, exemptions and scoring attributed to the commit (`governance.test.ts`); sign-in, refused sign-in and sign-out attributed to the person (`signin.test.ts`); tokens made and revoked, and actions asked for, attributed to the person or the token (`tokens.test.ts`, `server.test.ts`). |
 | The guides (GD) | [Policies, exemptions and scores](policies.md) is written and its samples are executed by the documentation tests. The `bash` samples of the [API guide](api.md) are not executed by anything. |
 
-**Not started:** AUT6 and the token half of AUT8 and HTTP6, HTTP8, UPG2–UPG5, GD5, V11, and
-the measurements RSV4, SNP5 and Z11. **Deferred out of M2 by the owner:** AUT1, V9 and the OIDC
-half of Z8. Carried over from M1 and unchanged: CO3–CO9, the rest of CO1
-and CO2.
+**Open, and why:** Z14 and CO8 are walkthroughs by a person who has not seen the project. CO3
+and CO4 need a Docker daemon, which the machine this was built on does not have; CO5 is a
+Linux mechanism that cannot be tried on it; UPG4 is written and waits for CO3 to be started.
+CO2 waits for a release from a tag and CO9 is a setting of the repository — both the owner's.
+CO7 needs the owner's word on the decisions of M1. UI9 is held by tests except for what only a
+person with a screen reader can say. **Deferred out of M2 by the owner:** AUT1, UPG3, V9 and the OIDC halves of Z8 and GD3.
 
 ## 1. What M2 is
 
@@ -172,23 +177,24 @@ stand-in for the GitHub API; "live" means a real GitHub organization.
 - [x] **Z10 — The ownership seam is real.** Repositories carry owners in the API, supplied by
       an `OwnershipResolver`. With the default resolver every repository has none; with a test
       resolver owners appear, without a change to the schema or to any handler.
-- [ ] **Z11 — Scale.** At 10,000 repositories × 200 recipes, with 50 policies and 1,000
+- [x] **Z11 — Scale.** At 10,000 repositories × 200 recipes, with 50 policies and 1,000
       exemptions, on a deployment recorded with the result: planning stays under the bound of
       M1 Y4; deriving effective statuses, findings, scores and snapshots for a whole run takes
       under 5 minutes; the overview and a repository page are answered in under 500 ms at the
       95th percentile while a full run is in progress. Storage per year of snapshots is
       measured and stated.
-- [ ] **Z12 — Upgrade.** A database of an M1 installation migrates in place. Its results and
+  - *[Measured](validations/m2-scale.md) against the stand-in for GitHub, on one laptop that ran everything: planning 2.8 s at most; deriving and snapshotting a whole first run 9.1 s; during a full run the overview's requests 105 ms and a repository page's 22 ms at the 95th percentile; snapshots 1.3 GB a year. Not against a real organization of that size — there is none (§6).*
+- [x] **Z12 — Upgrade.** A database of an M1 installation migrates in place. Its results and
       their history are intact, scores and snapshots exist for the days before the upgrade,
       and a control repo without a `policies/` directory is evaluated exactly as before.
-  - *In part. Held by `packages/server/test/upgrade.test.ts`: from the state the migration
-    leaves of an M1 database, the first run loses no result and no history, evaluates nothing,
-    treats every recipe as enforced, and dates findings from when each failure began. Not
-    built: scores and snapshots for the days before the upgrade (§0).*
-- [ ] **Z13 — Audit.** Every sign-in, token creation and revocation, operational action, and
+  - *Held by `packages/server/test/upgrade.test.ts` and `backfill.test.ts`, from the state the
+    migration leaves of an M1 database: no result and no history is lost, nothing is
+    evaluated, every recipe is treated as enforced, and findings and daily snapshots exist
+    from the first day on. The M1 state is built by the tests; a database written by the
+    released 0.1.0 has not been upgraded (§0).*
+- [x] **Z13 — Audit.** Every sign-in, token creation and revocation, operational action, and
       every change of policies or exemptions that a catalog version brings is in the audit
       log, attributed to a user, a token or a commit.
-  - *In part: changes of policies, exemptions and scoring are audited, attributed to the commit. The rest waits for AUT.*
 - [ ] **Z14 — First scored dashboard in under an hour.** Following the installation guide, a
       person who has not seen the project goes from nothing to an overview with scores, signed
       in. (SPEC §9. Manual.)
@@ -225,8 +231,9 @@ gate M2: a product meant to be looked at by people needs real data behind it.
 - [ ] **CO5 — A recipe cannot start a copy of itself on Linux.** A seccomp filter or a process
       limit inside the sandbox, so that the last exception of M1 Y7 is closed — or a recorded
       decision that the `container` level of M4 is where it closes.
-- [ ] **CO6 — What a full run stores.** Decide and implement M1 R27: a full run confirms 1.9
+- [x] **CO6 — What a full run stores.** Decide and implement M1 R27: a full run confirms 1.9
       million results at the scale target and writes a row for each. See S16.
+  - *Built as S16 says, held by `pipeline.test.ts`: a full run that finds everything as stored writes no evaluation record, moves every result's "last verified" time, and reports the count as `confirmed`; a result it finds otherwise is recorded.*
 - [ ] **CO7 — The decisions of M1 are in the spec.** R1–R28 are confirmed or changed, and
       SPEC.md says what was built.
 - [ ] **CO8 — The walkthroughs.** M0 X2 and M1 Y13 are done by a person and recorded; Z14
@@ -239,11 +246,11 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       SPEC §4.2: `metadata.name`, `metadata.priority`, `spec.selector`, `spec.recipes[]` with
       `id`, `enforcement`, `params`, `weight`, `fix.mode`. A JSON Schema is published next to
       the recipe schema.
-- [ ] **POL2 — Selectors.** One implementation, used by policies, exemptions, roll-ups and the
+- [x] **POL2 — Selectors.** One implementation, used by policies, exemptions, roll-ups and the
       API's filters (S6): attribute equality, membership for list-valued attributes, a list of
       accepted values, and `exclude` by repository reference with globs.
   - A selector is a pure function of what the inventory stores about a repository.
-  - *Built for policies, exemptions and `appliesTo`. Open: the API filter is a second implementation in SQL (§0).*
+  - *One implementation for policies, exemptions and `appliesTo`. The API's filter is SQL, held to it by a test (§0).*
 - [x] **POL3 — Validation.** `lr validate` and the catalog build report, all at once: unknown
       recipe ids; parameters that the recipe's schema rejects; two policies with the same
       name; two policies of equal priority that both mention a recipe (a tie has no winner); a
@@ -273,10 +280,10 @@ gate M2: a product meant to be looked at by people needs real data behind it.
 - [x] **EXM1 — The `Exemption` kind.** `exemptions/**/*.yml`, one or several documents per file,
       with the schema of SPEC §4.3: `recipe`, `repos` (a list or a selector), `reason`,
       `ticket`, `expires`, `permanent`.
-- [ ] **EXM2 — Validation.** `reason` is mandatory; so is `expires` unless `permanent: true`.
+- [x] **EXM2 — Validation.** `reason` is mandatory; so is `expires` unless `permanent: true`.
       A duration beyond the maximum (default 180 days, configurable) is an error. An exemption
       that has already expired, names an unknown recipe or matches no repository is a warning.
-  - *Built, except the warning for an exemption that matches no repository (§0).*
+  - *An exemption that matches no repository is a warning of every run, not of `lr validate`, which has no inventory (§0).*
 - [x] **EXM3 — Sync.** The `exemption` table follows the catalog version: an identity that is
       stable across edits of reason and date, the catalog version in which it first appeared
       and the one in which it disappeared.
@@ -300,8 +307,9 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       exemption beginning or ending, a pair retired — is a transition like any other, naming
       its cause. M1 Y9 holds for effective status too: the status of a pair at any past moment
       can be reconstructed, with why.
-- [ ] **RSV4 — Cost.** The stage is set-based: it touches only pairs whose inputs changed since
+- [x] **RSV4 — Cost.** The stage is set-based: it touches only pairs whose inputs changed since
       the last run, and meets the bound in Z11.
+  - *It touches only repositories whose inputs changed, and meets the bound: 0.4 s where 1% changed, 8 s for everything. It is not set-based SQL (§0, V11).*
 
 ### FND. Findings
 
@@ -316,8 +324,9 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       findings, exemption count and age — per repository, per recipe and per roll-up value,
       derived from findings and stored with the daily snapshots.
   - *Per repository, recipe and roll-up value, for enforced findings (§0).*
-- [ ] **FND4 — Back-fill.** Findings for the time before M2 are derived from
+- [x] **FND4 — Back-fill.** Findings for the time before M2 are derived from
       `result_transition` by the migration (S10).
+  - *By `migrate`, after the schema is brought up to date (UPG2) — and by the `all` role at start-up.*
 
 ### SCR. Scoring
 
@@ -346,12 +355,14 @@ gate M2: a product meant to be looked at by people needs real data behind it.
 - [x] **SNP2 — Annotations.** A catalog version that differs from its predecessor leaves
       annotations on the day it took effect: recipes added and removed, entries promoted or
       demoted, weights changed, exemptions begun and ended.
-- [ ] **SNP3 — Back-fill.** The migration computes snapshots for the days before M2 from
+- [x] **SNP3 — Back-fill.** The migration computes snapshots for the days before M2 from
       `result_transition` (M1 R3, S10).
+  - *For every day since the installation's first result, quiet days included. With today's attributes, severities and scoring rules, which is all there is to go by ([Upgrading](upgrading.md)).*
 - [x] **SNP4 — Movers.** The repositories whose score rose and fell most over a period, from
       snapshots.
-- [ ] **SNP5 — Size.** Storage after 30 simulated nights at the scale target is measured, and a
+- [x] **SNP5 — Size.** Storage after 30 simulated nights at the scale target is measured, and a
       year extrapolated and stated in the operations guide.
+  - *3.5 MB a day at 10,000 repositories, 1.3 GB a year ([Storage](operations.md#storage)). The thirty days are one day's snapshot written thirty-one times: the simulated nights fall on one calendar day.*
 
 ### OWN. Ownership
 
@@ -379,22 +390,22 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       absolute lifetime. Sign-out. The identity token itself is not kept.
 - [x] **AUT3 — Requests that change something** are refused unless they come from the UI's own
       origin.
-- [ ] **AUT4 — The subject.** What `AccessPolicy` is asked about: a user with subject, name,
+- [x] **AUT4 — The subject.** What `AccessPolicy` is asked about: a user with subject, name,
       e-mail and groups, or a token with its name and permissions.
-  - *In part: a signed-in person is a user with subject, login, name, e-mail and groups; a token limited to a set of permissions is held to it, and cannot be configured yet — that comes with AUT6.*
+  - *A signed-in person is a user with subject, login, name, e-mail and groups; a managed token is a token with its id, name and the permissions it was made with. `groups` is always empty: nothing supplies them until OIDC (AUT1).*
 - [x] **AUT5 — Permissions.** Every operation has a named permission (`results:read`,
       `scan:trigger`, `tokens:manage`, …) and names its resource. The list is part of the
       OpenAPI document. A test walks every operation and fails for one that does not ask.
   - Lists ask per item, so that a policy that hides one repository hides it everywhere (Z9).
   - *Counts and averages are not asked about per item: a hidden repository is still counted (§0).*
-- [ ] **AUT6 — Managed API tokens.** Created and revoked by a signed-in user, stored only as a
+- [x] **AUT6 — Managed API tokens.** Created and revoked by a signed-in user, stored only as a
       hash, with a name, a set of permissions, an expiry and a last-used time. Shown once.
   - Tokens configured at deployment (`LR_API_TOKENS`) keep working (S14).
+  - *`packages/server/test/tokens.test.ts`; and in a browser, `ui.test.ts`: made on its page, shown once, used, revoked after being asked twice. Nobody can give a token a permission they lack, and no managed token can manage tokens. A token lives a year at most.*
 - [x] **AUT7 — Without an identity provider.** The UI accepts an API token as sign-in when
       OIDC is not configured (S12).
   - *Always, also where GitHub sign-in is configured.*
-- [ ] **AUT8 — Audit.** Sign-in, sign-out, token creation and revocation are in the audit log.
-  - *In part: sign-in, a refused sign-in and sign-out are. Tokens come with AUT6.*
+- [x] **AUT8 — Audit.** Sign-in, sign-out, token creation and revocation are in the audit log.
 
 ### HTTP. API additions
 
@@ -412,10 +423,10 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
   - *The repositories of a value, ranked: `GET /repositories?attribute=<name>:<value>&sort=score`.*
 - [x] **HTTP5 — Findings.** Listed across the estate, filterable by severity, age, attribute,
       recipe, enforcement and state.
-- [ ] **HTTP6 — Session and tokens.** Who am I and what may I do; the token operations of AUT6.
-  - *In part: `GET /session` and the sign-in operations. The token operations come with AUT6.*
+- [x] **HTTP6 — Session and tokens.** Who am I and what may I do; the token operations of AUT6.
 - [x] **HTTP7 — CSV.** Every list is also available as CSV, through the same operation.
-- [ ] **HTTP8 — Score badge.** An SVG per repository, embeddable in a README (S15).
+- [x] **HTTP8 — Score badge.** An SVG per repository, embeddable in a README (S15).
+  - *`packages/server/test/badge.test.ts`: off by default, and then every address answers "not found"; an address cannot be derived from anything else the API returns; the picture carries a grade and a number and nothing a repository or a person wrote. Not tried: how GitHub's image proxy caches it.*
 - [x] **HTTP9 — Contract.** The contract test of M1 Y10 covers every new operation.
 
 ### UI. Web UI
@@ -466,16 +477,18 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
 
 ### UPG. Upgrade and deployment
 
-- [ ] **UPG1 — Migrations.** The tables of M2 — `exemption`, `finding`, the three daily tables,
+- [x] **UPG1 — Migrations.** The tables of M2 — `exemption`, `finding`, the three daily tables,
       annotations, sessions, tokens — and the new columns of `result_state`, forward-only.
-  - *In part: migration `0002_governance` has everything but sessions and tokens.*
-- [ ] **UPG2 — Back-fill at upgrade.** FND4 and SNP3 run as part of `migrate`, are resumable,
+  - *`0002_governance`, `0003_sessions`, `0004_tokens`, `0005_badges` (a key per repository) and `0006_backfill` (where the derivation of history keeps its place).*
+- [x] **UPG2 — Back-fill at upgrade.** FND4 and SNP3 run as part of `migrate`, are resumable,
       and report progress; at the scale target they finish in minutes.
+  - *18 seconds for 34 days of history at the scale target; a year is three to four minutes by that rate, which is an extrapolation ([the record](validations/m2-scale.md#deriving-the-history-at-upgrade-upg2)). Processes started together derive one after the other.*
 - [ ] **UPG3 — Settings.** The environment variables of AUT1, with files for secrets, checked
       at start-up like the others. The redirect URL is derived from one public base URL.
 - [ ] **UPG4 — Compose.** The Compose files carry the new settings; the `api` role is the only
       one that needs them.
-- [ ] **UPG5 — Scale script.** `bun run scale` generates policies and exemptions, measures the
+  - *Written: the settings of sign-in and `LR_BADGES` are on the `api` service of `compose.roles.yml` and on the one service of `compose.yml`, and `migrate` runs before the others. Open with CO3: neither file has been started.*
+- [x] **UPG5 — Scale script.** `bun run scale` generates policies and exemptions, measures the
       stage of RSV1 and the read paths of the UI, and records Z11.
 
 ### GD. Documentation
@@ -486,12 +499,13 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
       example repository; how to change weights and bands.
 - [ ] **GD3 — Signing in.** Setting up OIDC, with the exact steps for Microsoft Entra ID and
       for Okta; tokens for automation.
-  - *In part: [Signing in](sign-in.md) covers GitHub and tokens. OIDC is deferred with AUT1.*
-- [ ] **GD4 — The UI,** by question: how are we doing, what is wrong with my repository, who
+  - *In part: [Signing in](sign-in.md) covers GitHub, sessions and tokens for automation. OIDC is deferred with AUT1.*
+- [x] **GD4 — The UI,** by question: how are we doing, what is wrong with my repository, who
       still fails this recipe.
-  - *In part: [The web UI](ui.md) describes it page by page. It is not yet written by question.*
-- [ ] **GD5 — Upgrading from M1.** What `migrate` does, how long it takes, what changes for a
+  - *[The web UI](ui.md#finding-an-answer). Nothing executes it: the labels it names were checked against the pages by hand.*
+- [x] **GD5 — Upgrading from M1.** What `migrate` does, how long it takes, what changes for a
       control repo without policies.
+  - *[Upgrading](upgrading.md).*
 - [x] **GD6 — Reference and API.** The `Policy` and `Exemption` kinds, `scoring`, the new
       `lr` output and the new operations. Samples are executed by the documentation tests.
   - *The `bash` samples of the API guide are not executed (§0).*
@@ -509,14 +523,15 @@ Written up under `docs/validations/` like V1–V7.
       without a Node-specific HTTP stack, against Microsoft Entra ID and Okta.
   - Outcome: the library, or the decision to write the flow on `fetch` with a JOSE library
     for signatures only.
-- [ ] **V10 — Browser tests.** Driving a real browser from `bun test` in CI, without a second
+- [x] **V10 — Browser tests.** Driving a real browser from `bun test` in CI, without a second
       test runner.
   - Outcome: the tool, and what a view's test costs in CI time.
-  - *[On macOS](validations/v10-browser-tests.md): `Bun.WebView`, 22 tests in under 10 seconds. Open until it has run in CI on Linux.*
-- [ ] **V11 — Derivation at scale.** Deriving effective statuses, findings, scores and three
+  - *[`Bun.WebView`](validations/v10-browser-tests.md): WebKit on macOS, Chrome in CI on Linux, where the whole suite with the browser tests takes about two and a half minutes.*
+- [x] **V11 — Derivation at scale.** Deriving effective statuses, findings, scores and three
       kinds of snapshots for two million pairs in PostgreSQL, set-based.
   - Outcome: the statements and indexes RSV1 and SNP1 use, or a change to the plan before it
     is built on.
+  - *[A change to the plan](validations/m2-scale.md#v11-how-the-derivation-is-done), found sufficient after the fact: derived in the process, not in SQL.*
 
 ## 4. Suggested order
 

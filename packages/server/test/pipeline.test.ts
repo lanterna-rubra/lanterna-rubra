@@ -80,6 +80,7 @@ describe("a run, end to end, over an in-memory provider", () => {
       pairs: Record<string, number>;
       downloads: number;
       evaluations: Record<string, number>;
+      confirmed: number;
       inconsistencies: unknown[];
       apiCalls: Record<string, Record<string, number>>;
     };
@@ -222,8 +223,17 @@ describe("a run, end to end, over an in-memory provider", () => {
   }, 60_000);
 
   test("a full run re-evaluates everything and finds no cache inconsistency", async () => {
+    const verified = async () =>
+      (await installation.db.selectFrom("result_state").select("evaluated_at").execute()).map((row) => row.evaluated_at.getTime());
+    const before = Math.max(...(await verified()));
     const run = await installation.run("full");
-    expect((await evaluationsOf(run.id)).length).toBe(9);
+    // CO6, S16: everything was looked at, and everything was as stored. That is nine
+    // confirmations — each result verified anew — and not nine records saying "still the same".
+    expect(health(run).repositories).toMatchObject({ evaluated: 3 });
+    expect(health(run).confirmed).toBe(9);
+    expect(health(run).evaluations).toEqual({});
+    expect(await evaluationsOf(run.id)).toEqual([]);
+    expect((await verified()).every((at) => at > before)).toBe(true);
     expect(health(run).inconsistencies).toEqual([]);
     expect(health(run).pairs).toEqual({ total: 9, stale: 9, carriedForward: 0, retired: 0 });
     // Nothing changed, so no status changed: the history is where it was.
@@ -242,6 +252,9 @@ describe("a run, end to end, over an in-memory provider", () => {
       installation.db,
     );
     const run = await installation.run("full");
+    // What a full run found to be otherwise than stored is recorded; the rest is confirmed.
+    expect(await evaluationsOf(run.id)).toEqual(["docs/has-readme"]);
+    expect(health(run).confirmed).toBe(8);
     expect(health(run).inconsistencies).toEqual([{ recipeId: "has-readme", count: 1 }]);
     expect((await states())["docs/has-readme"]).toBe("pass");
     expect(installation.logs.some((line) => String(line.message).startsWith("cache inconsistency") && line.recipe === "has-readme")).toBe(

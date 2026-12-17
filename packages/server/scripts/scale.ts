@@ -1,12 +1,18 @@
 /**
- * Measure Lanterna Rubra at scale (M1 exit conditions Y4 and Y5, tasks ST5 and V7): a whole
- * installation — scheduler, workers and API server as separate processes, a real PostgreSQL —
- * in front of the fake GitHub API serving a generated estate.
+ * Measure Lanterna Rubra at scale (M1 exit conditions Y4 and Y5, tasks ST5 and V7; M2 exit
+ * condition Z11, tasks UPG5, RSV4, SNP5 and V11): a whole installation — scheduler, workers
+ * and API server as separate processes, a real PostgreSQL — in front of the fake GitHub API
+ * serving a generated estate.
  *
- *   bun run scale --repos 10000 --recipes 200
+ *   bun run scale --repos 10000 --recipes 200 --policies 50 --exemptions 1000
  *
  *   --repos <n>          Repositories in the estate. Default 1000.
  *   --recipes <n>        Recipes in the catalog, the standard ones included. Default 200.
+ *   --policies <n>       Policies in the control repo. Default 0: none, every recipe enforced.
+ *   --exemptions <n>     Exemptions in the control repo. Default 0.
+ *   --upgrade            At the end, put the database in the state of an installation from
+ *                        before scores and findings, its history spread over as many days as
+ *                        there were runs, and time the derivation of that history by `migrate`.
  *   --workers <n>        Worker processes. Default 2.
  *   --concurrency <n>    Jobs per worker at a time. Default 4.
  *   --isolation <level>  process or sandbox. Default sandbox.
@@ -30,12 +36,16 @@ import { parseArgs } from "node:util";
 process.env.LR_TEST_POSTGRES_DURABLE ??= "1";
 const { FakeGitHub, generateEstate } = await import("@lanterna-rubra/provider-github/fake");
 const { testDatabase } = await import("@lanterna-rubra/store/testing");
+const { standardRecipes } = await import("@lanterna-rubra/standard-catalog");
 const { sql } = await import("kysely");
 
 const { values } = parseArgs({
   options: {
     repos: { type: "string", default: "1000" },
     recipes: { type: "string", default: "200" },
+    policies: { type: "string", default: "0" },
+    exemptions: { type: "string", default: "0" },
+    upgrade: { type: "boolean", default: false },
     workers: { type: "string", default: "2" },
     concurrency: { type: "string", default: "4" },
     isolation: { type: "string", default: "sandbox" },
@@ -48,6 +58,9 @@ const { values } = parseArgs({
 });
 const REPOS = Number(values.repos);
 const RECIPES = Number(values.recipes);
+const POLICIES = Number(values.policies);
+const EXEMPTIONS = Number(values.exemptions);
+const TEAMS = 25;
 const WORKERS = Number(values.workers);
 const CONCURRENCY = Number(values.concurrency);
 const NIGHTS = Number(values.nights);
@@ -135,6 +148,64 @@ function generatedRecipes(count: number): Record<string, string> {
   return files;
 }
 
+const repositoryName = (index: number) => `service-${String(index).padStart(5, "0")}`;
+
+/**
+ * Policies as an organization of some size writes them: one that applies every recipe to every
+ * repository, and the rest saying otherwise for a team, a tier or a kind of repository — some
+ * recipes only advised there, some weighing more, a few repositories left out by name.
+ */
+function generatedPolicies(count: number, recipeIds: readonly string[]): Record<string, string> {
+  const files: Record<string, string> = {};
+  const document = (name: string, priority: number, body: string) =>
+    `apiVersion: lanterna-rubra/v1\nkind: Policy\nmetadata:\n  name: ${name}\n  priority: ${priority}\nspec:\n${body}`;
+  if (count === 0) return files;
+  files["policies/baseline.yml"] = document(
+    "baseline",
+    0,
+    `  recipes:\n${recipeIds.map((id) => `    - { id: ${id}, enforcement: enforced }`).join("\n")}\n`,
+  );
+  for (let index = 1; index < count; index++) {
+    const selector =
+      index % 3 === 0
+        ? `tier: "${1 + (index % 3)}"`
+        : index % 3 === 1
+          ? `team: team-${String(index % TEAMS).padStart(2, "0")}`
+          : `topics: ${index % 2 === 0 ? "backend" : "frontend"}`;
+    const exclude = index % 5 === 0 ? `\n    exclude:\n      - repo: "github:acme/service-${String(index).padStart(3, "0")}*"` : "";
+    const entries = Array.from({ length: 10 }, (_unused, at) => {
+      const id = recipeIds[(index * 7 + at * 13) % recipeIds.length] as string;
+      return at % 2 === 0
+        ? `    - { id: ${id}, enforcement: advisory }`
+        : `    - { id: ${id}, enforcement: enforced, weight: ${2 + (at % 4)} }`;
+    });
+    files[`policies/p-${String(index).padStart(3, "0")}.yml`] = document(
+      `p-${String(index).padStart(3, "0")}`,
+      index * 10,
+      `  selector:\n    attributes: { ${selector} }${exclude}\n  recipes:\n${[...new Set(entries)].join("\n")}\n`,
+    );
+  }
+  return files;
+}
+
+/** Exemptions as they accumulate: nine in ten name one repository; the rest a pattern of names or a team. */
+function generatedExemptions(count: number, recipeIds: readonly string[], repositories: number): Record<string, string> {
+  const files: Record<string, string> = {};
+  const expires = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  for (let index = 0; index < count; index++) {
+    const name = `x-${String(index).padStart(5, "0")}`;
+    const repos =
+      index % 20 === 0
+        ? `["github:acme/service-${String(index % 100).padStart(3, "0")}*"]`
+        : index % 20 === 1
+          ? `{ attributes: { team: team-${String(index % TEAMS).padStart(2, "0")} } }`
+          : `["github:acme/${repositoryName((index * 37) % repositories)}"]`;
+    files[`exemptions/${name}.yml`] =
+      `apiVersion: lanterna-rubra/v1\nkind: Exemption\nmetadata:\n  name: ${name}\nspec:\n  recipe: ${recipeIds[(index * 11) % recipeIds.length]}\n  repos: ${repos}\n  reason: Generated for the scale measurement.\n  expires: ${expires(20 + (index % 150))}\n`;
+  }
+  return files;
+}
+
 interface Child {
   process: ReturnType<typeof Bun.spawn>;
   url: Promise<string>;
@@ -182,13 +253,33 @@ const fake = new FakeGitHub({
   rateWindowMs: 3_600_000,
 }).start();
 generateEstate(fake, REPOS);
+// What policies and roll-ups select by: a team and a tier for every repository.
+if (POLICIES > 0 || EXEMPTIONS > 0) {
+  for (let index = 0; index < REPOS; index++) {
+    fake.update(repositoryName(index), {
+      properties: { team: `team-${String(index % TEAMS).padStart(2, "0")}`, tier: String(1 + (index % 3)) },
+    });
+  }
+}
 const control = await mkdtemp(join(tmpdir(), "lr-scale-control-"));
 const workDir = await mkdtemp(join(tmpdir(), "lr-scale-work-"));
 await Bun.write(
   join(control, "lanterna-rubra.yml"),
-  "apiVersion: lanterna-rubra/v1\nkind: Config\nconnections:\n  - id: main\n    provider: github\n    organization: acme\n",
+  `apiVersion: lanterna-rubra/v1\nkind: Config\nconnections:\n  - id: main\n    provider: github\n    organization: acme\n${
+    POLICIES > 0 || EXEMPTIONS > 0 ? "rollups:\n  dimensions: [team, tier, topics]\n" : ""
+  }`,
 );
-for (const [path, text] of Object.entries(generatedRecipes(Math.max(0, RECIPES - STANDARD)))) await Bun.write(join(control, path), text);
+const generated = generatedRecipes(Math.max(0, RECIPES - STANDARD));
+const recipeIds = [
+  ...standardRecipes.map((recipe) => recipe.id),
+  ...Object.keys(generated).map((path) => path.replace(/^recipes\/|\.(yml|ts)$/g, "")),
+].sort();
+for (const [path, text] of Object.entries({
+  ...generated,
+  ...generatedPolicies(POLICIES, recipeIds),
+  ...generatedExemptions(EXEMPTIONS, recipeIds, REPOS),
+}))
+  await Bun.write(join(control, path), text);
 const database = await testDatabase({ migrate: false, poolSize: 3 });
 const pgSetting = async (name: string) => ((await sql.raw(`show ${name}`).execute(database.db)).rows[0] as Record<string, string>)[name];
 
@@ -204,7 +295,7 @@ const measurements: Json = {
     server: values.bin ? "compiled executable" : "sources",
     restLimitPerHour: Number(values["core-limit"]),
   },
-  estate: { repositories: REPOS, recipes: RECIPES },
+  estate: { repositories: REPOS, recipes: RECIPES, policies: POLICIES, exemptions: EXEMPTIONS },
   runs: [] as Json[],
   storage: [] as Json[],
 };
@@ -252,10 +343,50 @@ try {
 
   /** p50 and p95 of a common API query, asked while a run is in progress. */
   const latencies: number[] = [];
-  const probe = async () => {
+  // And of the two pages people open most (Z11): each asks for several things at once, and is
+  // there when the slowest of them has come.
+  const pages: Record<"overview" | "repository", number[]> = { overview: [], repository: [] };
+  let sampleRepository: number | undefined;
+  // Each request of a page apart, by its path without what varies: which one a slow page waits for.
+  const requestTimes = new Map<string, number[]>();
+  const timed = async (into: number[], requests: string[]) => {
     const before = performance.now();
-    await api("/repositories?limit=100");
-    latencies.push(performance.now() - before);
+    await Promise.all(
+      requests.map(async (path) => {
+        await api(path);
+        const name = path.replace(/\?.*$/, "").replace(/\/\d+/g, "/{id}");
+        if (!requestTimes.has(name)) requestTimes.set(name, []);
+        requestTimes.get(name)?.push(performance.now() - before);
+      }),
+    );
+    into.push(performance.now() - before);
+  };
+  const probe = async () => {
+    await timed(latencies, ["/repositories?limit=100"]);
+    await timed(pages.overview, [
+      "/status",
+      "/rollups/all/trend?value=all&limit=500",
+      "/annotations?limit=500",
+      "/findings/summary",
+      "/recipes",
+      "/movers?limit=5",
+      "/rollups?limit=500",
+      "/repositories?inScope=true&sort=score&limit=50",
+    ]);
+    if (sampleRepository === undefined) {
+      const scored = await api("/repositories?inScope=true&sort=score&limit=50");
+      sampleRepository = scored.items.at(-1)?.id;
+    }
+    if (sampleRepository !== undefined) {
+      const id = sampleRepository;
+      await timed(pages.repository, [
+        `/repositories/${id}`,
+        `/repositories/${id}/trend?limit=500`,
+        `/repositories/${id}/policies`,
+        `/repositories/${id}/badge`,
+        `/repositories/${id}/results?limit=200`,
+      ]);
+    }
   };
   const quantile = (list: number[], q: number) =>
     [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * q))] ?? 0;
@@ -284,6 +415,9 @@ try {
   const finish = async (label: string, id: number | undefined) => {
     const requestsBefore = { ...fake.requests };
     latencies.length = 0;
+    pages.overview.length = 0;
+    pages.repository.length = 0;
+    requestTimes.clear();
     let run: Json;
     for (;;) {
       await new Promise((done) => setTimeout(done, 1_000));
@@ -299,6 +433,10 @@ try {
       break;
     }
     const failures = children.flatMap((child) => child.errors);
+    const stageSeconds = (name: string) => {
+      const stage = run.stages[name];
+      return stage?.finishedAt ? Math.round((Date.parse(stage.finishedAt) - Date.parse(stage.startedAt)) / 100) / 10 : 0;
+    };
     const record = {
       label,
       id: run.id,
@@ -312,6 +450,23 @@ try {
       repositories: run.health.repositories,
       pairs: run.health.pairs,
       evaluations: run.health.evaluations,
+      confirmed: run.health.confirmed,
+      // What policies and exemptions made of it, and how long deriving it and the day's snapshot took.
+      derivation: {
+        resolveSeconds: stageSeconds("resolve"),
+        // The day's snapshot, and the pruning of old evaluation records.
+        finalizeSeconds: stageSeconds("finalize"),
+        seconds: Math.round((stageSeconds("resolve") + stageSeconds("finalize")) * 10) / 10,
+        ...(run.stages.resolve?.detail
+          ? Object.fromEntries(
+              ["derived", "pairs", "updated", "retired", "transitions", "findingsOpened", "findingsClosed", "scored", "unscored"].map(
+                (key) => [key, run.stages.resolve.detail[key]],
+              ),
+            )
+          : {}),
+        exemptions: run.health.exemptions,
+        snapshot: run.stages.finalize?.detail?.snapshot,
+      },
       errors: run.health.errors,
       inconsistencies: run.health.inconsistencies,
       apiCalls: run.health.apiCalls,
@@ -325,6 +480,20 @@ try {
             ),
       refusedByRateLimit: fake.requests.rate_limited ?? 0,
       apiLatencyMs: { samples: latencies.length, p50: Math.round(quantile(latencies, 0.5)), p95: Math.round(quantile(latencies, 0.95)) },
+      pageLatencyMs: Object.fromEntries(
+        Object.entries(pages).map(([page, list]) => [
+          page,
+          {
+            samples: list.length,
+            p50: Math.round(quantile(list, 0.5)),
+            p95: Math.round(quantile(list, 0.95)),
+            max: Math.round(Math.max(0, ...list)),
+          },
+        ]),
+      ),
+      requestLatencyMs: Object.fromEntries(
+        [...requestTimes].map(([name, list]) => [name, { p50: Math.round(quantile(list, 0.5)), p95: Math.round(quantile(list, 0.95)) }]),
+      ),
       errorLogLines: failures.length,
     };
     measurements.runs.push(record);
@@ -343,7 +512,7 @@ try {
     const every = Math.max(1, Math.round(1 / share));
     let pushed = 0;
     for (let index = salt % every; index < REPOS; index += every) {
-      fake.push(`service-${String(index).padStart(5, "0")}`, { "src/main.ts": `export const service = ${index};\n// night ${salt}\n` });
+      fake.push(repositoryName(index), { "src/main.ts": `export const service = ${index};\n// night ${salt}\n` });
       pushed++;
     }
     return pushed;
@@ -354,6 +523,15 @@ try {
   );
   await finish("first run (full)", undefined);
   await storage("the first run");
+  // What the policies and exemptions made of the results.
+  measurements.governed = Object.fromEntries(
+    (
+      await sql<{ what: string; n: number }>`
+        select coalesce(enforcement, 'not applied') || ', ' || effective_status as what, count(*)::int as n from result_state group by 1 order by 1`.execute(
+        database.db,
+      )
+    ).rows.map((row) => [row.what, row.n]),
+  );
   await trigger("incremental, nothing changed", "incremental");
   note(`pushed to ${pushTo(CHANGED, 0)} repositories`);
   await trigger(`incremental, ${Math.round(CHANGED * 100)}% of repositories changed`, "incremental");
@@ -365,6 +543,79 @@ try {
   if (NIGHTS > 0) await storage(`${NIGHTS} more nights`);
   await trigger("full run on demand", "full");
   await storage("the full run");
+
+  // SNP5: what a night of snapshots weighs. The runs above all fell on one day, and a day has
+  // one snapshot — so the day's snapshot is copied to thirty days before it, as thirty nights
+  // would have left it, and the three tables are weighed.
+  const weigh = async () => {
+    await sql`vacuum analyze repo_score_daily, rollup_daily, recipe_daily`.execute(database.db);
+    const rows = await sql<{ name: string; bytes: number; rows: number }>`
+      select relname as name, pg_total_relation_size(oid)::float8 as bytes, reltuples::float8 as rows
+      from pg_class where relname in ('repo_score_daily', 'rollup_daily', 'recipe_daily')`.execute(database.db);
+    return Object.fromEntries(rows.rows.map((row) => [row.name, { mb: Math.round((row.bytes / 2 ** 20) * 10) / 10, rows: row.rows }]));
+  };
+  const oneDay = await weigh();
+  await sql`
+    insert into repo_score_daily (day, repository_id, score, grade, passed_weight, failed_weight, failing, advisory_failing, metrics)
+    select day - n, repository_id, score, grade, passed_weight, failed_weight, failing, advisory_failing, metrics
+    from repo_score_daily, generate_series(1, 30) as n`.execute(database.db);
+  await sql`
+    insert into rollup_daily (day, dimension, value, score, repositories, unscored, grades, metrics)
+    select day - n, dimension, value, score, repositories, unscored, grades, metrics from rollup_daily, generate_series(1, 30) as n`.execute(
+    database.db,
+  );
+  await sql`
+    insert into recipe_daily (day, recipe_id, enforced, advisory, compliance, metrics)
+    select day - n, recipe_id, enforced, advisory, compliance, metrics from recipe_daily, generate_series(1, 30) as n`.execute(database.db);
+  const month = await weigh();
+  const monthMb = Object.values(month).reduce((sum, table) => sum + table.mb, 0);
+  measurements.snapshots = {
+    oneDay,
+    thirtyOneDays: month,
+    mbPerDay: Math.round((monthMb / 31) * 100) / 100,
+    mbPerYear: Math.round((monthMb / 31) * 365),
+  };
+  note(`snapshots: ${monthMb.toFixed(1)} MB for 31 days, about ${measurements.snapshots.mbPerYear} MB a year`);
+  // The latency of the pages with a month of history to draw, and no run in the way.
+  latencies.length = 0;
+  pages.overview.length = 0;
+  pages.repository.length = 0;
+  for (let index = 0; index < 30; index++) await probe();
+  measurements.pagesWithAMonthOfHistory = Object.fromEntries(
+    Object.entries(pages).map(([page, list]) => [
+      page,
+      { samples: list.length, p50: Math.round(quantile(list, 0.5)), p95: Math.round(quantile(list, 0.95)) },
+    ]),
+  );
+
+  if (values.upgrade) {
+    // UPG2: an installation from before scores and findings, with its history a day per run.
+    await sql`update result_transition set at = at - make_interval(days => ((select max(id) from run) - run_id + 1)::int)`.execute(
+      database.db,
+    );
+    await sql`update run set stages = stages - 'resolve'`.execute(database.db);
+    for (const table of ["finding", "repo_score_daily", "rollup_daily", "recipe_daily", "repository_score", "backfill"]) {
+      await sql.raw(`delete from ${table}`).execute(database.db);
+    }
+    await sql`update result_state set enforcement = null, weight = null, policy = null, exemption_id = null`.execute(database.db);
+    await sql`vacuum analyze`.execute(database.db);
+    const before = performance.now();
+    const upgrade = start("migrate", base);
+    if ((await upgrade.process.exited) !== 0) throw new Error(`the derivation of history failed: ${upgrade.errors.join("\n")}`);
+    const seconds = Math.round((performance.now() - before) / 100) / 10;
+    const state = (await sql<{ state: Json }>`select state from backfill`.execute(database.db)).rows[0]?.state ?? {};
+    measurements.upgrade = {
+      seconds,
+      transitions: Number((await sql<{ n: string }>`select count(*) as n from result_transition`.execute(database.db)).rows[0]?.n ?? 0),
+      firstDay: state.firstDay,
+      lastDay: state.lastDay,
+      repositories: state.repositories,
+      findings: state.findings,
+      repositoryDays: state.repositoryDays,
+      repositoryDaysPerSecond: seconds > 0 ? Math.round(state.repositoryDays / seconds) : null,
+    };
+    note(`history derived in ${seconds}s: ${state.repositoryDays} repository-days, ${state.findings} findings`);
+  }
   measurements.provider = {
     peakRequestsPerSecond: fake.peakPerSecond,
     refusedByRateLimit: fake.requests.rate_limited ?? 0,

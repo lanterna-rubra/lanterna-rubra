@@ -113,14 +113,18 @@ describe("roles as separate processes", () => {
     const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
     expect(code).toBe(0);
     expect(text.length).toBeGreaterThan(100_000);
-    expect(Object.keys(JSON.parse(text).paths).length).toBe(35);
+    expect(Object.keys(JSON.parse(text).paths).length).toBe(38);
   }, 60_000);
 
   test("migrate, then a scheduler, two workers and an API server complete the first run together", async () => {
     const migration = await run("migrate", {});
     expect(migration.code).toBe(0);
-    expect(migration.lines.at(-1)).toMatchObject({ message: "database migrated" });
-    expect((await run("migrate", {})).lines.at(-1)).toMatchObject({ message: "database is up to date" });
+    // The schema, and then the history from before scores — of which a new installation has none.
+    expect(migration.lines.map((line) => line.message)).toEqual([
+      "database migrated",
+      "history back-fill: there is no history from before to derive",
+    ]);
+    expect((await run("migrate", {})).lines.map((line) => line.message)).toEqual(["database is up to date"]);
 
     const scheduler = start("scheduler", {
       LR_CONTROL_REPO: "https://github.com/acme/lanterna-control",

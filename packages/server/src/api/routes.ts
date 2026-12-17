@@ -14,6 +14,7 @@ import type { z } from "zod";
 
 import { SCHEDULER_LEASE } from "../scheduler.ts";
 import { ENGINE_VERSION } from "../version.ts";
+import { badgeRoutes } from "./badge.ts";
 import {
   actorOf,
   ApiError,
@@ -27,6 +28,7 @@ import {
 } from "./route.ts";
 import { governanceRoutes, repositoryOr404, scoreColumns, toScore } from "./routes-governance.ts";
 import type { ScoreColumns } from "./routes-governance.ts";
+import { tokenRoutes } from "./routes-tokens.ts";
 import * as s from "./schemas.ts";
 
 type Row<T extends keyof import("@lanterna-rubra/store").Database> = Selectable<import("@lanterna-rubra/store").Database[T]>;
@@ -773,6 +775,8 @@ export const routes: Route[] = [
     },
   }),
   ...governanceRoutes,
+  ...tokenRoutes,
+  ...badgeRoutes,
 ];
 
 export { ApiError, type Route } from "./route.ts";

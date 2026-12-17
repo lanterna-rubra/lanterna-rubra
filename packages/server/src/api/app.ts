@@ -1,7 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
-import { type AccessPolicy, type AccessResource, byPermissions, RateLimitedError, type Subject } from "@lanterna-rubra/core";
-import { type Db, pendingMigrations, ping } from "@lanterna-rubra/store";
+import {
+  type AccessPolicy,
+  type AccessResource,
+  byPermissions,
+  type Permission,
+  RateLimitedError,
+  type Subject,
+} from "@lanterna-rubra/core";
+import { type Db, findApiToken, pendingMigrations, ping } from "@lanterna-rubra/store";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 
@@ -9,7 +16,9 @@ import { BrokerRefusedError, issueToken, type Pacer } from "../broker.ts";
 import type { ProviderKit } from "../deps.ts";
 import type { Logger } from "../log.ts";
 import { registerAuth, type Session, type SignInSettings } from "./auth.ts";
+import { registerBadges } from "./badge.ts";
 import { openApiDocument } from "./openapi.ts";
+import { hashToken, MANAGED_TOKEN_PREFIX } from "./routes-tokens.ts";
 import { ApiError, routes } from "./routes.ts";
 import { createUi, type UiFiles } from "./ui.ts";
 
@@ -25,7 +34,12 @@ export interface AppOptions {
   db: Db;
   log: Logger;
   /** Serve `/api/v1`. */
-  api?: { tokens: ApiToken[]; policy?: AccessPolicy; signIn?: SignInSettings };
+  api?: {
+    tokens: ApiToken[];
+    policy?: AccessPolicy;
+    signIn?: SignInSettings;
+    /** Serve score badges without sign-in (S15). */ badges?: boolean;
+  };
   /** Serve the web UI: its built files, by served path. Without an `index.html` among them, none is served. */
   ui?: UiFiles;
   /** Serve the token broker under `/internal/v1`, for workers. Only where provider credentials live. */
@@ -118,6 +132,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     const policy = options.api.policy ?? byPermissions;
     const document = openApiDocument();
     app.get("/api/v1/openapi.json", (c) => c.json(document));
+    const badges = options.api.badges ?? false;
+    registerBadges(app, { db: options.db, enabled: badges, fail });
 
     const auth = registerAuth(app, {
       db: options.db,
@@ -139,6 +155,11 @@ export function createApp(options: AppOptions): Hono<Env> {
           if (sameSecret(presented, candidate.token)) {
             subject = { id: candidate.name, kind: "token", ...(candidate.permissions ? { permissions: candidate.permissions } : {}) };
           }
+        }
+        // Then the tokens people made: found by hash, good until revoked or run out.
+        if (!subject && presented.startsWith(MANAGED_TOKEN_PREFIX)) {
+          const row = await findApiToken(options.db, hashToken(presented), new Date());
+          if (row) subject = { id: `token:${row.id}`, kind: "token", name: row.name, permissions: row.permissions };
         }
       } else {
         const session = await auth.session(c);
@@ -212,7 +233,8 @@ export function createApp(options: AppOptions): Hono<Env> {
           if (!parsed.success) throw new ApiError(400, "invalid_request", "The body is not valid", issuesOf(parsed.error, ""));
           body = parsed.data;
         }
-        let result = await route.handler({ db: options.db, subject, params: params?.data, query, body });
+        const may = async (permission: Permission) => Boolean(await policy.can(subject, permission, { type: "installation" }));
+        let result = await route.handler({ db: options.db, subject, may, badges, params: params?.data, query, body });
         // A list is asked about item by item: what the policy hides from the subject is left out
         // of every list, whatever the list is of.
         const listed = (result as { items?: unknown }).items;

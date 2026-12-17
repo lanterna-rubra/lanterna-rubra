@@ -9,8 +9,9 @@ in, and no passwords of the server's own:
 - **An API token** — one of `LR_API_TOKENS`, typed into the sign-in page. It always works, and
   is how an installation is entered before GitHub sign-in is set up.
 
-Automation does not sign in: it sends a token with each request, as before
-([API](api.md#conventions)).
+Automation does not sign in: it sends a token with each request
+([API](api.md#conventions)) — best a token made for it, as described under
+[Tokens for automation](#tokens-for-automation).
 
 ## Sign-in through GitHub
 
@@ -90,7 +91,7 @@ A session is a row in the database and one cookie in the browser.
   day), at the latest `LR_SESSION_MAX_HOURS` after it began (default: a week), and at
   sign-out.
 - A session opened with an API token ends when that token is removed from `LR_API_TOKENS` or
-  replaced.
+  replaced — or, for a managed token, when it is revoked or expires.
 - **A request that changes something** — starting a run, signing out — is accepted from a
   session only when the browser says it comes from the server's own pages (`Origin`, or
   `Sec-Fetch-Site: same-origin`). A page on another site cannot make a signed-in browser act.
@@ -102,6 +103,37 @@ starts carries their login and id.
 
 Removing someone takes effect at their next sign-in. To end sessions at once, delete them:
 `delete from session where login = '…'`, or all of them with `delete from session`.
+
+## Tokens for automation
+
+A script, a CI job or a dashboard that reads the API gets a token of its own, made on the
+**API tokens** page of the web UI or with `POST /api/v1/tokens`:
+
+```bash
+curl -s -X POST "$LR_URL/api/v1/tokens" \
+  -H "authorization: Bearer $LR_TOKEN" -H "content-type: application/json" \
+  -d '{"name": "nightly-report", "permissions": ["results:read", "scores:read"], "expiresInDays": 90}'
+```
+
+- **It is shown once.** The answer to the request — and the page, right after the token is
+  made — carries the token itself, which begins with `lr_`. The database keeps a hash of it
+  and its last four characters; nobody can read it again, the server included.
+- **It can do what it was given, and no more.** The permissions are chosen when it is made,
+  from [the list of the API](api.md#permissions). Nobody can give a token a permission they
+  do not have themselves, and no managed token can manage tokens.
+- **It ends.** After the number of days it was given — a year at most — or when someone
+  revokes it, on the same page or with `POST /api/v1/tokens/{id}/revoke`. A revoked token is
+  refused from the next request on, and a browser session that was opened with it ends too.
+- **It leaves a trace.** Making and revoking a token are in the audit log with who did it, and
+  a run that a token starts carries the token's name and id. The list shows when each token
+  was last used, to the minute.
+
+Making and revoking tokens needs the `tokens:manage` permission, which a person who signed in
+has unless the installation's access policy says otherwise.
+
+The tokens of `LR_API_TOKENS` remain: they are part of the deployment, can do everything,
+never expire, and are changed by changing the setting and restarting. Keep one for getting in
+when nothing else works, and give everything else a managed token.
 
 ## Behind a proxy
 

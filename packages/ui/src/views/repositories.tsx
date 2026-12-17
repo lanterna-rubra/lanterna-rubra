@@ -162,6 +162,10 @@ export function RepositoryPage(props: { id: number }) {
   useTitle(() => repository().fullName);
   const trend = createMemo(() => api.call("repositoryTrend", { params: { id: props.id }, query: { limit: 500 } }));
   const policies = createMemo(() => api.call("repositoryPolicies", { params: { id: props.id } }));
+  const badge = createMemo(() => api.call("repositoryBadge", { params: { id: props.id } }));
+  /** What goes into a README: the picture, leading to this page. */
+  const badgeMarkdown = () =>
+    `[![hygiene](${location.origin}${badge().path})](${location.origin}${hrefOf({ name: "repository", id: props.id })})`;
   const results = createPaged(
     () => props.id,
     (id, cursor) => api.call("repositoryResults", { params: { id }, query: { limit: 200, cursor } }),
@@ -334,6 +338,22 @@ export function RepositoryPage(props: { id: number }) {
           </Show>
         </Show>
       </Section>
+
+      <Show when={badge().enabled && badge().path}>
+        {(path) => (
+          <Section
+            title="Badge"
+            note="A picture of the grade and the score, for the repository's README. Anyone who has its address can see it, without signing in."
+          >
+            <p>
+              <img class="badge-preview" src={path()} alt="The badge as it is served now" height="20" />
+            </p>
+            <p class="secret">
+              <code>{badgeMarkdown()}</code>
+            </p>
+          </Section>
+        )}
+      </Show>
     </Async>
   );
 }

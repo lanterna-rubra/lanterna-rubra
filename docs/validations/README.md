@@ -14,10 +14,12 @@ tried, what was observed, and the decision. V1–V4 come from SPEC §11.3, V5–
 | [V6](v6-inventory-cost.md) | Cost of inventory and of a full run on the GitHub API | **Measured in part** | A complete run with a real GitHub App on 209 repositories. The inventory query takes about 90 ms per repository and GitHub stops it at 10 seconds, so pages are 50, not 100; at 2 points a page. A full run of 10,000 repositories fits one installation's budget by arithmetic from the published limits; not yet confirmed with a real App at that size. |
 | [V7](v7-planner-scale.md) | The planner at two million pairs | **Passed** | Under 3 seconds on an untuned PostgreSQL. |
 | [V8](v8-ui-in-executable.md) | A web UI inside the compiled executable | **Passed** | SolidJS bundled by Bun with one compiler plugin, embedded by a macro, served from memory. About 150 KB on a 100 MB executable; 47 KB for a browser to download. The Linux executables are built here and exercised in CI. |
-| [V10](v10-browser-tests.md) | Browser tests from `bun test` | **Passed on macOS** | `Bun.WebView`: the system's WebKit on macOS, an installed Chrome elsewhere. 22 tests in under 10 seconds, no dependency. Not yet seen running on Linux. |
+| [V10](v10-browser-tests.md) | Browser tests from `bun test` | **Passed** | `Bun.WebView`: the system's WebKit on macOS, an installed Chrome elsewhere — which is what CI runs them on, on Linux. No dependency. |
+| [V11](m2-scale.md#v11-how-the-derivation-is-done) | Deriving statuses, findings, scores and snapshots for two million pairs | **Passed, by another way** | Not set-based in PostgreSQL: derived in the server's process for the repositories whose inputs changed, and written in batches. 8 seconds for 1.9 million pairs; 0.4 on a quiet night. |
 
 [The M1 scale measurement](m1-scale.md) is the record that exit conditions Y4, Y5 and Y11 and
-task ST5 refer to.
+task ST5 refer to; [the M2 scale measurement](m2-scale.md) the one for Z11, RSV4, SNP5 and
+UPG2.
 
-Still open: V1 from inside a container, the parts of V6 that need a GitHub App on a large
-organization, V10 on Linux, and V11. V9 (OIDC on Bun) is deferred with OIDC itself.
+Still open: V1 from inside a container, and the parts of V6 that need a GitHub App on a large
+organization. V9 (OIDC on Bun) is deferred with OIDC itself.

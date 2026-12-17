@@ -1,0 +1,101 @@
+# Upgrading
+
+How to move an installation to a new version, and what the move from a version without
+policies and scores — 0.1 — to one with them does to what is already stored.
+
+## The steps
+
+1. **Back up the database**, as any PostgreSQL database. Migrations only go forward: the way
+   back from an upgrade is the backup.
+2. **Stop the processes.** A run in progress is left as it is.
+3. **Run `lanterna-rubra migrate`** with the new version. It brings the schema up to date, and
+   then does once whatever the new version needs done to the data that is there — see below.
+   It can be run again at any time; what is done is not done twice.
+4. **Start the new version.** A run that was in progress continues from the stage it was in;
+   jobs that were being evaluated are evaluated again.
+
+With the Compose files this is `docker compose pull && docker compose up -d`: in
+`compose.roles.yml` a `migrate` service runs first and the others wait for it to finish; in
+`compose.yml` the one process — the `all` role — does the migration itself when it starts,
+before it serves or runs anything.
+
+A process other than `all` and `migrate` refuses to start against a database whose schema is
+behind, and says so.
+
+After any upgrade, every result is evaluated again by the next run: the version of the engine
+is part of every recipe's digest, so that a change in the engine can never leave a stale
+result standing. The first night after an upgrade is therefore a full night.
+
+## From a version without policies and scores
+
+### What stays as it was
+
+- **Every result and its history.** Nothing is evaluated by the migration, and nothing is
+  removed.
+- **A control repo without a `policies/` folder is evaluated exactly as before**: every recipe
+  on every repository in scope. What is new is that each result now also counts — every
+  recipe is treated as *enforced*, weighted by its severity — so the installation has scores
+  from the first moment without anyone writing a policy. The first policy file changes that:
+  from then on only what policies apply is evaluated
+  ([Policies, exemptions and scores](policies.md#a-control-repo-without-policies)).
+- **The tokens of `LR_API_TOKENS`** and everything that uses them.
+
+### The history is derived
+
+The earlier version recorded every change of every result. From that record, `migrate`
+derives what the new version would have stored had it been running all along:
+
+- **a finding for every stretch of time a recipe failed on a repository** — opened when the
+  failure began, closed when it ended and with the reason it ended, marked as a regression
+  when the same thing had been fixed before;
+- **a score for every repository on every day** since the installation's first result;
+- **the daily figures of every group and every recipe** for the same days.
+
+So the trends in the web UI start at the installation's first run, not at the upgrade, and a
+failure that is three months old is shown as three months old.
+
+**What this history is not.** The record says what each result was and when. It does not say
+what else was true at the time, and there the derivation uses what is true today:
+
+- A repository's **attributes** — its team, its tier — are today's. A repository that moved
+  from one team to another is counted under its present team on every past day.
+- A recipe's **severity**, and the **scoring rules**, are today's. A past day's score is what
+  that day's results would score now.
+- A repository that **left the scope without being deleted** — it was archived, or excluded by
+  the configuration — is counted, with its last results, until the day of the upgrade. One
+  that was deleted is counted until the day it was deleted.
+- Evaluations that ended in `error` or `blocked` neither open nor close a finding; the
+  failure before them is taken to have continued.
+
+Days after the upgrade are not derived: they are written by the runs, with what is true on
+each day.
+
+### How long it takes, and what if it is interrupted
+
+The time follows the number of repositories multiplied by the number of days of history.
+`migrate` logs its progress (`history back-fill`), at most every five seconds, and ends with a
+line that says how many repositories, findings and days it derived.
+
+Measured on a laptop, against an installation of 10,000 repositories and 200 recipes with 34
+days of history: 18 seconds, for 553,000 findings and 330,000 daily scores
+([the record](validations/m2-scale.md#deriving-the-history-at-upgrade-upg2)). By that rate a
+year of history at that size takes three to four minutes — an extrapolation, not a
+measurement. An installation of a few hundred repositories is done in a second or two.
+
+The work is stored piece by piece, each piece together with a note of where the work stands.
+`migrate` can be stopped at any moment — or fail, or lose its database connection — and the
+next `migrate` continues from the last piece that was stored. An installation that was started
+with the new version before `migrate` had finished deriving is not harmed either: whatever the
+runs wrote themselves is left alone, and the derivation fills in only the days before them.
+
+### What else is new
+
+- **Sign-in.** The server's address now shows a web UI, behind a sign-in page. An API token
+  gets in from the first moment; sign-in through GitHub is set up when wanted
+  ([Signing in](sign-in.md)).
+- **What a full run stores.** A full run no longer writes an evaluation record for a result it
+  finds as it was stored — it marks the result as verified. The database stops growing by the
+  size of the whole estate with every full run ([Storage](operations.md#storage)).
+- **Settings.** Nothing that was set has to change. New and optional: `LR_PUBLIC_URL` and the
+  `LR_SIGNIN_…` settings for sign-in, `LR_SESSION_…` for how long a session lasts, `LR_BADGES`
+  for score badges ([Configuration](configuration.md)).

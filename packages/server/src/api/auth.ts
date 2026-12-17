@@ -15,6 +15,7 @@ import {
   type Db,
   deleteExpiredSessions,
   endSession,
+  findApiToken,
   findSession,
   membershipOf,
   type SessionRow,
@@ -175,7 +176,12 @@ export function registerAuth(
 
   const subjectOf = (row: SessionRow): Subject => {
     if (row.subject_kind === "token")
-      return { id: row.subject_id, kind: "token", ...(row.permissions ? { permissions: row.permissions } : {}) };
+      return {
+        id: row.subject_id,
+        kind: "token",
+        ...(row.name === null ? {} : { name: row.name }),
+        ...(row.permissions ? { permissions: row.permissions } : {}),
+      };
     return {
       id: row.subject_id,
       kind: "user",
@@ -192,9 +198,11 @@ export function registerAuth(
     const row = await findSession(db, sha256(value), now(), idleMs);
     if (!row) return undefined;
     if (row.provider === "token") {
-      // The token it was opened with must still be configured, under the same name.
-      const still = tokens.some((candidate) => candidate.name === row.subject_id && sha256(candidate.token) === row.credential_hash);
-      if (!still) {
+      // The token it was opened with must still be configured, under the same name — or, for
+      // one that was made here, still be good: not revoked, not run out.
+      const configured = tokens.some((candidate) => candidate.name === row.subject_id && sha256(candidate.token) === row.credential_hash);
+      const made = configured || row.credential_hash === null ? undefined : await findApiToken(db, row.credential_hash, now());
+      if (!configured && (!made || `token:${made.id}` !== row.subject_id)) {
         await endSession(db, row.id_hash);
         return undefined;
       }
@@ -314,7 +322,23 @@ export function registerAuth(
     // Every configured token is compared, so that timing says nothing about which one matched.
     let match: ApiToken | undefined;
     for (const candidate of tokens) if (same(body.data.token, candidate.token)) match = candidate;
-    if (!match) return fail(c, new ApiError(401, "unauthorized", "This is not a token the installation knows"));
+    if (!match) {
+      // Not one of the deployment's: perhaps one that was made here.
+      const made = await findApiToken(db, sha256(body.data.token), now());
+      if (!made) return fail(c, new ApiError(401, "unauthorized", "This is not a token the installation knows"));
+      const subjectId = `token:${made.id}`;
+      await open(c, {
+        provider: "token",
+        subjectKind: "token",
+        subjectId,
+        login: made.name,
+        name: made.name,
+        credentialHash: made.token_hash,
+        permissions: made.permissions,
+      });
+      await audit(db, { actor: `${made.name} (${subjectId})`, action: "signin", detail: { provider: "token" } });
+      return c.body(null, 204);
+    }
     await open(c, {
       provider: "token",
       subjectKind: "token",
@@ -350,7 +374,7 @@ export function registerAuth(
       subject: {
         kind: subject.kind === "user" ? "user" : "token",
         id: subject.id,
-        login: subject.login ?? subject.id,
+        login: subject.login ?? subject.name ?? subject.id,
         name: subject.name ?? null,
         email: subject.email ?? null,
         avatarUrl: row?.avatar_url ?? null,

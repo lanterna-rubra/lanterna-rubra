@@ -156,3 +156,18 @@ export function median(values: number[]): number | null {
 export function stageDuration(stage: { startedAt: string; finishedAt?: string }, now: Date = new Date()): number {
   return (stage.finishedAt ? new Date(stage.finishedAt).getTime() : now.getTime()) - new Date(stage.startedAt).getTime();
 }
+
+const PERMISSIONS: Record<string, string> = {
+  "status:read": "See what the installation is doing",
+  "inventory:read": "See connections and repositories",
+  "catalog:read": "See recipes, policies and exemptions",
+  "results:read": "See results, findings and their history",
+  "scores:read": "See scores and trends",
+  "runs:read": "See runs",
+  "scan:trigger": "Start runs and rescans",
+  "audit:read": "See the audit log",
+  "tokens:manage": "Make and revoke API tokens",
+};
+
+/** What a permission lets its holder do, in words; one this page does not know is named as it is. */
+export const permissionLabel = (permission: string): string => PERMISSIONS[permission] ?? permission;

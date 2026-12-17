@@ -18,6 +18,7 @@ export const OPERATIONS = {
   repositoryResults: { method: "get", path: "/api/v1/repositories/{id}/results" },
   repositoryPolicies: { method: "get", path: "/api/v1/repositories/{id}/policies" },
   repositoryTrend: { method: "get", path: "/api/v1/repositories/{id}/trend" },
+  repositoryBadge: { method: "get", path: "/api/v1/repositories/{id}/badge" },
   rescan: { method: "post", path: "/api/v1/repositories/{id}/rescan" },
   recipes: { method: "get", path: "/api/v1/recipes" },
   recipe: { method: "get", path: "/api/v1/recipes/{id}" },
@@ -35,6 +36,9 @@ export const OPERATIONS = {
   runs: { method: "get", path: "/api/v1/runs" },
   run: { method: "get", path: "/api/v1/runs/{id}" },
   startRun: { method: "post", path: "/api/v1/runs" },
+  tokens: { method: "get", path: "/api/v1/tokens" },
+  createToken: { method: "post", path: "/api/v1/tokens" },
+  revokeToken: { method: "post", path: "/api/v1/tokens/{id}/revoke" },
 } as const;
 
 export type Operation = keyof typeof OPERATIONS;
@@ -52,6 +56,7 @@ export interface Answers {
   repositoryResults: t.Page<t.Result>;
   repositoryPolicies: t.RepositoryPolicies;
   repositoryTrend: t.Page<t.RepositoryDay>;
+  repositoryBadge: { enabled: boolean; path: string | null };
   rescan: t.Run;
   recipes: t.Page<t.Recipe>;
   recipe: t.RecipeDetail;
@@ -69,6 +74,9 @@ export interface Answers {
   runs: t.Page<t.Run>;
   run: t.Run;
   startRun: t.Run;
+  tokens: t.Page<t.ApiToken>;
+  createToken: t.CreatedApiToken;
+  revokeToken: t.ApiToken;
 }
 
 export type QueryValue = string | number | boolean | undefined | null | ReadonlyArray<string | number>;

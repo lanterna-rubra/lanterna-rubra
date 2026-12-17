@@ -13,6 +13,7 @@
 import {
   type Exemption,
   exemptionActive,
+  exemptionCoverage,
   hashOf,
   type Policy,
   type ScoredResult,
@@ -71,9 +72,14 @@ export interface ResolveResult {
   regressions: number;
   scored: number;
   unscored: number;
-  exemptions: { defined: number; active: number; begun: number; ended: number };
+  exemptions: { defined: number; active: number; begun: number; ended: number; unmatched: number };
   annotations: number;
+  /** What someone should look at: an exemption in effect that matches no repository in scope. */
+  warnings: string[];
 }
+
+/** How many warnings a run spells out; beyond that it says how many more there are. */
+const WARNINGS_SHOWN = 25;
 
 const PAGE = 1000;
 
@@ -103,9 +109,12 @@ export async function resolveRun(db: Db, input: ResolveInput): Promise<ResolveRe
       active: catalog.exemptions.filter((exemption) => exemptionActive(exemption, today)).length,
       begun: sync.begun.length,
       ended: sync.ended.length,
+      unmatched: 0,
     },
     annotations: 0,
+    warnings: [],
   };
+  const coverage = exemptionCoverage(catalog.exemptions, today);
 
   const outOfScope = await db.transaction().execute((tx) => closeOutOfScope(tx, input.runId, at));
   result.findingsClosed += outOfScope.findingsClosed;
@@ -147,6 +156,7 @@ export async function resolveRun(db: Db, input: ResolveInput): Promise<ResolveRe
     const work = [];
     for (const repository of repositories) {
       const repo = repoInfoFromRow(providers.get(repository.connection_id) ?? "", repository, repository.head_sha);
+      coverage.see(repo);
       const resolved = catalog.resolve(repo);
       const exemptions = catalog.exemptionIndex.for(repo, today);
       const exempted = exemptions.size === 0 ? "" : hashOf([...exemptions].map(([recipe, exemption]) => [recipe, exemption.id]).sort());
@@ -264,6 +274,14 @@ export async function resolveRun(db: Db, input: ResolveInput): Promise<ResolveRe
     }
     if (repositories.length < PAGE) break;
   }
+
+  const uncovered = coverage.uncovered().sort((a, b) => a.id.localeCompare(b.id));
+  result.exemptions.unmatched = uncovered.length;
+  result.warnings = uncovered
+    .slice(0, WARNINGS_SHOWN)
+    .map((exemption) => `Exemption "${exemption.id}" of ${exemption.recipe} matches no repository in scope: it excuses nothing.`);
+  if (uncovered.length > WARNINGS_SHOWN)
+    result.warnings.push(`… and ${uncovered.length - WARNINGS_SHOWN} more exemptions that match no repository.`);
 
   result.annotations = await annotate(db, input, sync);
   return result;

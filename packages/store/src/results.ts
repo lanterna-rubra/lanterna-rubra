@@ -42,6 +42,12 @@ export interface ResultWrite {
   durationMs: number;
   /** A result that would have been carried forward came out differently. */
   inconsistent?: boolean;
+  /**
+   * The evaluation found what is stored, about the same inputs, and had nothing to say (S16):
+   * the result's "last verified" time moves, and no evaluation record is kept. A full run
+   * confirms nearly everything; a record for each says only "still the same".
+   */
+  confirmed?: boolean;
   /** What policies and exemptions make of the status. Without it the result counts as it is and belongs to no policy. */
   governed?: GovernedColumns;
 }
@@ -67,7 +73,8 @@ export interface WriteResultsInput {
 /**
  * Persist the results of one repository. Run inside a transaction: the state of each pair is
  * updated in place, a transition is appended wherever the effective status changed, and an
- * evaluation row is kept for each recipe that ran.
+ * evaluation row is kept for each recipe that ran — except where the result only confirms what
+ * was stored ({@link ResultWrite.confirmed}).
  *
  * Raw and effective status are both stored: what the recipe found, and what counts once an
  * exemption is taken into account. A transition is a change of the effective one.
@@ -161,7 +168,8 @@ export async function writeResults(tx: Querier, input: WriteResultsInput): Promi
       .execute();
   }
 
-  for (const batch of chunks(input.results, 1000)) {
+  const recorded = input.results.filter((result) => !result.confirmed);
+  for (const batch of chunks(recorded, 1000)) {
     await tx
       .insertInto("evaluation")
       .values(

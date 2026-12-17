@@ -525,6 +525,126 @@ async function findingMetrics(
   return out;
 }
 
+/** What a roll-up needs to know of a repository. */
+export interface RollupSource {
+  id: number;
+  connection_id: string;
+  organization: string;
+  visibility: string;
+  topics: string[];
+  languages: string[];
+  attributes: Record<string, unknown>;
+  score: number | null;
+  grade: string | null;
+}
+
+export interface RollupGroup {
+  dimension: string;
+  value: string;
+  score: number | null;
+  repositories: number;
+  unscored: number;
+  grades: Record<string, number>;
+  metrics: FindingMetrics;
+}
+
+/**
+ * The roll-ups of a set of scored repositories: all of them, by connection, organization and
+ * visibility, and by each configured dimension. A repository counts under each value it has: a
+ * list-valued attribute puts it in several groups.
+ */
+export function rollUp(
+  rows: readonly RollupSource[],
+  dimensions: readonly string[],
+  metricsOf: (repositoryId: number) => FindingMetrics | undefined,
+): RollupGroup[] {
+  interface Group {
+    sum: number;
+    scored: number;
+    repositories: number;
+    grades: Record<string, number>;
+    metrics: FindingMetrics;
+  }
+  const groups = new Map<string, Group>();
+  const count = (dimension: string, value: string, row: RollupSource) => {
+    const key = `${dimension}\n${value}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { sum: 0, scored: 0, repositories: 0, grades: {}, metrics: emptyMetrics() };
+      groups.set(key, group);
+    }
+    group.repositories++;
+    if (row.score !== null) {
+      group.sum += row.score;
+      group.scored++;
+    }
+    if (row.grade !== null) group.grades[row.grade] = (group.grades[row.grade] ?? 0) + 1;
+    addMetrics(group.metrics, metricsOf(row.id) ?? NO_METRICS);
+  };
+  for (const row of rows) {
+    count("all", "all", row);
+    count("connection", row.connection_id, row);
+    count("organization", row.organization, row);
+    count("visibility", row.visibility, row);
+    for (const dimension of dimensions) {
+      const raw = dimension === "topics" ? row.topics : dimension === "languages" ? row.languages : row.attributes[dimension];
+      if (raw === undefined || raw === null) continue;
+      for (const value of new Set((Array.isArray(raw) ? raw : [raw]).map(String))) count(dimension, value, row);
+    }
+  }
+  return [...groups.entries()].map(([key, group]) => {
+    const [dimension, value] = key.split("\n") as [string, string];
+    return {
+      dimension,
+      value,
+      score: group.scored > 0 ? group.sum / group.scored : null,
+      repositories: group.repositories,
+      unscored: group.repositories - group.scored,
+      grades: group.grades,
+      metrics: group.metrics,
+    };
+  });
+}
+
+/**
+ * What had happened to enforced findings by the end of a day that is over, by recipe: the same
+ * figures `findingMetrics` gives for today, read back from when each finding opened and closed.
+ */
+export async function findingMetricsAsOf(tx: Querier, day: string, timeZone: string): Promise<Map<string, FindingMetrics>> {
+  const start = sql`(${day}::date::timestamp at time zone ${timeZone})`;
+  const end = sql`((${day}::date + 1)::timestamp at time zone ${timeZone})`;
+  const open = sql`opened_at < ${end} and (closed_at is null or closed_at >= ${end})`;
+  const rows = await sql<MetricsRow>`
+    select finding.recipe_id as key,
+      count(*) filter (where ${open})::int as open,
+      count(*) filter (where opened_at >= ${start} and opened_at < ${end})::int as opened,
+      count(*) filter (where close_reason = 'fixed' and closed_at >= ${start} and closed_at < ${end})::int as fixed,
+      count(*) filter (where regression and opened_at >= ${start} and opened_at < ${end})::int as regressions,
+      coalesce(sum(extract(epoch from closed_at - opened_at)) filter (where close_reason = 'fixed' and closed_at >= ${start} and closed_at < ${end}), 0)::float8 as resolve_seconds,
+      count(*) filter (where ${open} and ${end} - opened_at <= interval '7 days')::int as a7,
+      count(*) filter (where ${open} and ${end} - opened_at > interval '7 days' and ${end} - opened_at <= interval '30 days')::int as a30,
+      count(*) filter (where ${open} and ${end} - opened_at > interval '30 days' and ${end} - opened_at <= interval '90 days')::int as a90,
+      count(*) filter (where ${open} and ${end} - opened_at > interval '90 days')::int as older
+    from finding
+    where finding.enforcement = 'enforced' and finding.opened_at < ${end} and (finding.closed_at is null or finding.closed_at >= ${start})
+    group by 1`.execute(tx);
+  return new Map(
+    rows.rows.map((row) => [
+      String(row.key),
+      {
+        open: row.open,
+        opened: row.opened,
+        fixed: row.fixed,
+        regressions: row.regressions,
+        resolveSeconds: Math.round(row.resolve_seconds),
+        ages: [row.a7, row.a30, row.a90, row.older],
+        exempt: 0,
+        exemptDays: 0,
+      },
+    ]),
+  );
+}
+
 const countsOf = (): StatusCountsRecord => ({ pass: 0, fail: 0, not_applicable: 0, blocked: 0, exempt: 0, error: 0 });
 
 /**
@@ -576,60 +696,13 @@ export async function writeSnapshots(db: Db, input: SnapshotInput): Promise<Snap
         .execute();
     }
 
-    // Roll-ups. A repository counts under each value it has: a list-valued attribute puts it in several groups.
-    interface Group {
-      sum: number;
-      scored: number;
-      repositories: number;
-      grades: Record<string, number>;
-      metrics: FindingMetrics;
-    }
-    const groups = new Map<string, Group>();
-    const count = (dimension: string, value: string, row: (typeof repositories)[number]) => {
-      const key = `${dimension}\n${value}`;
-      let group = groups.get(key);
-      if (!group) {
-        group = { sum: 0, scored: 0, repositories: 0, grades: {}, metrics: emptyMetrics() };
-        groups.set(key, group);
-      }
-      group.repositories++;
-      if (row.score !== null) {
-        group.sum += row.score;
-        group.scored++;
-      }
-      if (row.grade !== null) group.grades[row.grade] = (group.grades[row.grade] ?? 0) + 1;
-      addMetrics(group.metrics, byRepository.get(row.id) ?? NO_METRICS);
-    };
-    for (const row of repositories) {
-      count("all", "all", row);
-      count("connection", row.connection_id, row);
-      count("organization", row.organization, row);
-      count("visibility", row.visibility, row);
-      for (const dimension of input.dimensions) {
-        const raw = dimension === "topics" ? row.topics : dimension === "languages" ? row.languages : row.attributes[dimension];
-        if (raw === undefined || raw === null) continue;
-        for (const value of new Set((Array.isArray(raw) ? raw : [raw]).map(String))) count(dimension, value, row);
-      }
-    }
+    // Roll-ups.
+    const groups = rollUp(repositories, input.dimensions, (id) => byRepository.get(id));
     await tx.deleteFrom("rollup_daily").where("day", "=", input.day).execute();
-    for (const batch of chunks([...groups.entries()], 1000)) {
+    for (const batch of chunks(groups, 1000)) {
       await tx
         .insertInto("rollup_daily")
-        .values(
-          batch.map(([key, group]) => {
-            const [dimension, value] = key.split("\n") as [string, string];
-            return {
-              day: input.day,
-              dimension,
-              value,
-              score: group.scored > 0 ? group.sum / group.scored : null,
-              repositories: group.repositories,
-              unscored: group.repositories - group.scored,
-              grades: json(group.grades),
-              metrics: json(group.metrics),
-            };
-          }),
-        )
+        .values(batch.map((group) => ({ day: input.day, ...group, grades: json(group.grades), metrics: json(group.metrics) })))
         .execute();
     }
 
@@ -670,7 +743,7 @@ export async function writeSnapshots(db: Db, input: SnapshotInput): Promise<Snap
         )
         .execute();
     }
-    return { repositories: repositories.length, rollups: groups.size, recipes: recipes.size };
+    return { repositories: repositories.length, rollups: groups.length, recipes: recipes.size };
   });
 }
 

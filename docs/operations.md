@@ -57,9 +57,10 @@ comes due while another is still in progress is recorded as `skipped` and not ma
 | `pairs` | The same in (repository, recipe) pairs: `total`, `stale`, `carriedForward`, and `retired` — results removed because policies no longer apply the recipe there. |
 | `scores` | Repositories `scored`, and `unscored` — in scope, with no enforced recipe that passed or failed. |
 | `findings` | Findings `opened` and `closed` by this run, and of those opened, `regressions`. |
-| `exemptions` | Exemptions `defined` in the control repo and `active` today; `begun` and `ended` in this run. |
+| `exemptions` | Exemptions `defined` in the control repo and `active` today; `begun` and `ended` in this run; and `unmatched` — in effect, and matching no repository in scope. Each of those is a warning in the log. |
 | `downloads` | Repository archives fetched. |
-| `evaluations` | Evaluations made, by status. |
+| `evaluations` | Evaluation records written, by status. |
+| `confirmed` | In a full run: results that were evaluated again and found as stored. They are marked as verified and leave no evaluation record. |
 | `errors` | Evaluations that ended in `error`, by kind. |
 | `suspendedRecipes` | Recipes the circuit breaker stopped. |
 | `inconsistencies` | Per recipe, how many carried-forward results a full run or rescan found wrong. |
@@ -227,18 +228,22 @@ repositories a minute. That is the ceiling however many workers there are.
 | 10,000 (a full run) | 86 minutes |
 
 **The engine.** Measured against a stand-in for GitHub that answers immediately, on one
-11-core laptop that also ran PostgreSQL, with four workers of four jobs each and 200 recipes
-in the catalog ([the record](validations/m1-scale.md)):
+11-core laptop that also ran PostgreSQL, with four workers of four jobs each, 200 recipes in
+the catalog, 50 policies and 1,000 exemptions ([the record](validations/m2-scale.md); and
+[without policies](validations/m1-scale.md)):
 
 | | |
 |---|---|
 | Evaluating a repository | about 22 a second: 1,300 a minute |
-| A night on which nothing changed, 10,000 repositories | 3 seconds, no downloads |
-| A night with 1% changed | 8 seconds |
-| A night with 10% changed | 49 seconds |
-| A full run of 10,000 repositories × 200 recipes | 7.5 minutes |
+| A night on which nothing changed, 10,000 repositories | 5 seconds, no downloads |
+| A night with 1% changed | 9 to 11 seconds |
+| A night with 10% changed | 51 seconds |
+| A full run of 10,000 repositories × 200 recipes | 7 to 7.5 minutes |
 | Deciding what is stale among 2 million results | under 3 seconds |
-| An API request during a full run | 3 ms median, 10 ms at the 95th percentile |
+| Applying policies and exemptions, findings and scores: everything; on a night with 1% changed | 8 seconds; 0.4 seconds |
+| An API request during a full run | 5 ms median, 14 ms at the 95th percentile |
+| The overview page's requests during a full run | 66 ms median, 105 ms at the 95th percentile |
+| A repository page's requests during a full run | 6 ms median, 22 ms at the 95th percentile |
 | Starting the sandbox process of a job | about 60 ms |
 
 So the engine is some eleven times faster than GitHub lets it fetch, and what follows from
@@ -268,14 +273,16 @@ order of magnitude. The start-up cost of the Linux sandbox has not been measured
 ## Storage
 
 PostgreSQL holds everything. Measured at 10,000 repositories × 200 recipes, which is 1.9
-million results:
+million results, with 50 policies and 1,000 exemptions
+([the record](validations/m2-scale.md#storage-snp5-co6)):
 
 | | Size |
 |---|---|
-| After the first full run | 1.9 GB |
+| After the first full run | 2.1 GB |
 | Each night with 1% of repositories changed | + 11 MB |
-| Each night on which nothing changed | nothing but the run's own record |
-| Each full run | + 700 MB, until retention removes it |
+| Each night on which nothing changed | the day's snapshot and the run's own record |
+| Each day's snapshot, whatever happened | + 3.5 MB: 1.3 GB a year |
+| Each later full run | about 100 MB of space that is reused, and no rows |
 
 The size follows the number of results — repositories × recipes — so 1,000 repositories with
 the same catalog need a tenth of it.
@@ -284,17 +291,23 @@ What the tables are, in order of size:
 
 | Table | Holds | Grows with |
 |---|---|---|
-| `evaluation` | One record per evaluation that actually ran: status, duration, the recipe's log lines. | What is evaluated. Rows older than `retention.evaluationDays` (default 90) are removed at the end of every run. |
-| `result_state` | The current result of every (repository, recipe) pair, with its evidence. | Repositories × recipes. Updated in place. |
+| `result_state` | The current result of every (repository, recipe) pair, with its evidence and how it counts. | Repositories × recipes. Updated in place. |
+| `evaluation` | One record per evaluation whose outcome was news: status, duration, the recipe's log lines. | What changes. Rows older than `retention.evaluationDays` (default 90) are removed at the end of every run. |
 | `result_transition` | One row for every time a result changed status. The history. | Changes of status. Never pruned: it is what past states are reconstructed from. |
+| `finding` | One row for every stretch of time a recipe failed on a repository. | Failures that begin. Never pruned. |
+| `repo_score_daily`, `rollup_daily`, `recipe_daily` | The day's snapshot: the score of every repository, the figures of every group and every recipe. | Days × repositories. Never pruned: they are the trends. |
 | `repository`, `catalog_version`, `run`, `job` and the rest | Inventory, catalogs, runs, and one small row per repository a run evaluated. | Slowly: about 5 MB for a full run of 10,000 repositories. |
 
-Full runs are what to watch. A full run evaluates every pair and writes an `evaluation` row
-for each, changed or not; with the default of one full run a week and 90 days of retention,
-thirteen of them are kept at a time — about 9 GB at the scale above, against 2 GB for
-everything else. To keep less, lower `retention.evaluationDays`: the records are diagnostic
-(how long an evaluation took, what the recipe logged), and neither the current results nor
-their history depend on them.
+**What a full run stores.** A full run evaluates every pair again. For a result it finds as it
+was stored it writes no evaluation record: it marks the result as verified
+(`evaluated_at`), and the run's health counts it as `confirmed`. A record is written for a
+result that changed, ended in an error, or whose recipe logged something — and for everything
+in the first run. So the weekly full run costs time and no storage; what remains to watch is
+the snapshots, which grow by the size of the estate every day and are kept.
+
+`retention.evaluationDays` bounds the evaluation records: they are diagnostic (how long an
+evaluation took, what the recipe logged), and neither the current results nor their history
+depend on them.
 
 Plan for PostgreSQL's ordinary overhead on top: `result_state` is updated in place, which
 leaves space that autovacuum reclaims for reuse rather than returning it to the disk.
@@ -305,15 +318,12 @@ by a full run — current results come back; the history of when they changed do
 
 ## Upgrading
 
-1. Stop the processes. A run in progress is left as it is.
-2. Run `lanterna-rubra migrate` with the new version. (`all` does this itself at start-up.)
-3. Start the new version. The run continues from the stage it was in; jobs that were being
-   evaluated are evaluated again.
+Stop the processes, run `lanterna-rubra migrate` with the new version, start the new version
+(`all` migrates by itself at start-up). A process refuses to start against a database whose
+schema is behind, and says so. A run that was in progress continues from the stage it was in.
 
-A process other than `all` refuses to start against a database whose schema is behind, and says
-so. After an upgrade, every result is evaluated again on the next run: the version of the
-engine is part of every recipe's digest, so that a change in the engine can never leave a stale
-result standing.
+[Upgrading](upgrading.md) has the steps in full, and what the move to a version with policies
+and scores does with the history that is already stored.
 
 ## Logs
 

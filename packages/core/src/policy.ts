@@ -339,6 +339,46 @@ export function indexExemptions(exemptions: readonly Exemption[]): ExemptionInde
 }
 
 /**
+ * Which of the exemptions in effect cover none of the repositories it is shown (EXM2): an
+ * exemption like that excuses nothing, and is usually a misspelt name or a repository that
+ * was renamed. Asked the way the index is: a named repository by its name, the rest one by one
+ * until each has found a repository.
+ */
+export function exemptionCoverage(
+  exemptions: readonly Exemption[],
+  today: string,
+): { see(repo: RepoInfo): void; uncovered(): Exemption[] } {
+  const active = exemptions.filter((exemption) => exemptionActive(exemption, today));
+  const named = new Map<string, Exemption[]>();
+  const pending = new Set<Exemption>();
+  const covered = new Set<Exemption>();
+  for (const exemption of active) {
+    const repos = exemption.repos;
+    if (!Array.isArray(repos) || repos.some((pattern) => GLOB.test(pattern))) {
+      pending.add(exemption);
+      continue;
+    }
+    for (const pattern of repos) {
+      const key = pattern.trim().toLowerCase();
+      const list = named.get(key);
+      if (list) list.push(exemption);
+      else named.set(key, [exemption]);
+    }
+  }
+  return {
+    see(repo) {
+      for (const exemption of named.get(repositoryReference(repo).toLowerCase()) ?? []) covered.add(exemption);
+      for (const exemption of pending) {
+        if (!exemptionCovers(exemption, repo)) continue;
+        covered.add(exemption);
+        pending.delete(exemption);
+      }
+    },
+    uncovered: () => active.filter((exemption) => !covered.has(exemption)),
+  };
+}
+
+/**
  * The status that counts. An active exemption turns a conclusive result into `exempt`; a recipe
  * that did not apply, was blocked or could not be evaluated stays what it is, because the
  * exemption says nothing about those.

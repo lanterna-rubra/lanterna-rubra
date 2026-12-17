@@ -30,6 +30,7 @@ value — the way container platforms mount secrets.
 | `LR_SIGNIN_ORG_MEMBERS` | `all`, `api` | `true` (default): the members of every connected organization may sign in. `false`: only the logins of `LR_SIGNIN_USERS`. |
 | `LR_SESSION_IDLE_MINUTES` | `all`, `api` | How long a session lasts without a request. Default `720`, half a day. |
 | `LR_SESSION_MAX_HOURS` | `all`, `api` | How long a session lasts at most, whatever the activity. Default `168`, a week. |
+| `LR_BADGES` | `all`, `api` | `true`: a score badge is served for every repository, without sign-in, at an address that cannot be guessed ([the web UI](ui.md#the-score-badge)). Default `false`. |
 | `LR_INTERNAL_TOKEN` *(secret)* | `scheduler`, `worker` | **Required** for these roles. The secret a worker presents to the scheduler when it asks for a repository token. At least 16 characters. |
 | `LR_BROKER_URL` | `worker` | **Required.** Where a scheduler listens, for example `http://scheduler:8080`. |
 | `LR_HOST` | any | Address to listen on. Default `0.0.0.0`. |

@@ -63,7 +63,7 @@ export function openApiDocument(): Record<string, unknown> {
       parameters: parameters(route),
       responses: {
         [status]: {
-          description: status === "202" ? "Accepted" : "OK",
+          description: status === "202" ? "Accepted" : status === "201" ? "Created" : "OK",
           content: {
             "application/json": { schema: jsonSchema(route.response) },
             ...(isList(route) ? { "text/csv": { schema: { type: "string" } } } : {}),
@@ -150,7 +150,11 @@ export function openApiDocument(): Record<string, unknown> {
     paths,
     components: {
       securitySchemes: {
-        bearer: { type: "http", scheme: "bearer", description: "A token configured at deployment (LR_API_TOKENS)." },
+        bearer: {
+          type: "http",
+          scheme: "bearer",
+          description: "A token configured at deployment (LR_API_TOKENS), or one made through `POST /tokens`.",
+        },
         session: {
           type: "apiKey",
           in: "cookie",

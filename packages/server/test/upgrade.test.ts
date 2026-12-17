@@ -1,5 +1,5 @@
 /**
- * An installation of M1, upgraded (the part of M2 Z12 that is built).
+ * An installation of M1, upgraded (M2 Z12).
  *
  * What the migration to M2 leaves of an M1 database is known exactly: the new columns of every
  * result are empty, the new tables are empty, and the catalog version on record was built by an
@@ -7,7 +7,9 @@
  * first run of the new version is held to what the upgrade promises: nothing is lost, nothing
  * is evaluated that M1 would not have evaluated, and everything M2 adds is derived.
  *
- * What is NOT built, and so not tested: snapshots and findings for the days before the upgrade.
+ * The run here comes before the history of the days before the upgrade has been derived — as
+ * when the roles are started without waiting for `migrate` — and the history is derived after
+ * it. The usual order, and the derivation itself, are held by `backfill.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
@@ -15,6 +17,8 @@ import { rm } from "node:fs/promises";
 import { calendarDay, MemoryProvider } from "@lanterna-rubra/core";
 import { sql } from "kysely";
 
+import { backfillHistory } from "../src/backfill.ts";
+import { silentLogger } from "../src/log.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
 
 const recipe = (id: string, severity: string, file: string, extra = "") => `apiVersion: lanterna-rubra/v1
@@ -115,6 +119,8 @@ describe("an M1 installation, upgraded", () => {
     ] as const) {
       await db.deleteFrom(table).execute();
     }
+    // And no run of M1 had a stage that derives anything.
+    await sql`update run set stages = stages - 'resolve'`.execute(db);
     const before = { results: await results(), transitions: await transitions() };
     expect(before.results.length).toBe(12);
     expect(before.transitions.length).toBeGreaterThan(12);
@@ -190,7 +196,7 @@ describe("an M1 installation, upgraded", () => {
 
     // The upgrade itself is not something the organization did: no annotation claims a change.
     expect(await db.selectFrom("annotation").select(["kind", "subject"]).execute()).toEqual([]);
-    // History begins today. The days before the upgrade have no snapshot: that is not built.
+    // The run wrote today's snapshot. The days before are not its to write: they are derived (below).
     expect((await db.selectFrom("rollup_daily").select("day").distinct().execute()).map((row) => row.day)).toEqual([calendarDay(clock)]);
     const today = await db
       .selectFrom("rollup_daily")
@@ -208,5 +214,46 @@ describe("an M1 installation, upgraded", () => {
     expect(
       await installation.db.selectFrom("finding").select(installation.db.fn.countAll<number>().as("n")).executeTakeFirstOrThrow(),
     ).toEqual({ n: 4 as never });
+  });
+
+  test("FND4, SNP3: the history from before is derived afterwards as well, around what the runs wrote", async () => {
+    const db = installation.db;
+    const today = calendarDay(clock);
+    const written = await db
+      .selectFrom("rollup_daily")
+      .selectAll()
+      .where("day", "=", today)
+      .orderBy("dimension")
+      .orderBy("value")
+      .execute();
+    const result = await backfillHistory(db, { log: silentLogger, now: () => clock });
+    expect(result).toMatchObject({ outcome: "done", firstDay: calendarDay(installed), days: 40, findings: 1 });
+    // The failure that was fixed thirty days ago is a finding now, closed when it was fixed.
+    const fixed = await db
+      .selectFrom("finding")
+      .innerJoin("repository", "repository.id", "finding.repository_id")
+      .select(["repository.name", "recipe_id", "opened_at", "closed_at", "close_reason"])
+      .where("closed_at", "is not", null)
+      .execute();
+    expect(
+      fixed.map((row) => [row.name, row.recipe_id, calendarDay(row.opened_at), calendarDay(row.closed_at as Date), row.close_reason]),
+    ).toEqual([["plain", "license", calendarDay(installed), calendarDay(new Date(installed.getTime() + 10 * 86_400_000)), "fixed"]]);
+    // Forty days of scores before today's, and today's as the run left it.
+    const days = (await db.selectFrom("rollup_daily").select("day").distinct().orderBy("day").execute()).map((row) => row.day);
+    expect([days.length, days[0], days.at(-1)]).toEqual([41, calendarDay(installed), today]);
+    expect(
+      await db.selectFrom("rollup_daily").selectAll().where("day", "=", today).orderBy("dimension").orderBy("value").execute(),
+    ).toEqual(written);
+    // The trend the overview draws: 44.4 while the license was missing somewhere, higher since.
+    const trend = await db
+      .selectFrom("repo_score_daily")
+      .innerJoin("repository", "repository.id", "repo_score_daily.repository_id")
+      .select(["day", "score"])
+      .where("repository.name", "=", "plain")
+      .orderBy("day")
+      .execute();
+    expect(trend.length).toBe(41);
+    expect(Math.round((trend[0]?.score ?? 0) * 10) / 10).toBe(Math.round(((2 + 1) / 18) * 1000) / 10);
+    expect(Math.round((trend.at(-1)?.score ?? 0) * 10) / 10).toBe(44.4);
   });
 });

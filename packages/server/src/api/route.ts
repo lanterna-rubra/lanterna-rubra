@@ -20,6 +20,10 @@ export class ApiError extends Error {
 export interface HandlerContext<P, Q, B> {
   db: Db;
   subject: Subject;
+  /** Whether the caller may do something else as well, by the same policy that let it in here. */
+  may(permission: Permission): Promise<boolean>;
+  /** Whether this installation serves score badges. */
+  badges: boolean;
   params: P;
   query: Q;
   body: B;
@@ -44,14 +48,18 @@ export interface Route<P = unknown, Q = unknown, B = unknown> {
   params?: z.ZodType<P>;
   query?: z.ZodType<Q>;
   body?: z.ZodType<B>;
-  status?: 200 | 202;
+  status?: 200 | 201 | 202;
   response: z.ZodType;
   handler(context: HandlerContext<P, Q, B>): Promise<unknown>;
 }
 
 /** How a subject is named in the audit log and on a run it asked for: readable, and unambiguous. */
 export const actorOf = (subject: Subject): string =>
-  subject.kind === "user" && subject.login !== undefined ? `${subject.login} (${subject.id})` : subject.id;
+  subject.kind === "user" && subject.login !== undefined
+    ? `${subject.login} (${subject.id})`
+    : subject.kind === "token" && subject.name !== undefined
+      ? `${subject.name} (${subject.id})`
+      : subject.id;
 
 /** The repository an item is about, for {@link Route.itemResource}. */
 export const ofRepository = (item: { repositoryId: number }): AccessResource => ({ type: "repository", id: String(item.repositoryId) });
@@ -85,8 +93,24 @@ export function paged<Row, Item>(
 }
 
 /**
+ * What the built-in attributes of a selector are in a `repository` row, as JSON. The list is the
+ * one `repositoryAttributes` of the core has; a test holds the two together (POL2).
+ */
+const BUILT_IN: Record<string, ReturnType<typeof sql<unknown>>> = {
+  provider: sql`(select to_jsonb(connection.provider) from connection where connection.id = repository.connection_id)`,
+  name: sql`to_jsonb(repository.name)`,
+  full_name: sql`to_jsonb(repository.full_name)`,
+  default_branch: sql`to_jsonb(repository.default_branch)`,
+  visibility: sql`to_jsonb(repository.visibility)`,
+  topics: sql`repository.topics`,
+  languages: sql`repository.languages`,
+};
+
+/**
  * `name:value` filters over repository attributes, as conditions on a `repository` row in scope
- * of the query. A scalar attribute must equal the value; a list attribute must contain it.
+ * of the query. They mean what a selector means (S6): the attribute is one of the built-in ones
+ * unless the inventory has one of that name; a scalar must equal the value, as text; a list
+ * must contain it.
  */
 export function attributeConditions(filters: readonly string[] | undefined): Expression<SqlBool>[] {
   return (filters ?? []).map((filter) => {
@@ -97,6 +121,8 @@ export function attributeConditions(filters: readonly string[] | undefined): Exp
       ]);
     const name = filter.slice(0, separator);
     const value = filter.slice(separator + 1);
-    return sql<SqlBool>`(repository.attributes ->> ${name} = ${value} or (jsonb_typeof(repository.attributes -> ${name}) = 'array' and repository.attributes -> ${name} ? ${value}))`;
+    const builtIn = Object.hasOwn(BUILT_IN, name) ? BUILT_IN[name] : undefined;
+    const actual = builtIn ? sql`coalesce(repository.attributes -> ${name}, ${builtIn})` : sql`repository.attributes -> ${name}`;
+    return sql<SqlBool>`exists (select 1 from (select ${actual} as it) as attribute, jsonb_array_elements_text(case when jsonb_typeof(attribute.it) = 'array' then attribute.it else jsonb_build_array(attribute.it) end) as item where attribute.it is not null and jsonb_typeof(attribute.it) <> 'null' and item = ${value})`;
   });
 }

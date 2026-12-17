@@ -15,6 +15,7 @@ import { RecipePage, Recipes } from "./views/recipes.tsx";
 import { Repositories, RepositoryPage } from "./views/repositories.tsx";
 import { RunPage, Runs } from "./views/runs.tsx";
 import { SignIn } from "./views/signin.tsx";
+import { Tokens } from "./views/tokens.tsx";
 
 const [bootError, setBootError] = createSignal<unknown>(null);
 const boot = () => {
@@ -23,13 +24,14 @@ const boot = () => {
 };
 boot();
 
-const NAVIGATION: { section: IconName; href: string; label: string }[] = [
+const NAVIGATION: { section: IconName; href: string; label: string; needs?: string }[] = [
   { section: "overview", href: "/", label: "Overview" },
   { section: "repositories", href: "/repositories", label: "Repositories" },
   { section: "recipes", href: "/recipes", label: "Recipes" },
   { section: "findings", href: "/findings", label: "Findings" },
   { section: "exemptions", href: "/exemptions", label: "Exemptions" },
   { section: "runs", href: "/runs", label: "Runs" },
+  { section: "tokens", href: "/tokens", label: "API tokens", needs: "tokens:manage" },
 ];
 
 const THEMES: { value: Theme; label: string; icon: IconName }[] = [
@@ -122,7 +124,7 @@ function Shell() {
           </A>
           <nav aria-label="Main">
             <ul>
-              <For each={NAVIGATION}>
+              <For each={NAVIGATION.filter((item) => item.needs === undefined || can(item.needs))}>
                 {(item) => (
                   <li>
                     <A href={item.href} current={sectionOf(page()) === item.section}>
@@ -198,6 +200,9 @@ function Shell() {
                   <Runs />
                 </Match>
                 <Match when={runId()}>{(id) => <RunPage id={id()} />}</Match>
+                <Match when={page().name === "tokens" && can("tokens:manage")}>
+                  <Tokens />
+                </Match>
               </Switch>
             </Async>
           </main>

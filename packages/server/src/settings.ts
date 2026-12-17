@@ -32,6 +32,8 @@ export interface ServerSettings {
   signInOrganizationMembers: boolean;
   sessionIdleMinutes: number;
   sessionMaxHours: number;
+  /** Serve score badges without sign-in, at addresses that cannot be guessed. */
+  badges: boolean;
   internalToken?: string;
   brokerUrl?: string;
   host: string;
@@ -110,6 +112,7 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     signInOrganizationMembers: oneOf("LR_SIGNIN_ORG_MEMBERS", ["true", "false"] as const, "true") === "true",
     sessionIdleMinutes: integer("LR_SESSION_IDLE_MINUTES", 720, 5, 43_200),
     sessionMaxHours: integer("LR_SESSION_MAX_HOURS", 168, 1, 8_760),
+    badges: oneOf("LR_BADGES", ["true", "false"] as const, "false") === "true",
     host: plain("LR_HOST") ?? "0.0.0.0",
     port: integer("LR_PORT", 8080, 0, 65_535),
     workerConcurrency: integer("LR_WORKER_CONCURRENCY", 4, 1, 256),

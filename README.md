@@ -68,9 +68,11 @@ Running the server, which evaluates a whole GitHub organization every night:
 
 - **[Installation](docs/installation.md)** — from nothing to a first completed run with Docker
   Compose. **[GitHub App](docs/github-app.md)** — the read-only App the server reads through.
-- **[Signing in](docs/sign-in.md)** — through GitHub or with an API token; sessions.
+- **[Signing in](docs/sign-in.md)** — through GitHub or with an API token; sessions; tokens
+  for automation.
+- **[The web UI](docs/ui.md)** — where to find which answer; the score badge.
 - **[Configuration](docs/configuration.md)** · **[Operations](docs/operations.md)** ·
-  **[API](docs/api.md)**
+  **[API](docs/api.md)** · **[Upgrading](docs/upgrading.md)**
 
 The project:
 

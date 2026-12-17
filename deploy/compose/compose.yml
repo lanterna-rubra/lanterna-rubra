@@ -42,6 +42,7 @@ services:
       LR_SIGNIN_GITHUB_CLIENT_ID: ${LR_SIGNIN_GITHUB_CLIENT_ID:-}
       LR_SIGNIN_GITHUB_CLIENT_SECRET: ${LR_SIGNIN_GITHUB_CLIENT_SECRET:-}
       LR_SIGNIN_USERS: ${LR_SIGNIN_USERS:-}
+      LR_BADGES: ${LR_BADGES:-false}
       LR_ISOLATION: ${LR_ISOLATION:-process}
     secrets:
       - github_private_key

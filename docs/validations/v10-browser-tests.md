@@ -1,6 +1,6 @@
 # V10 — Browser tests from `bun test`
 
-**Status: passed on macOS; not yet seen running on Linux.**
+**Status: passed — on macOS with WebKit, and in CI on Linux with Chrome.**
 
 ## Question
 
@@ -37,10 +37,11 @@ page — the contrast of every piece of text against what is painted behind it.
 
 ## Not covered
 
-- **Linux.** The Chrome backend has not been run by us. CI's hosted runners have Chrome
-  installed; the first CI run after this change is the evidence, and this file is to be
-  updated with it. If Chrome cannot start there, the fallback is `LR_BROWSER_TESTS=off` in
-  that job and the macOS job for the browser tests.
+- **Linux, outside CI.** On CI's hosted Linux runners the `Check` job runs the whole suite,
+  the browser tests included, against the Chrome that is installed there: 623 tests, none
+  failing, the browser tests within the 40 seconds that file takes. That is the only Linux
+  the Chrome backend has run on. The job that runs the server suite inside the Linux sandbox
+  leaves the browser tests out (`LR_BROWSER_TESTS=off`), and says so.
 - One engine per platform: WebKit on macOS, Chrome on Linux. Firefox is not exercised.
 - The dark appearance is rendered and checked for contrast on six pages, not on every state.
 - No screen reader is driven. The tests hold what a screen reader depends on — one heading,

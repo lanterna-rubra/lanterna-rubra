@@ -582,6 +582,10 @@ export const governanceRoutes: Route[] = [
     query: s.findingSummaryQuery,
     response: s.findingSummary,
     async handler({ db, query }) {
+      // Counted per recipe first, and the recipes' severities looked up afterwards: the overview
+      // asks this of every open finding there is, and a join per finding is what it would wait
+      // for. The other tables are joined only where a filter needs them.
+      const attributes = (query.attribute?.length ?? 0) > 0;
       const rows = await sql<{
         severity: string | null;
         enforcement: "advisory" | "enforced";
@@ -589,13 +593,19 @@ export const governanceRoutes: Route[] = [
         regressions: number;
         oldest: number | null;
       }>`
-        select recipe.severity, finding.enforcement, count(*)::int as n,
-          (count(*) filter (where finding.regression))::int as regressions, max(${FINDING_AGE}) as oldest
-        from finding
-        join repository on repository.id = finding.repository_id
-        left join recipe on recipe.id = finding.recipe_id
-        where ${and(findingConditions(query))}
-        group by recipe.severity, finding.enforcement`.execute(db);
+        select recipe.severity, counted.enforcement, sum(counted.n)::int as n, sum(counted.regressions)::int as regressions,
+          max(greatest(0, floor(extract(epoch from counted.longest) / 86400))::int) as oldest
+        from (
+          select finding.recipe_id, finding.enforcement, count(*) as n, count(*) filter (where finding.regression) as regressions,
+            max(coalesce(finding.closed_at, now()) - finding.opened_at) as longest
+          from finding
+          ${attributes ? sql`join repository on repository.id = finding.repository_id` : sql``}
+          ${query.severity !== undefined ? sql`join recipe on recipe.id = finding.recipe_id` : sql``}
+          where ${and(findingConditions(query))}
+          group by finding.recipe_id, finding.enforcement
+        ) counted
+        left join recipe on recipe.id = counted.recipe_id
+        group by recipe.severity, counted.enforcement`.execute(db);
       const summary = {
         total: 0,
         regressions: 0,

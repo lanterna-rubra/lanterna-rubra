@@ -1,0 +1,5532 @@
+{
+  "takenAt": "2026-12-16T20:18:41.009Z",
+  "machine": {
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "memoryGb": 36,
+    "os": "darwin 27.2.0"
+  },
+  "deployment": {
+    "workers": 4,
+    "concurrencyPerWorker": 4,
+    "isolation": "sandbox",
+    "server": "sources",
+    "restLimitPerHour": 12500
+  },
+  "estate": {
+    "repositories": 10000,
+    "recipes": 200,
+    "policies": 50,
+    "exemptions": 1000
+  },
+  "runs": [
+    {
+      "label": "first run (full)",
+      "id": 1,
+      "kind": "full",
+      "status": "completed",
+      "error": null,
+      "seconds": 455.2,
+      "stageSeconds": {
+        "plan": 0.3,
+        "catalog": 0.5,
+        "resolve": 8.2,
+        "evaluate": 444.6,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 9699,
+        "evaluated": 9699,
+        "carriedForward": 0
+      },
+      "pairs": {
+        "stale": 1939800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 0
+      },
+      "evaluations": {
+        "fail": 554467,
+        "pass": 1221100,
+        "blocked": 164233
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 8.2,
+        "finalizeSeconds": 0.9,
+        "seconds": 9.1,
+        "derived": 9699,
+        "pairs": 1939800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 552861,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 1000,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 9699,
+          "total": 19702,
+          "inventory.page": 200,
+          "content.archive": 9699,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 9699
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 438,
+        "p50": 4,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 438,
+          "p50": 15,
+          "p95": 25,
+          "max": 130
+        },
+        "repository": {
+          "samples": 438,
+          "p50": 6,
+          "p95": 12,
+          "max": 23
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 9,
+          "p95": 18
+        },
+        "/status": {
+          "p50": 14,
+          "p95": 23
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 7
+        },
+        "/recipes": {
+          "p50": 6,
+          "p95": 13
+        },
+        "/findings/summary": {
+          "p50": 3,
+          "p95": 8
+        },
+        "/rollups/all/trend": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/annotations": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 7
+        },
+        "/repositories/{id}/badge": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 4,
+          "p95": 10
+        },
+        "/repositories/{id}/results": {
+          "p50": 5,
+          "p95": 10
+        },
+        "/repositories/{id}/policies": {
+          "p50": 5,
+          "p95": 12
+        },
+        "/repositories/{id}/trend": {
+          "p50": 5,
+          "p95": 12
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "incremental, nothing changed",
+      "id": 2,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 4.6,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 0,
+        "inventory": 0.8
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 0,
+        "evaluated": 0,
+        "carriedForward": 9699
+      },
+      "pairs": {
+        "stale": 0,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1939800
+      },
+      "evaluations": {},
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.7,
+        "seconds": 1.1,
+        "derived": 0,
+        "pairs": 0,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "total": 304,
+          "inventory.page": 200,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 8,
+        "p50": 8,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 8,
+          "p50": 123,
+          "p95": 135,
+          "max": 135
+        },
+        "repository": {
+          "samples": 8,
+          "p50": 2,
+          "p95": 3,
+          "max": 3
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 12,
+          "p95": 30
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 7
+        },
+        "/annotations": {
+          "p50": 8,
+          "p95": 11
+        },
+        "/movers": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/rollups": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/recipes": {
+          "p50": 9,
+          "p95": 15
+        },
+        "/status": {
+          "p50": 15,
+          "p95": 23
+        },
+        "/findings/summary": {
+          "p50": 123,
+          "p95": 135
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 1
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 3
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 3
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "incremental, 10% of repositories changed",
+      "id": 3,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 51.4,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 1,
+        "evaluate": 46.1,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 989,
+        "evaluated": 989,
+        "carriedForward": 8710
+      },
+      "pairs": {
+        "stale": 197800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1742000
+      },
+      "evaluations": {
+        "fail": 51601,
+        "pass": 132689,
+        "blocked": 13510
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 1,
+        "finalizeSeconds": 0.8,
+        "seconds": 1.8,
+        "derived": 989,
+        "pairs": 197800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 989,
+          "total": 2282,
+          "inventory.page": 200,
+          "content.archive": 989,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 989
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 46,
+        "p50": 5,
+        "p95": 13
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 46,
+          "p50": 128,
+          "p95": 462,
+          "max": 512
+        },
+        "repository": {
+          "samples": 46,
+          "p50": 7,
+          "p95": 42,
+          "max": 49
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 13,
+          "p95": 55
+        },
+        "/rollups/all/trend": {
+          "p50": 4,
+          "p95": 12
+        },
+        "/annotations": {
+          "p50": 7,
+          "p95": 16
+        },
+        "/movers": {
+          "p50": 4,
+          "p95": 12
+        },
+        "/rollups": {
+          "p50": 6,
+          "p95": 14
+        },
+        "/recipes": {
+          "p50": 9,
+          "p95": 19
+        },
+        "/status": {
+          "p50": 30,
+          "p95": 48
+        },
+        "/findings/summary": {
+          "p50": 128,
+          "p95": 462
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 3
+        },
+        "/repositories/{id}/results": {
+          "p50": 4,
+          "p95": 8
+        },
+        "/repositories/{id}/trend": {
+          "p50": 4,
+          "p95": 8
+        },
+        "/repositories/{id}": {
+          "p50": 7,
+          "p95": 42
+        },
+        "/repositories/{id}/policies": {
+          "p50": 5,
+          "p95": 11
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 1, 1% changed",
+      "id": 4,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6006,
+        "pass": 11781,
+        "blocked": 2013
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 63,
+          "p95": 89,
+          "max": 89
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 17,
+          "max": 17
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 16,
+          "p95": 35
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 6
+        },
+        "/movers": {
+          "p50": 5,
+          "p95": 9
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 10
+        },
+        "/rollups": {
+          "p50": 4,
+          "p95": 10
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 12
+        },
+        "/status": {
+          "p50": 23,
+          "p95": 68
+        },
+        "/findings/summary": {
+          "p50": 63,
+          "p95": 89
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 9
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 15
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 15
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 17
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 16
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 2, 1% changed",
+      "id": 5,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4159,
+        "pass": 14288,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 5,
+        "p95": 16
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 58,
+          "p95": 72,
+          "max": 72
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 8,
+          "max": 8
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 13,
+          "p95": 31
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 8
+        },
+        "/rollups": {
+          "p50": 5,
+          "p95": 10
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 14
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 11
+        },
+        "/status": {
+          "p50": 18,
+          "p95": 28
+        },
+        "/findings/summary": {
+          "p50": 58,
+          "p95": 72
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 7
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 8
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 6
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 3, 1% changed",
+      "id": 6,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.5,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.5,
+        "evaluate": 5,
+        "inventory": 0.8
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6047,
+        "pass": 11739,
+        "blocked": 2014
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.5,
+        "finalizeSeconds": 0.5,
+        "seconds": 1,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 53,
+          "p95": 130,
+          "max": 130
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 21,
+          "max": 21
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 13,
+          "p95": 30
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 6
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 11
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 9
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 11
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 12
+        },
+        "/status": {
+          "p50": 17,
+          "p95": 26
+        },
+        "/findings/summary": {
+          "p50": 53,
+          "p95": 130
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 21
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 6
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 4, 1% changed",
+      "id": 7,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6040,
+        "pass": 12407,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 4,
+        "p95": 12
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 49,
+          "p95": 127,
+          "max": 127
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 7,
+          "max": 7
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 17,
+          "p95": 40
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 10
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 10
+        },
+        "/annotations": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 13
+        },
+        "/status": {
+          "p50": 20,
+          "p95": 60
+        },
+        "/findings/summary": {
+          "p50": 49,
+          "p95": 127
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 1
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 7
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 5, 1% changed",
+      "id": 8,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6107,
+        "pass": 11680,
+        "blocked": 2013
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 11
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 57,
+          "p95": 79,
+          "max": 79
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 17,
+          "max": 17
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 16,
+          "p95": 37
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 7
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 6
+        },
+        "/rollups": {
+          "p50": 4,
+          "p95": 10
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 13
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 12
+        },
+        "/status": {
+          "p50": 23,
+          "p95": 33
+        },
+        "/findings/summary": {
+          "p50": 57,
+          "p95": 79
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 17
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 8
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 7
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 6, 1% changed",
+      "id": 9,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4159,
+        "pass": 14288,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 7,
+        "p95": 18
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 59,
+          "p95": 125,
+          "max": 125
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 11,
+          "max": 11
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 16,
+          "p95": 42
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 14
+        },
+        "/movers": {
+          "p50": 4,
+          "p95": 14
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 22
+        },
+        "/annotations": {
+          "p50": 7,
+          "p95": 16
+        },
+        "/rollups": {
+          "p50": 5,
+          "p95": 16
+        },
+        "/status": {
+          "p50": 26,
+          "p95": 36
+        },
+        "/findings/summary": {
+          "p50": 59,
+          "p95": 125
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 4
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 10
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 11
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 8
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 7, 1% changed",
+      "id": 10,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.4,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.5,
+        "evaluate": 5,
+        "inventory": 0.8
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6265,
+        "pass": 11523,
+        "blocked": 2012
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.5,
+        "finalizeSeconds": 0.5,
+        "seconds": 1,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 59,
+          "p95": 106,
+          "max": 106
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 3,
+          "p95": 28,
+          "max": 28
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 15,
+          "p95": 38
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 6
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 9
+        },
+        "/annotations": {
+          "p50": 5,
+          "p95": 10
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 9
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 11
+        },
+        "/status": {
+          "p50": 21,
+          "p95": 37
+        },
+        "/findings/summary": {
+          "p50": 59,
+          "p95": 106
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 3
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}/results": {
+          "p50": 3,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 28
+        },
+        "/repositories/{id}/policies": {
+          "p50": 3,
+          "p95": 9
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 8, 1% changed",
+      "id": 11,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6297,
+        "pass": 12131,
+        "blocked": 1372
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 4,
+        "p95": 11
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 59,
+          "p95": 169,
+          "max": 169
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 10,
+          "max": 10
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 20,
+          "p95": 63
+        },
+        "/rollups/all/trend": {
+          "p50": 4,
+          "p95": 6
+        },
+        "/movers": {
+          "p50": 4,
+          "p95": 9
+        },
+        "/rollups": {
+          "p50": 5,
+          "p95": 9
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 10
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 11
+        },
+        "/status": {
+          "p50": 29,
+          "p95": 169
+        },
+        "/findings/summary": {
+          "p50": 59,
+          "p95": 99
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 3
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 10
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 9
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 9, 1% changed",
+      "id": 12,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6343,
+        "pass": 11443,
+        "blocked": 2014
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 4,
+        "p95": 12
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 59,
+          "p95": 103,
+          "max": 103
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 16,
+          "max": 16
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 19,
+          "p95": 43
+        },
+        "/rollups/all/trend": {
+          "p50": 4,
+          "p95": 8
+        },
+        "/annotations": {
+          "p50": 8,
+          "p95": 10
+        },
+        "/movers": {
+          "p50": 4,
+          "p95": 10
+        },
+        "/rollups": {
+          "p50": 7,
+          "p95": 12
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 14
+        },
+        "/status": {
+          "p50": 29,
+          "p95": 36
+        },
+        "/findings/summary": {
+          "p50": 59,
+          "p95": 103
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 7
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 16
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 7
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 10, 1% changed",
+      "id": 13,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.5,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4159,
+        "pass": 14288,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.5,
+        "finalizeSeconds": 0.5,
+        "seconds": 1,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 6,
+        "p95": 18
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 56,
+          "p95": 86,
+          "max": 86
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 7,
+          "max": 7
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 18,
+          "p95": 41
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 8
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 8
+        },
+        "/rollups": {
+          "p50": 6,
+          "p95": 11
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 13
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 14
+        },
+        "/status": {
+          "p50": 26,
+          "p95": 37
+        },
+        "/findings/summary": {
+          "p50": 56,
+          "p95": 86
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 5
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 5
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 7
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 11, 1% changed",
+      "id": 14,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6007,
+        "pass": 11780,
+        "blocked": 2013
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 6,
+        "p95": 11
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 61,
+          "p95": 102,
+          "max": 102
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 10,
+          "max": 10
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 16,
+          "p95": 44
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 12
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 14
+        },
+        "/rollups": {
+          "p50": 4,
+          "p95": 15
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 14
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 15
+        },
+        "/status": {
+          "p50": 29,
+          "p95": 98
+        },
+        "/findings/summary": {
+          "p50": 61,
+          "p95": 102
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 9
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 10
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 7
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 12, 1% changed",
+      "id": 15,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.5,
+        "evaluate": 5,
+        "inventory": 0.8
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6178,
+        "pass": 12288,
+        "blocked": 1334
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.5,
+        "finalizeSeconds": 0.5,
+        "seconds": 1,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 56,
+          "p95": 142,
+          "max": 142
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 27,
+          "max": 27
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 22,
+          "p95": 47
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 8
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 11
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 11
+        },
+        "/rollups": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/recipes": {
+          "p50": 5,
+          "p95": 14
+        },
+        "/status": {
+          "p50": 28,
+          "p95": 65
+        },
+        "/findings/summary": {
+          "p50": 56,
+          "p95": 142
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 3
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 8
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 27
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 13, 1% changed",
+      "id": 16,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.3,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6006,
+        "pass": 11781,
+        "blocked": 2013
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 7,
+        "p95": 13
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 61,
+          "p95": 93,
+          "max": 93
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 30,
+          "max": 30
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 24,
+          "p95": 53
+        },
+        "/rollups/all/trend": {
+          "p50": 4,
+          "p95": 12
+        },
+        "/movers": {
+          "p50": 5,
+          "p95": 14
+        },
+        "/annotations": {
+          "p50": 7,
+          "p95": 14
+        },
+        "/rollups": {
+          "p50": 8,
+          "p95": 14
+        },
+        "/recipes": {
+          "p50": 10,
+          "p95": 16
+        },
+        "/status": {
+          "p50": 33,
+          "p95": 90
+        },
+        "/findings/summary": {
+          "p50": 61,
+          "p95": 93
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 30
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 4
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 3
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 6
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 14, 1% changed",
+      "id": 17,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.5,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.6,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4061,
+        "pass": 14386,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.6,
+        "finalizeSeconds": 0.5,
+        "seconds": 1.1,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 62,
+          "p95": 104,
+          "max": 104
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 29,
+          "max": 29
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 23,
+          "p95": 43
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 11
+        },
+        "/movers": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/rollups": {
+          "p50": 4,
+          "p95": 12
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 16
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 12
+        },
+        "/status": {
+          "p50": 35,
+          "p95": 45
+        },
+        "/findings/summary": {
+          "p50": 62,
+          "p95": 104
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 4
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 29
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 10
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 8
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 10
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 15, 1% changed",
+      "id": 18,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 10.5,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.5,
+        "evaluate": 6,
+        "inventory": 0.8
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6106,
+        "pass": 11681,
+        "blocked": 2013
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.5,
+        "finalizeSeconds": 0.5,
+        "seconds": 1,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 5,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 64,
+          "p95": 123,
+          "max": 123
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 26,
+          "max": 26
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 20,
+          "p95": 105
+        },
+        "/rollups/all/trend": {
+          "p50": 4,
+          "p95": 10
+        },
+        "/movers": {
+          "p50": 5,
+          "p95": 10
+        },
+        "/annotations": {
+          "p50": 9,
+          "p95": 13
+        },
+        "/rollups": {
+          "p50": 6,
+          "p95": 10
+        },
+        "/recipes": {
+          "p50": 10,
+          "p95": 15
+        },
+        "/status": {
+          "p50": 37,
+          "p95": 117
+        },
+        "/findings/summary": {
+          "p50": 64,
+          "p95": 123
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 3
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 7
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 26
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 5
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 16, 1% changed",
+      "id": 19,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 10.6,
+      "stageSeconds": {
+        "plan": 2.8,
+        "catalog": 0.1,
+        "resolve": 0.5,
+        "evaluate": 6,
+        "inventory": 0.8
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6100,
+        "pass": 12328,
+        "blocked": 1372
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.5,
+        "finalizeSeconds": 0.5,
+        "seconds": 1,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 15,
+        "p50": 4,
+        "p95": 13
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 15,
+          "p50": 57,
+          "p95": 118,
+          "max": 118
+        },
+        "repository": {
+          "samples": 15,
+          "p50": 2,
+          "p95": 13,
+          "max": 13
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 18,
+          "p95": 47
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/annotations": {
+          "p50": 5,
+          "p95": 11
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 14
+        },
+        "/rollups": {
+          "p50": 2,
+          "p95": 14
+        },
+        "/recipes": {
+          "p50": 6,
+          "p95": 18
+        },
+        "/status": {
+          "p50": 28,
+          "p95": 82
+        },
+        "/findings/summary": {
+          "p50": 57,
+          "p95": 118
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 12
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 8
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 13
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 7
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 17, 1% changed",
+      "id": 20,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 10.5,
+      "stageSeconds": {
+        "plan": 2.7,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 6,
+        "inventory": 0.8
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6264,
+        "pass": 11524,
+        "blocked": 2012
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 4,
+        "p95": 29
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 60,
+          "p95": 148,
+          "max": 148
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 3,
+          "p95": 33,
+          "max": 33
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 15,
+          "p95": 75
+        },
+        "/rollups/all/trend": {
+          "p50": 4,
+          "p95": 20
+        },
+        "/movers": {
+          "p50": 6,
+          "p95": 20
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 21
+        },
+        "/rollups": {
+          "p50": 6,
+          "p95": 21
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 24
+        },
+        "/status": {
+          "p50": 22,
+          "p95": 76
+        },
+        "/findings/summary": {
+          "p50": 60,
+          "p95": 148
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 8
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 11
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 33
+        },
+        "/repositories/{id}/policies": {
+          "p50": 3,
+          "p95": 12
+        },
+        "/repositories/{id}/results": {
+          "p50": 3,
+          "p95": 11
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 18, 1% changed",
+      "id": 21,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4394,
+        "pass": 14072,
+        "blocked": 1334
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 6,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 59,
+          "p95": 82,
+          "max": 82
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 5,
+          "max": 5
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 12,
+          "p95": 34
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 6
+        },
+        "/movers": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 11
+        },
+        "/rollups": {
+          "p50": 4,
+          "p95": 11
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 13
+        },
+        "/status": {
+          "p50": 18,
+          "p95": 29
+        },
+        "/findings/summary": {
+          "p50": 59,
+          "p95": 82
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 4
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 5
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 19, 1% changed",
+      "id": 22,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6305,
+        "pass": 11482,
+        "blocked": 2013
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 56,
+          "p95": 99,
+          "max": 99
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 7,
+          "max": 7
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 17,
+          "p95": 36
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 9
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 10
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 10
+        },
+        "/annotations": {
+          "p50": 5,
+          "p95": 10
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 13
+        },
+        "/status": {
+          "p50": 21,
+          "p95": 41
+        },
+        "/findings/summary": {
+          "p50": 56,
+          "p95": 99
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 1
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 5
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 6
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 20, 1% changed",
+      "id": 23,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.1,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6139,
+        "pass": 12308,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 11
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 57,
+          "p95": 138,
+          "max": 138
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 7,
+          "max": 7
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 20,
+          "p95": 37
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 10
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 13
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 13
+        },
+        "/annotations": {
+          "p50": 5,
+          "p95": 13
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 15
+        },
+        "/status": {
+          "p50": 26,
+          "p95": 78
+        },
+        "/findings/summary": {
+          "p50": 57,
+          "p95": 138
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/trend": {
+          "p50": 2,
+          "p95": 3
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 5
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 21, 1% changed",
+      "id": 24,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6068,
+        "pass": 11718,
+        "blocked": 2014
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 6,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 55,
+          "p95": 86,
+          "max": 86
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 6,
+          "max": 6
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 18,
+          "p95": 40
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 9
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 15
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 15
+        },
+        "/rollups": {
+          "p50": 5,
+          "p95": 15
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 17
+        },
+        "/status": {
+          "p50": 28,
+          "p95": 41
+        },
+        "/findings/summary": {
+          "p50": 55,
+          "p95": 86
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 1
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 3
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 4
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 22, 1% changed",
+      "id": 25,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4179,
+        "pass": 14268,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 58,
+          "p95": 167,
+          "max": 167
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 8,
+          "max": 8
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 15,
+          "p95": 42
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 13
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 13
+        },
+        "/rollups": {
+          "p50": 4,
+          "p95": 14
+        },
+        "/annotations": {
+          "p50": 7,
+          "p95": 14
+        },
+        "/recipes": {
+          "p50": 9,
+          "p95": 18
+        },
+        "/status": {
+          "p50": 28,
+          "p95": 59
+        },
+        "/findings/summary": {
+          "p50": 58,
+          "p95": 167
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 6
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 8
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 7
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 23, 1% changed",
+      "id": 26,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6026,
+        "pass": 11761,
+        "blocked": 2013
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 5,
+        "p95": 9
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 61,
+          "p95": 94,
+          "max": 94
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 6,
+          "max": 6
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 13,
+          "p95": 44
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 9
+        },
+        "/rollups": {
+          "p50": 2,
+          "p95": 11
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 9
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 12
+        },
+        "/status": {
+          "p50": 25,
+          "p95": 37
+        },
+        "/findings/summary": {
+          "p50": 61,
+          "p95": 94
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 5
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 6
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 24, 1% changed",
+      "id": 27,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6059,
+        "pass": 12388,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 53,
+          "p95": 104,
+          "max": 104
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 12,
+          "max": 12
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 20,
+          "p95": 39
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 5
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 9
+        },
+        "/annotations": {
+          "p50": 5,
+          "p95": 9
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 8
+        },
+        "/recipes": {
+          "p50": 6,
+          "p95": 14
+        },
+        "/status": {
+          "p50": 27,
+          "p95": 52
+        },
+        "/findings/summary": {
+          "p50": 53,
+          "p95": 104
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 1
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 12
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 4
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 3
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 3
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 25, 1% changed",
+      "id": 28,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6086,
+        "pass": 11702,
+        "blocked": 2012
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 7,
+        "p95": 18
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 57,
+          "p95": 151,
+          "max": 151
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 16,
+          "max": 16
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 22,
+          "p95": 67
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 12
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 9
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 12
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 21
+        },
+        "/status": {
+          "p50": 29,
+          "p95": 109
+        },
+        "/findings/summary": {
+          "p50": 57,
+          "p95": 151
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 7
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 16
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 10
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 13
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 10
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 26, 1% changed",
+      "id": 29,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.6,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4141,
+        "pass": 14287,
+        "blocked": 1372
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 5,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 59,
+          "p95": 104,
+          "max": 104
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 31,
+          "max": 31
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 23,
+          "p95": 41
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 6
+        },
+        "/annotations": {
+          "p50": 5,
+          "p95": 9
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 9
+        },
+        "/rollups": {
+          "p50": 2,
+          "p95": 9
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 11
+        },
+        "/status": {
+          "p50": 27,
+          "p95": 48
+        },
+        "/findings/summary": {
+          "p50": 59,
+          "p95": 104
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 2
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 31
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 4
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 9
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 6
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 27, 1% changed",
+      "id": 30,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6363,
+        "pass": 11423,
+        "blocked": 2014
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 53,
+          "p95": 66,
+          "max": 66
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 26,
+          "max": 26
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 19,
+          "p95": 40
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 4
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/rollups": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/annotations": {
+          "p50": 5,
+          "p95": 9
+        },
+        "/recipes": {
+          "p50": 6,
+          "p95": 9
+        },
+        "/status": {
+          "p50": 28,
+          "p95": 45
+        },
+        "/findings/summary": {
+          "p50": 53,
+          "p95": 66
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 1
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 12
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 4
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 26
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 10
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 28, 1% changed",
+      "id": 31,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6358,
+        "pass": 12089,
+        "blocked": 1353
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 14,
+        "p50": 5,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 14,
+          "p50": 55,
+          "p95": 92,
+          "max": 92
+        },
+        "repository": {
+          "samples": 14,
+          "p50": 2,
+          "p95": 7,
+          "max": 7
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 23,
+          "p95": 47
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 10
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 10
+        },
+        "/recipes": {
+          "p50": 7,
+          "p95": 12
+        },
+        "/status": {
+          "p50": 30,
+          "p95": 48
+        },
+        "/findings/summary": {
+          "p50": 55,
+          "p95": 92
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 1
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 4
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 7
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 4
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 5
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 29, 1% changed",
+      "id": 32,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 6323,
+        "pass": 11464,
+        "blocked": 2013
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 5,
+        "p95": 15
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 57,
+          "p95": 100,
+          "max": 100
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 18,
+          "max": 18
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 17,
+          "p95": 49
+        },
+        "/rollups/all/trend": {
+          "p50": 2,
+          "p95": 19
+        },
+        "/movers": {
+          "p50": 2,
+          "p95": 20
+        },
+        "/rollups": {
+          "p50": 3,
+          "p95": 20
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 20
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 24
+        },
+        "/status": {
+          "p50": 27,
+          "p95": 62
+        },
+        "/findings/summary": {
+          "p50": 57,
+          "p95": 100
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 1
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 5
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 4
+        },
+        "/repositories/{id}": {
+          "p50": 2,
+          "p95": 18
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 5
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "night 30, 1% changed",
+      "id": 33,
+      "kind": "incremental",
+      "status": "completed",
+      "error": null,
+      "seconds": 9.2,
+      "stageSeconds": {
+        "plan": 2.5,
+        "catalog": 0.1,
+        "resolve": 0.4,
+        "evaluate": 5,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 99,
+        "evaluated": 99,
+        "carriedForward": 9600
+      },
+      "pairs": {
+        "stale": 19800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 1920000
+      },
+      "evaluations": {
+        "fail": 4217,
+        "pass": 14249,
+        "blocked": 1334
+      },
+      "confirmed": 0,
+      "derivation": {
+        "resolveSeconds": 0.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 0.9,
+        "derived": 99,
+        "pairs": 19800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 99,
+          "total": 502,
+          "inventory.page": 200,
+          "content.archive": 99,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 99
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 13,
+        "p50": 6,
+        "p95": 10
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 13,
+          "p50": 62,
+          "p95": 96,
+          "max": 96
+        },
+        "repository": {
+          "samples": 13,
+          "p50": 2,
+          "p95": 9,
+          "max": 9
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 15,
+          "p95": 50
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 6
+        },
+        "/movers": {
+          "p50": 3,
+          "p95": 7
+        },
+        "/annotations": {
+          "p50": 7,
+          "p95": 10
+        },
+        "/rollups": {
+          "p50": 5,
+          "p95": 10
+        },
+        "/recipes": {
+          "p50": 9,
+          "p95": 14
+        },
+        "/status": {
+          "p50": 28,
+          "p95": 49
+        },
+        "/findings/summary": {
+          "p50": 62,
+          "p95": 96
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 5
+        },
+        "/repositories/{id}/trend": {
+          "p50": 1,
+          "p95": 7
+        },
+        "/repositories/{id}": {
+          "p50": 1,
+          "p95": 9
+        },
+        "/repositories/{id}/results": {
+          "p50": 2,
+          "p95": 7
+        },
+        "/repositories/{id}/policies": {
+          "p50": 2,
+          "p95": 7
+        }
+      },
+      "errorLogLines": 0
+    },
+    {
+      "label": "full run on demand",
+      "id": 34,
+      "kind": "full",
+      "status": "completed",
+      "error": null,
+      "seconds": 420.5,
+      "stageSeconds": {
+        "plan": 0.3,
+        "catalog": 0.1,
+        "resolve": 4.4,
+        "evaluate": 414.6,
+        "inventory": 0.7
+      },
+      "repositories": {
+        "failed": 0,
+        "inScope": 9699,
+        "planned": 9699,
+        "evaluated": 9699,
+        "carriedForward": 0
+      },
+      "pairs": {
+        "stale": 1939800,
+        "total": 1939800,
+        "retired": 0,
+        "carriedForward": 0
+      },
+      "evaluations": {},
+      "confirmed": 1939800,
+      "derivation": {
+        "resolveSeconds": 4.4,
+        "finalizeSeconds": 0.5,
+        "seconds": 4.9,
+        "derived": 9699,
+        "pairs": 1939800,
+        "updated": 0,
+        "retired": 0,
+        "transitions": 0,
+        "findingsOpened": 0,
+        "findingsClosed": 0,
+        "scored": 9699,
+        "unscored": 0,
+        "exemptions": {
+          "begun": 0,
+          "ended": 0,
+          "active": 1000,
+          "defined": 1000,
+          "unmatched": 30
+        },
+        "snapshot": {
+          "day": "2026-12-16",
+          "recipes": 200,
+          "rollups": 34,
+          "repositories": 9699
+        }
+      },
+      "errors": {},
+      "inconsistencies": [],
+      "apiCalls": {
+        "main": {
+          "token": 9699,
+          "total": 19702,
+          "inventory.page": 200,
+          "content.archive": 9699,
+          "directory.teams": 1,
+          "directory.members": 1,
+          "inventory.properties": 100,
+          "directory.team_members": 2
+        }
+      },
+      "providerRequests": {
+        "rest.properties": 100,
+        "graphql.inventory": 200,
+        "rest.members": 1,
+        "rest.teams": 1,
+        "rest.team_members": 2,
+        "rest.tarball": 9699
+      },
+      "refusedByRateLimit": 0,
+      "apiLatencyMs": {
+        "samples": 392,
+        "p50": 5,
+        "p95": 14
+      },
+      "pageLatencyMs": {
+        "overview": {
+          "samples": 392,
+          "p50": 66,
+          "p95": 105,
+          "max": 161
+        },
+        "repository": {
+          "samples": 392,
+          "p50": 6,
+          "p95": 22,
+          "max": 33
+        }
+      },
+      "requestLatencyMs": {
+        "/repositories": {
+          "p50": 17,
+          "p95": 58
+        },
+        "/rollups/all/trend": {
+          "p50": 3,
+          "p95": 9
+        },
+        "/movers": {
+          "p50": 4,
+          "p95": 12
+        },
+        "/rollups": {
+          "p50": 5,
+          "p95": 12
+        },
+        "/annotations": {
+          "p50": 6,
+          "p95": 13
+        },
+        "/recipes": {
+          "p50": 8,
+          "p95": 16
+        },
+        "/status": {
+          "p50": 33,
+          "p95": 59
+        },
+        "/findings/summary": {
+          "p50": 66,
+          "p95": 104
+        },
+        "/repositories/{id}/badge": {
+          "p50": 1,
+          "p95": 4
+        },
+        "/repositories/{id}/trend": {
+          "p50": 4,
+          "p95": 10
+        },
+        "/repositories/{id}/results": {
+          "p50": 4,
+          "p95": 9
+        },
+        "/repositories/{id}": {
+          "p50": 5,
+          "p95": 22
+        },
+        "/repositories/{id}/policies": {
+          "p50": 5,
+          "p95": 11
+        }
+      },
+      "errorLogLines": 0
+    }
+  ],
+  "storage": [
+    {
+      "label": "the first run",
+      "totalMb": 2095,
+      "tables": {
+        "result_state": 722,
+        "evaluation": 713,
+        "result_transition": 517,
+        "finding": 104,
+        "repository": 19,
+        "repository_score": 8,
+        "job": 5,
+        "repo_score_daily": 3,
+        "run_recipe_stat": 1
+      }
+    },
+    {
+      "label": "the incremental runs",
+      "totalMb": 2276,
+      "tables": {
+        "result_state": 790,
+        "evaluation": 788,
+        "result_transition": 517,
+        "finding": 104,
+        "repository": 53,
+        "repository_score": 8,
+        "repo_score_daily": 7,
+        "job": 6,
+        "run_recipe_stat": 1
+      }
+    },
+    {
+      "label": "30 more nights",
+      "totalMb": 2616,
+      "tables": {
+        "evaluation": 1009,
+        "result_state": 876,
+        "result_transition": 517,
+        "finding": 104,
+        "repository": 72,
+        "repo_score_daily": 17,
+        "repository_score": 9,
+        "job": 7,
+        "run_recipe_stat": 2,
+        "exemption": 1
+      }
+    },
+    {
+      "label": "the full run",
+      "totalMb": 2730,
+      "tables": {
+        "evaluation": 1009,
+        "result_state": 988,
+        "result_transition": 517,
+        "finding": 104,
+        "repository": 72,
+        "repository_score": 13,
+        "job": 11,
+        "repo_score_daily": 11,
+        "run_recipe_stat": 2,
+        "exemption": 1
+      }
+    }
+  ],
+  "postgres": {
+    "version": "18.7",
+    "sharedBuffers": "128MB",
+    "fsync": "on",
+    "synchronousCommit": "on"
+  },
+  "governed": {
+    "advisory, blocked": 38680,
+    "advisory, exempt": 1864,
+    "advisory, fail": 170164,
+    "advisory, pass": 301900,
+    "enforced, blocked": 125553,
+    "enforced, exempt": 3865,
+    "enforced, fail": 382697,
+    "enforced, pass": 915077
+  },
+  "snapshots": {
+    "oneDay": {
+      "repo_score_daily": {
+        "mb": 4.7,
+        "rows": 9699
+      },
+      "rollup_daily": {
+        "mb": 0.1,
+        "rows": 34
+      },
+      "recipe_daily": {
+        "mb": 0.2,
+        "rows": 200
+      }
+    },
+    "thirtyOneDays": {
+      "repo_score_daily": {
+        "mb": 103.3,
+        "rows": 300669
+      },
+      "rollup_daily": {
+        "mb": 0.5,
+        "rows": 1054
+      },
+      "recipe_daily": {
+        "mb": 3.9,
+        "rows": 6200
+      }
+    },
+    "mbPerDay": 3.47,
+    "mbPerYear": 1268
+  },
+  "pagesWithAMonthOfHistory": {
+    "overview": {
+      "samples": 30,
+      "p50": 39,
+      "p95": 40
+    },
+    "repository": {
+      "samples": 30,
+      "p50": 2,
+      "p95": 2
+    }
+  },
+  "upgrade": {
+    "seconds": 18.4,
+    "transitions": 1939800,
+    "firstDay": "2026-11-12",
+    "lastDay": "2026-12-15",
+    "repositories": 9699,
+    "findings": 552861,
+    "repositoryDays": 329766,
+    "repositoryDaysPerSecond": 17922
+  },
+  "provider": {
+    "peakRequestsPerSecond": 304,
+    "refusedByRateLimit": 0,
+    "totals": {
+      "rest.properties": 3400,
+      "graphql.inventory": 6800,
+      "rest.members": 34,
+      "rest.teams": 34,
+      "rest.team_members": 68,
+      "rest.tarball": 23357
+    }
+  },
+  "totalSeconds": 1440
+}

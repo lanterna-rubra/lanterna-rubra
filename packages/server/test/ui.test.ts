@@ -194,7 +194,8 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       }
       // Contrast of every piece of text against the nearest background painted behind it.
       const channel = (value) => { const part = value / 255; return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4; };
-      const parse = (color) => { const parts = (color.match(/[\\d.]+/g) || []).map(Number); return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }; };
+      // A mixed colour is reported as color(srgb r g b), in fractions of one.
+      const parse = (color) => { const parts = (color.replace(/^color\\(srgb/, "").match(/[\\d.]+/g) || []).map(Number); const scale = color.startsWith("color(srgb") ? 255 : 1; return { r: parts[0] * scale, g: parts[1] * scale, b: parts[2] * scale, a: parts.length > 3 ? parts[3] : 1 }; };
       const luminance = (color) => 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
       const behind = (element) => {
         for (let at = element; at; at = at.parentElement) {
@@ -384,6 +385,14 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       "has-readme Passing",
     ]);
     expect(await texts(".section p strong")).toContain("baseline, tier-1");
+    // HTTP8: the badge, drawn from the address a README would use, and the line that goes into the README.
+    await until(`document.querySelector(".badge-preview")?.naturalWidth > 0`, "the badge, loaded");
+    const readme = await text(".secret code");
+    expect(readme).toMatch(
+      new RegExp(`^\\[!\\[hygiene\\]\\(${estate.url}/badges/[0-9a-f]{32}\\.svg\\)\\]\\(${estate.url}/repositories/\\d+\\)$`),
+    );
+    const served = await fetch(/\((http[^)]+\.svg)\)/.exec(readme)?.[1] as string);
+    expect(await served.text()).toContain(">D · 55</text>");
     await accessible("repository");
 
     await view.click(".page-actions button");
@@ -634,7 +643,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
   test("UI8: an address that is no page says so, inside the frame", async () => {
     await open("/no/such/page");
     await until(`document.querySelector(".empty-title")?.textContent === "There is no such page"`, "the not-found page");
-    expect(await count("nav a")).toBe(6);
+    expect(await count("nav a")).toBe(7);
     expect(await count('nav a[aria-current="page"]')).toBe(0);
   }, 60_000);
 
@@ -692,6 +701,85 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     await heading("Overview");
   }, 60_000);
 
+  test("AUT6: a token is made on its page, shown once, works, and is revoked there — after being asked twice", async () => {
+    await view.click(`nav a[href="/tokens"]`);
+    await heading("API tokens");
+    await until(`document.querySelector(".empty-title")?.textContent === "No token has been made here"`, "the empty list");
+    // What can be given is what the person has, without the making of tokens; reading is ticked to begin with.
+    expect(await page<string[]>(`[...document.querySelectorAll("input[name=permission]")].map((box) => box.value)`)).toEqual([
+      "status:read",
+      "inventory:read",
+      "catalog:read",
+      "results:read",
+      "scores:read",
+      "runs:read",
+      "scan:trigger",
+      "audit:read",
+    ]);
+    expect(await page<string[]>(`[...document.querySelectorAll("input[name=permission]:checked")].map((box) => box.value)`)).toEqual([
+      "status:read",
+      "inventory:read",
+      "catalog:read",
+      "results:read",
+      "scores:read",
+      "runs:read",
+      "audit:read",
+    ]);
+    // Nothing to make without a name.
+    expect(await page<boolean>(`document.querySelector(".form button[type=submit]").disabled`)).toBe(true);
+    await accessible("tokens, empty");
+
+    await view.click("input[name=name]");
+    await view.type("nightly report");
+    await view.scrollTo("input[value='inventory:read']");
+    await view.click("input[value='inventory:read']");
+    await view.scrollTo(".form button[type=submit]");
+    await view.click(".form button[type=submit]");
+    await until(`document.querySelector(".secret code") !== null`, "the token, shown");
+    const token = await text(".secret code");
+    expect(token).toMatch(/^lr_[A-Za-z0-9_-]{43}$/);
+    expect(await text(".notice-success strong")).toBe("The token “nightly report” was made.");
+    await until(`document.querySelectorAll("main tbody tr").length === 1`, "the token in the list");
+    const [row = ""] = await texts("main tbody tr");
+    expect(row).toStartWith(`nightly report Ends in ${token.slice(-4)} · made by admin on `);
+    expect(row).toContain("audit:read catalog:read results:read runs:read scores:read status:read Active until ");
+    expect(row).toContain("Never");
+    expect(row).not.toContain("inventory:read");
+    // The form is ready for the next one.
+    expect(await page<string>(`document.querySelector("input[name=name]").value`)).toBe("");
+    await accessible("tokens, one made");
+
+    // It works, for what it was given.
+    const asToken = (path: string) => fetch(`${estate.url}/api/v1${path}`, { headers: { authorization: `Bearer ${token}` } });
+    expect((await asToken("/runs")).status).toBe(200);
+    expect((await asToken("/repositories")).status).toBe(403);
+
+    // Leaving the page and coming back: the token is not shown again, and it has been used.
+    await open("/tokens");
+    await heading("API tokens");
+    await until(`document.querySelectorAll("main tbody tr").length === 1`, "the token in the list");
+    expect(await count(".secret")).toBe(0);
+    expect(await page<string>("document.body.innerHTML")).not.toContain(token);
+    expect((await texts("main tbody tr"))[0]).not.toContain("Never");
+
+    // Revoking asks once more, and can be backed out of.
+    await view.scrollTo("main tbody .actions button");
+    await view.click("main tbody .actions button");
+    await until(`document.querySelectorAll("main tbody .actions button").length === 2`, "the question");
+    expect(await texts("main tbody .actions button")).toEqual(["Revoke it now", "Keep it"]);
+    await view.click("main tbody .actions button:last-child");
+    await until(`document.querySelectorAll("main tbody .actions button").length === 1`, "the question withdrawn");
+    expect((await asToken("/runs")).status).toBe(200);
+    await view.click("main tbody .actions button");
+    await until(`document.querySelectorAll("main tbody .actions button").length === 2`, "the question");
+    await view.click("main tbody .actions button");
+    await until(`document.querySelector("main tbody .tag")?.textContent === "Revoked"`, "the token, revoked");
+    expect(await count("main tbody .actions button")).toBe(0);
+    expect((await texts("main tbody tr"))[0]).toContain(" by admin");
+    expect((await asToken("/runs")).status).toBe(401);
+    await accessible("tokens, one revoked");
+  }, 60_000);
+
   test("UI10: signing out ends the session; someone who may only read is offered nothing they may not do", async () => {
     await view.click(".who button");
     await until(`document.querySelector("input[name=token]") !== null`, "the sign-in page");
@@ -701,6 +789,10 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     await signIn(estate.readOnlyToken);
     await heading("Overview");
     expect(await text(".who-name")).toBe("viewer");
+    // Not the page of what they may not do, nor the way to it.
+    expect(await count(`nav a[href="/tokens"]`)).toBe(0);
+    await open("/tokens");
+    await until(`document.querySelector(".empty-title")?.textContent === "There is no such page"`, "the not-found page");
     await open("/runs");
     await heading("Runs");
     await until(`document.querySelectorAll("tbody tr").length === ${runs}`, "the runs");

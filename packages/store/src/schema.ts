@@ -34,6 +34,8 @@ export interface ConnectionTable {
 
 export interface RepositoryTable {
   id: Generated<number>;
+  /** What the address of the repository's score badge contains instead of a sign-in: random, and its own. */
+  badge_key: Generated<string>;
   connection_id: string;
   /** The provider's immutable identifier. */
   provider_id: string;
@@ -375,6 +377,33 @@ export interface RunRecipeStatTable {
   suspended_at: Timestamp | null;
 }
 
+/** M2: an API token made in the UI. The token itself is never stored: only its hash. */
+export interface ApiTokenTable {
+  id: Generated<number>;
+  name: string;
+  token_hash: string;
+  /** The last characters of the token, so that its owner can tell which one a row is. */
+  hint: string;
+  permissions: Json<string[]>;
+  created_by: string;
+  created_at: GeneratedTimestamp;
+  expires_at: Timestamp;
+  last_used_at: Timestamp | null;
+  revoked_at: Timestamp | null;
+  revoked_by: string | null;
+}
+
+/**
+ * Work on the data that follows a migration and may take long: where it is, so that it can be
+ * taken up again where it stopped, and when it was done, so that it is not done twice.
+ */
+export interface BackfillTable {
+  name: string;
+  state: Json<Record<string, unknown>>;
+  started_at: GeneratedTimestamp;
+  finished_at: Timestamp | null;
+}
+
 export interface AuditLogTable {
   id: Generated<number>;
   at: GeneratedTimestamp;
@@ -454,6 +483,8 @@ export interface Database {
   recipe_daily: RecipeDailyTable;
   annotation: AnnotationTable;
   session: SessionTable;
+  api_token: ApiTokenTable;
+  backfill: BackfillTable;
 }
 
 /**
@@ -856,6 +887,47 @@ export const MIGRATIONS: Record<string, Migration> = {
         )`.execute(db);
       await sql`create index session_expires on session (expires_at)`.execute(db);
       await sql`create index session_subject on session (subject_id)`.execute(db);
+    },
+  },
+
+  /** M2: API tokens made in the UI, kept as hashes. */
+  "0004_tokens": {
+    async up(db: Kysely<unknown>) {
+      await sql`
+        create table api_token (
+          id bigserial primary key,
+          name text not null,
+          token_hash text not null unique,
+          hint text not null,
+          permissions jsonb not null,
+          created_by text not null,
+          created_at timestamptz not null default now(),
+          expires_at timestamptz not null,
+          last_used_at timestamptz,
+          revoked_at timestamptz,
+          revoked_by text
+        )`.execute(db);
+    },
+  },
+
+  /** M2: the key in the address of a repository's score badge. Random, so every row gets its own. */
+  "0005_badges": {
+    async up(db: Kysely<unknown>) {
+      await sql`alter table repository add column badge_key text not null default replace(gen_random_uuid()::text, '-', '')`.execute(db);
+      await sql`create unique index repository_badge_key on repository (badge_key)`.execute(db);
+    },
+  },
+
+  /** M2: where the work that fills in the history of an M1 installation stands. */
+  "0006_backfill": {
+    async up(db: Kysely<unknown>) {
+      await sql`
+        create table backfill (
+          name text primary key,
+          state jsonb not null default '{}',
+          started_at timestamptz not null default now(),
+          finished_at timestamptz
+        )`.execute(db);
     },
   },
 };

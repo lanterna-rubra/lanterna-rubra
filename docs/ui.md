@@ -14,7 +14,8 @@ the server alone, so it works on a network with no way out.
 The first page is the sign-in page ([Signing in](sign-in.md)):
 
 - **Sign in with GitHub**, where the installation has set it up.
-- **Sign in with an API token** — one of `LR_API_TOKENS`. This always works.
+- **Sign in with an API token** — one of `LR_API_TOKENS`, or one made on the API tokens page.
+  This always works.
 
 A page asked for before signing in is the page shown after it. A link to a view — with its
 filters — can be sent to someone else.
@@ -22,6 +23,46 @@ filters — can be sent to someone else.
 What a person may do follows from their permissions, as everywhere in the API. Someone who may
 only read sees no **Rescan**, **Evaluate everywhere** or **Start a run** button; the server
 refuses those requests in any case.
+
+## Finding an answer
+
+**How are we doing?** The **Overview**. The large figure is the score of everything in scope
+today; the line beside it is that score over time, with a mark on each day the control repo
+changed — a drop on the day a recipe became enforced is the recipe, not the repositories.
+Below: how many repositories have each grade, what is open by severity, and which recipes fail
+in most places. For one team or tier, choose its row under **Groups**: the same page, for that
+group alone.
+
+**What got better or worse?** **Biggest movers** on the overview: the repositories whose score
+rose and fell most. Each leads to the repository, whose own trend shows the day it moved.
+
+**What is wrong with my repository?** **Repositories**, then the repository — by name in the
+search field, or from any list that names it. The page starts with the score, and **Recipes applied
+here** lists what each recipe found, failures first, each with its message and whether it is
+enforced or only advised — an advised one costs no points. **Evidence** on a row shows what
+the recipe saw — the file, the line, the setting — and **Since** when it has failed.
+**Policies** says why each recipe applies here, and **Rescan** evaluates the repository again once it is fixed,
+without waiting for the night.
+
+**Who still fails this recipe?** **Recipes**, then the recipe. Its compliance over time, and
+under **Repositories where it fails** every repository it fails on. The same list with more
+to choose by is **Findings**: by severity, by enforcement, by age, **Regressions only** — and
+**Download as CSV** gives the list as filtered to a spreadsheet.
+
+**What is overdue?** **Findings**, oldest first, with **Open for at least** set to *30 days*
+or *90 days*.
+
+**What have we excused, and is it still needed?** **Exemptions**: each with its reason, its
+end and what it covers. **Ending soon** shows those about to run out; and a row says so when
+results it covers already pass — there the exemption is no longer needed, and can be deleted
+from the control repo.
+
+**Did last night's run work?** The line above every page says so when it did not. **Runs**
+has each run with its stages and counts, and the error of one that failed
+([reading a run](operations.md#reading-a-run)).
+
+**How does a script get in?** **API tokens**
+([Tokens for automation](sign-in.md#tokens-for-automation)).
 
 ## The pages
 
@@ -36,6 +77,7 @@ refuses those requests in any case.
 | **Findings** `/findings` | Every failure of an applied recipe, oldest first; by state, severity, enforcement, age and regressions. The list as filtered can be downloaded as CSV. |
 | **Exemptions** `/exemptions` | What is excused, why and until when — and which exemptions cover results that already pass. |
 | **Runs** `/runs`, `/runs/<id>` | What the server did: each run's stages, timings and counts, and the error of one that failed. A run in progress is followed as it goes. |
+| **API tokens** `/tokens` | The tokens automation uses: who made each, what it may do, when it was last used and when it ends. A token is made here — and shown once — and revoked here. The page exists for those who may manage tokens ([Tokens for automation](sign-in.md#tokens-for-automation)). |
 
 From the overview, the message, evidence and date of a failing recipe in one repository are
 two clicks away: the recipe, then the evidence of its row.
@@ -54,6 +96,25 @@ figures.
 A score of "Not scored" means no enforced recipe passed or failed — not zero. An asterisk
 beside a grade means it is held at C because a critical recipe fails
 ([Policies, exemptions and scores](policies.md)).
+
+## The score badge
+
+A README can show its repository's grade:
+
+![hygiene: B · 84](assets/badge-example.svg)
+
+Badges are off until the installation sets `LR_BADGES=true`. Then the page of every repository
+has a **Badge** section with the picture and the line of Markdown to paste into the README.
+
+A README is fetched by the provider's image proxy, which cannot sign in — so a badge is
+served to anyone who has its address, and the address contains a key that cannot be guessed,
+one per repository. Whoever can read the README can therefore read the grade and the score,
+and nothing else: the picture names neither the repository nor anything a recipe said. Put the
+line in a README only where its readers may know the grade. With `LR_BADGES` off again, every
+badge address answers "not found".
+
+The picture is cached for five minutes by whoever fetches it; a provider's proxy may keep it
+longer.
 
 ## What it asks of a browser
 
@@ -112,9 +173,8 @@ Its tests run with everything else, under `bun test`:
 
 ## What it does not do
 
-- Nothing can be changed from the UI except asking for a run. Policies, exemptions and recipes
-  are written in the control repo.
-- API tokens cannot be created or revoked here yet.
+- Nothing about the estate can be changed from the UI except asking for a run. Policies,
+  exemptions and recipes are written in the control repo.
 - The audit log, the policies as a list, and a repository's settings and attributes are in the
   API and have no page.
 - A recipe's health is computed from the most recent evaluation records the API returns in one

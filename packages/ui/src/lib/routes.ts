@@ -11,6 +11,7 @@ export type Route =
   | { name: "exemptions" }
   | { name: "runs" }
   | { name: "run"; id: number }
+  | { name: "tokens" }
   | { name: "sign-in" }
   | { name: "not-found" };
 
@@ -32,7 +33,14 @@ export function matchRoute(pathname: string): Route {
     case 0:
       return { name: "overview" };
     case 1:
-      if (first === "repositories" || first === "recipes" || first === "findings" || first === "exemptions" || first === "runs")
+      if (
+        first === "repositories" ||
+        first === "recipes" ||
+        first === "findings" ||
+        first === "exemptions" ||
+        first === "runs" ||
+        first === "tokens"
+      )
         return { name: first };
       if (first === "sign-in") return { name: "sign-in" };
       break;
@@ -71,7 +79,9 @@ export function hrefOf(route: Route): string {
 }
 
 /** Which entry of the navigation a page belongs under. */
-export function sectionOf(route: Route): "overview" | "repositories" | "recipes" | "findings" | "exemptions" | "runs" | undefined {
+export function sectionOf(
+  route: Route,
+): "overview" | "repositories" | "recipes" | "findings" | "exemptions" | "runs" | "tokens" | undefined {
   switch (route.name) {
     case "overview":
     case "group":
@@ -89,6 +99,8 @@ export function sectionOf(route: Route): "overview" | "repositories" | "recipes"
     case "runs":
     case "run":
       return "runs";
+    case "tokens":
+      return "tokens";
     default:
       return undefined;
   }

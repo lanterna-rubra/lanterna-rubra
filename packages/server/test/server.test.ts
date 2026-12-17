@@ -152,6 +152,10 @@ describe("an installation in front of the GitHub API", () => {
       "get /attributes": { path: "/attributes" },
       "get /findings": { path: "/findings?severity=medium&severity=high&minAgeDays=0&attribute=org:acme&limit=5" },
       "get /findings/summary": { path: "/findings/summary?severity=medium&severity=high&attribute=org:acme" },
+      "get /repositories/{id}/badge": { path: `/repositories/${repositoryId}/badge` },
+      "get /tokens": { path: "/tokens" },
+      "post /tokens": { path: "/tokens", body: JSON.stringify({ name: "contract", permissions: ["status:read"], expiresInDays: 1 }) },
+      "post /tokens/{id}/revoke": { path: "/tokens/1/revoke" },
     };
     const document = openApiDocument() as { paths: Record<string, Record<string, { responses: Record<string, unknown> }>> };
     // The contract test covers the whole route table: a new endpoint without a sample fails here.
@@ -206,6 +210,8 @@ describe("an installation in front of the GitHub API", () => {
       "ci run.incremental run",
       "ci run.recipe recipe",
       "ci run.rescan repository",
+      "ci token.created token",
+      "ci token.revoked token",
     ]);
   });
 

@@ -33,7 +33,7 @@ export const CONTENT_SECURITY_POLICY = [
 ].join("; ");
 
 /** Addresses that belong to the server itself; everything else a browser asks for is a page of the UI. */
-const RESERVED = /^\/(?:api|auth|internal|assets)(?:\/|$)|^\/(?:healthz|readyz)$/;
+const RESERVED = /^\/(?:api|auth|internal|assets|badges)(?:\/|$)|^\/(?:healthz|readyz)$/;
 
 interface Stored {
   type: string;

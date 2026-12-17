@@ -248,6 +248,35 @@ export const auditEntry = z.object({
   detail: z.record(z.string(), z.unknown()).nullable(),
 });
 
+export const badge = z.object({
+  enabled: z.boolean().describe("Whether this installation serves score badges (LR_BADGES)."),
+  path: z.string().nullable().describe("The address of the badge on this server, served to anyone who has it. Null when badges are off."),
+});
+
+export const apiToken = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  hint: z.string().describe("The last characters of the token: enough to tell which one this is, and nothing more."),
+  permissions: z.array(z.string()).describe("What the token may do, of the permissions in `x-permissions`."),
+  state: z.enum(["active", "expired", "revoked"]),
+  createdBy: z.string(),
+  createdAt: timestamp,
+  expiresAt: timestamp,
+  lastUsedAt: timestamp.nullable().describe("Recorded at most once a minute."),
+  revokedAt: timestamp.nullable(),
+  revokedBy: z.string().nullable(),
+});
+
+export const createdApiToken = apiToken.extend({
+  token: z.string().describe("The token itself. This answer is the only place it ever appears: the server keeps a hash."),
+});
+
+export const newApiToken = z.object({
+  name: z.string().trim().min(1).max(100).describe("What it is for. Appears in the audit log and on the runs it asks for."),
+  permissions: z.array(z.string()).min(1).describe("Permissions of `x-permissions`, none of which the caller lacks. Not `tokens:manage`."),
+  expiresInDays: z.number().int().min(1).max(366).describe("How long it works for."),
+});
+
 export const serverStatus = z.object({
   version: z.string(),
   activeCatalogVersionId: z.number().int().nullable(),

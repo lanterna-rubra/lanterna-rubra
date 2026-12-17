@@ -680,6 +680,21 @@ describe("policies, exemptions and scores through whole runs", () => {
       expect([all.total, all.regressions]).toEqual([6, 1]);
       expect(Object.values(all.bySeverity).reduce((sum, value) => sum + value, 0)).toBe(6);
       expect((await get<Summary>("/findings/summary", "/findings/summary?attribute=tier:1")).total).toBe(1);
+      // Filtered by severity, alone and together with an attribute: the same figures, narrowed.
+      expect(await get<Summary>("/findings/summary", "/findings/summary?severity=high")).toMatchObject({
+        total: 1,
+        bySeverity: { critical: 0, high: 1, medium: 0, low: 0 },
+      });
+      const narrowed = await get<Summary>("/findings/summary", "/findings/summary?severity=high&severity=low&attribute=tier:1");
+      expect(narrowed.total).toBe(1);
+      expect(
+        (
+          await get<Summary>(
+            "/findings/summary",
+            "/findings/summary?state=all&severity=low&severity=high&severity=critical&severity=medium",
+          )
+        ).total,
+      ).toBe(6);
       expect(await get<Summary>("/findings/summary", "/findings/summary?minAgeDays=1000")).toMatchObject({ total: 0, oldestDays: null });
       // The list of recipes carries each one's latest figures, so that "what fails most" is one request.
       const recipes = await get<{
@@ -805,6 +820,10 @@ describe("policies, exemptions and scores through whole runs", () => {
         "get /attributes": "/attributes",
         "get /findings": "/findings?state=all&limit=500",
         "get /findings/summary": "/findings/summary?state=all",
+        "get /repositories/{id}/badge": `/repositories/${docs}/badge`,
+        "get /tokens": "/tokens",
+        "post /tokens": "/tokens",
+        "post /tokens/{id}/revoke": "/tokens/1/revoke",
       };
       // A new operation without a sample fails here, and so cannot go unasked.
       expect(Object.keys(samples).sort()).toEqual(routes.map((candidate) => `${candidate.method} ${candidate.path}`).sort());
@@ -945,5 +964,39 @@ describe("policies, exemptions and scores through whole runs", () => {
       const listed = (await call(DANA, "get", "/repositories?limit=500")).body as { items: Array<{ name: string }> };
       expect(listed.items.map((item) => item.name).sort()).toEqual(["api", "web"]);
     });
+  });
+
+  test("EXM2: an exemption in effect that matches no repository is a warning of the run, and stops nothing", async () => {
+    const spec = (repos: string, expires = day(10)) => `  recipe: has-ci\n  repos: ${repos}\n  reason: For a while.\n  expires: ${expires}`;
+    const inScope = await installation.db.selectFrom("repository").select("name").where("in_scope", "=", true).orderBy("id").execute();
+    const real = (inScope[0] as { name: string }).name;
+    await updateControlRepo(control, {
+      // A misspelt name, a pattern and a selector that find nothing; and two that do find a repository.
+      "exemptions/typo.yml": exemption("typo", spec("['github:acme/wbe']")),
+      "exemptions/pattern.yml": exemption("pattern", spec("['github:acme/none-*']")),
+      "exemptions/nobody.yml": exemption("nobody", spec('{ attributes: { tier: "9" } }')),
+      "exemptions/named.yml": exemption("named", spec(`['github:ACME/${real.toUpperCase()}']`)),
+      "exemptions/globbed.yml": exemption("globbed", spec(`['github:acme/${real.slice(0, 1)}*']`)),
+    });
+    const run = await installation.run();
+    expect(run.status).toBe("completed");
+    const detail = run.stages.resolve?.detail as { warnings: string[]; exemptions: Record<string, number> };
+    expect(detail.warnings).toEqual([
+      'Exemption "nobody" of has-ci matches no repository in scope: it excuses nothing.',
+      'Exemption "pattern" of has-ci matches no repository in scope: it excuses nothing.',
+      'Exemption "typo" of has-ci matches no repository in scope: it excuses nothing.',
+    ]);
+    expect(detail.exemptions.unmatched).toBe(3);
+
+    // Once it finds a repository, the warning is gone; the next run says so without anything else changing.
+    await updateControlRepo(control, {
+      "exemptions/typo.yml": exemption("typo", spec(`['github:acme/${real}']`)),
+      "exemptions/pattern.yml": null,
+      "exemptions/nobody.yml": null,
+    });
+    const fixed = await installation.run();
+    expect((fixed.stages.resolve?.detail as { warnings: string[] }).warnings).toEqual([]);
+    await updateControlRepo(control, { "exemptions/typo.yml": null, "exemptions/named.yml": null, "exemptions/globbed.yml": null });
+    await installation.run();
   });
 });

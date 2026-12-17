@@ -11,8 +11,9 @@ serves it:
 ## Conventions
 
 - Everything is under `/api/v1`. Requests and responses are JSON; lists are also served as CSV.
-- **Authentication:** `Authorization: Bearer <token>`, with a token from `LR_API_TOKENS`.
-  A missing or wrong token is answered with `401`. The server's own pages use the session of
+- **Authentication:** `Authorization: Bearer <token>`, with a token made for the purpose
+  ([Tokens for automation](sign-in.md#tokens-for-automation)) or one from `LR_API_TOKENS`.
+  A missing, wrong, revoked or expired token is answered with `401`. The server's own pages use the session of
   whoever is [signed in](sign-in.md) instead; a request with a session that changes something
   must come from those pages.
 - **Errors** have one shape: `{"error": {"code": "...", "message": "..."}}`, with the HTTP
@@ -59,17 +60,29 @@ serves it:
 | `GET /movers` | The repositories whose score rose and fell most between two days. `from`, `to`, `limit`. |
 | `GET /annotations` | What changed in the control repo, by day: recipes, policies, scoring, exemptions begun, extended, ended and expired. `from`, `to`. |
 | `GET /attributes` | The attribute names repositories have, with their most common values — what `attribute=` and a selector can name. |
+| `GET /repositories/{id}/badge` | Whether score badges are switched on, and the address of this repository's badge ([the score badge](ui.md#the-score-badge)). |
 | `GET /catalog-versions`, `GET /catalog-versions/{id}` | What was built from the control repo, and when; per version, its configuration and each recipe's digest. |
 | `GET /runs`, `GET /runs/{id}` | Runs, with their stages and health. Filters: `status`, `kind`. |
 | `POST /runs` | Start a run. Body: `{"kind": "incremental"}` or `{"kind": "full"}`. |
-| `GET /evaluations` | Evaluation records — duration, logs, errors — for debugging. Filters: `runId`, `repositoryId`, `recipeId`, `status`, `inconsistent`. |
+| `GET /evaluations` | Evaluation records — duration, logs, errors — for debugging. Filters: `runId`, `repositoryId`, `recipeId`, `status`, `inconsistent`. A full run leaves no record for a result it found as it was stored ([what is kept](operations.md#storage)). |
 | `GET /audit-log` | Who asked for which action. |
+| `GET /tokens` | The managed API tokens: name, the last characters, permissions, who made each, when it was last used, when it ends, and its state. Never the token. |
+| `POST /tokens` | Make a token: `{"name": "…", "permissions": ["results:read", …], "expiresInDays": 90}`. Answered with `201` and — this once — the token. |
+| `POST /tokens/{id}/revoke` | End a token now. Revoking one that is already revoked changes nothing. |
 
 `GET /session` says who the caller is and what it may do: the subject, how it came in, its
 permissions, and when its session ends. It needs no permission of its own.
 
+**`attribute=name:value` means what a [selector](policies.md) means.** `name` is an attribute
+the inventory read — a custom property — or one of the built-in ones: `provider`, `name`,
+`full_name`, `default_branch`, `visibility`, `topics`, `languages`. A list matches when it
+contains the value. `GET /repositories?attribute=team:payments` is therefore exactly the
+repositories a policy with `attributes: { team: payments }` applies to; a test holds the two
+together.
+
 Outside `/api/v1`, and without a token: `GET /healthz` says the process is up, `GET /readyz`
-that it can reach a database with a current schema.
+that it can reach a database with a current schema. `GET /badges/<key>.svg` is a repository's
+score badge, where badges are switched on.
 
 Signing in and out is outside `/api/v1` too, and is described in the same OpenAPI document:
 
@@ -189,11 +202,11 @@ Only the first four count against a recipe in the circuit breaker.
 | `inventory:read` | Connections, repositories, attributes |
 | `catalog:read` | Recipes, catalog versions, policies, exemptions |
 | `results:read` | Results, their history, findings, evaluation records |
-| `scores:read` | Trends, roll-ups, movers, annotations |
+| `scores:read` | Trends, roll-ups, movers, annotations, a repository's badge address |
 | `runs:read` | Runs |
 | `scan:trigger` | Every `POST`: start a run, rescan a repository, run a recipe |
 | `audit:read` | The audit log |
-| `tokens:manage` | Reserved for creating and revoking tokens, which this version does not have |
+| `tokens:manage` | Listing, making and revoking API tokens. No managed token can have it. |
 
 Before an operation does anything, the installation's access policy is asked whether the caller
 has the permission — and, for an operation about one repository, recipe or run, whether it has
@@ -204,8 +217,8 @@ A list is asked about item by item: a repository the caller may not see is left 
 evaluations, movers, runs and audit entries.
 
 The policy that ships allows a caller everything, unless the caller carries a list of
-permissions, in which case it allows those. Tokens from `LR_API_TOKENS` carry none, so they can
-do everything, as before. A different policy is code: an implementation of `AccessPolicy` from
+permissions, in which case it allows those. A managed token carries the list it was made with.
+Tokens from `LR_API_TOKENS` and people who signed in carry none, so they can do everything. A different policy is code: an implementation of `AccessPolicy` from
 `@lanterna-rubra/core`, given to the server where it is assembled.
 
 What a policy cannot hide in this version: **counts and averages**. A repository hidden from a
@@ -217,9 +230,9 @@ trend; and an exemption that names it in `repos` still shows that name.
 The [web UI](ui.md) is a client of this API and nothing more: everything it shows is an
 operation described here.
 
-A caller is a token configured at deployment or a person who signed in; without an access
-policy of the installation's own, either can read everything and start runs. Tokens with a
-limited set of permissions exist in the code and cannot be configured yet. Policies and exemptions are read from the control
+A caller is a token or a person who signed in; without an access policy of the installation's
+own, a person can read everything, start runs and make tokens, and a token can do what it was
+made for. Policies and exemptions are read from the control
 repo and cannot be created through the API. `owners` of a repository is an empty list until an
 installation supplies a way to resolve them. Pull requests arrive with a later milestone
 ([specification](SPEC.md)).

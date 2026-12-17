@@ -195,7 +195,7 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
     const resolved = await stage<ResolveResult & Record<string, unknown>>("resolve", async () => {
       const previous = await previousCatalogVersion(db, run.id);
       const previousConfig = previous ? configurationDocument.safeParse(previous.config) : undefined;
-      return {
+      const outcome = {
         ...(await resolveRun(db, {
           runId: run.id,
           catalog: planCatalog(version),
@@ -208,6 +208,8 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
           checkpoint,
         })),
       };
+      for (const warning of outcome.warnings) log.warn(warning);
+      return outcome;
     });
 
     // Closing stage — health, the day's snapshot, and housekeeping.
@@ -275,6 +277,8 @@ async function runHealth(
     from evaluation where run_id = ${run.id} and status = 'error' group by 1 order by 1`.execute(db);
   const inconsistencies = await sql<{ recipe_id: string; count: number }>`
     select recipe_id, count(*)::int as count from evaluation where run_id = ${run.id} and inconsistent group by 1 order by 1`.execute(db);
+  const confirmed = await sql<{ count: number }>`
+    select coalesce(sum((job.result ->> 'confirmed')::int), 0)::int as count from job where job.run_id = ${run.id}`.execute(db);
   const requests = await sql<{ connection_id: string; kind: string; count: number }>`
     select job.connection_id, entry.key as kind, sum(entry.value::int)::int as count
     from job, jsonb_each_text(coalesce(job.result -> 'requests', '{}'::jsonb)) as entry
@@ -309,7 +313,9 @@ async function runHealth(
     findings: { opened: resolved.findingsOpened, closed: resolved.findingsClosed, regressions: resolved.regressions },
     exemptions: resolved.exemptions,
     downloads: plan.downloads,
+    // Evaluations that left a record, by what they found; and those of a full run that found what was stored, and left none.
     evaluations: Object.fromEntries(evaluations.map((row) => [row.status, Number(row.count)])),
+    confirmed: confirmed.rows[0]?.count ?? 0,
     errors: Object.fromEntries(errors.rows.map((row) => [row.kind, row.count])),
     inconsistencies: inconsistencies.rows.map((row) => ({ recipeId: row.recipe_id, count: row.count })),
     suspendedRecipes: await suspendedRecipes(db, run.id),

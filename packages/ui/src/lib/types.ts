@@ -17,6 +17,25 @@ export interface SessionInfo {
   session: { startedAt: string; expiresAt: string; idleMinutes: number } | null;
 }
 
+export interface ApiToken {
+  id: number;
+  name: string;
+  hint: string;
+  permissions: string[];
+  state: "active" | "expired" | "revoked";
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+}
+
+export interface CreatedApiToken extends ApiToken {
+  /** The token itself: in the answer that made it, and never again. */
+  token: string;
+}
+
 export interface SignInMethod {
   id: string;
   label: string;

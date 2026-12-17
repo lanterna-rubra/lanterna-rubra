@@ -4,6 +4,7 @@ import { type ApiToken, createApp } from "./api/app.ts";
 import type { SignInSettings } from "./api/auth.ts";
 import { openApiDocument } from "./api/openapi.ts";
 import { embeddedUi } from "./api/ui-embedded.ts";
+import { backfillHistory } from "./backfill.ts";
 import { httpBroker, localBroker, Pacer } from "./broker.ts";
 import type { ProviderKit } from "./deps.ts";
 import { createLogger, type Logger } from "./log.ts";
@@ -50,6 +51,9 @@ export async function startServer(settings: ServerSettings, options: StartOption
       // One process, one database: bring the schema up to date instead of asking for a second step.
       const { applied } = await migrate(db);
       if (applied.length > 0) log.info("database migrated", { applied });
+      // And, once, the history of an installation from before scores and findings — before
+      // anything is served or run, so that no run starts on half of it.
+      await backfillHistory(db, { log });
     } else {
       const pending = await pendingMigrations(db);
       if (pending.length > 0)
@@ -100,7 +104,7 @@ export async function startServer(settings: ServerSettings, options: StartOption
     const app = createApp({
       db,
       log,
-      ...(serves ? { api: { tokens, signIn }, ui: embeddedUi } : {}),
+      ...(serves ? { api: { tokens, signIn, badges: settings.badges }, ui: embeddedUi } : {}),
       ...(schedules && settings.role !== "all" && settings.internalToken !== undefined
         ? { broker: { kit, internalToken: settings.internalToken, pacer } }
         : {}),
@@ -189,10 +193,13 @@ export async function main(argv: string[], env: Record<string, string | undefine
   const log = createLogger({ level: settings.logLevel, fields: { role: settings.role } });
 
   if (settings.role === "migrate") {
-    const db = openDatabase({ url: settings.databaseUrl, poolSize: 2, applicationName: "lanterna-rubra-migrate" });
+    const db = openDatabase({ url: settings.databaseUrl, poolSize: 3, applicationName: "lanterna-rubra-migrate" });
     try {
       const { applied } = await migrate(db);
       log.info(applied.length > 0 ? "database migrated" : "database is up to date", { applied });
+      // What a migration cannot do in one statement: the history of an installation that ran
+      // before scores and findings existed. Done once; taken up where it stopped if interrupted.
+      await backfillHistory(db, { log });
       return 0;
     } catch (error) {
       log.error("migration failed", { error: (error as Error).message });

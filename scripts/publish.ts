@@ -4,11 +4,16 @@
  * can simply be repeated.
  *
  *   bun run publish:npm             # publish
+ *   bun run publish:npm --stage     # stage: on the registry, and public once a person approves
  *   bun run publish:npm --dry-run   # say what would be published
  *
  * It calls the `npm` command, because that is the client npm's trusted publishing works with:
  * in the release workflow no token is involved, and on a developer's machine `npm login` is.
- * When it runs for a tag (GITHUB_REF_NAME=v1.2.3), every package must have that version.
+ * The release workflow stages (`npm stage publish`): nothing it does is public until an owner
+ * of the packages approves each of them with a second factor — see CONTRIBUTING.md.
+ *
+ * When it runs for a release (LR_RELEASE_TAG=v1.2.3, or a tag in GITHUB_REF_NAME), every
+ * package must have that version.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -16,6 +21,7 @@ import { join, resolve } from "node:path";
 import { PUBLISHED } from "./packages.ts";
 
 const dryRun = process.argv.includes("--dry-run");
+const stage = process.argv.includes("--stage");
 const directory = resolve(import.meta.dir, "..", "dist", "packages");
 const fail = (message: string): never => {
   console.error(message);
@@ -24,7 +30,8 @@ const fail = (message: string): never => {
 
 if (!existsSync(directory)) fail("dist/packages does not exist. Run `bun run pack` first.");
 const files = readdirSync(directory);
-const tag = /^v\d/.test(process.env.GITHUB_REF_NAME ?? "") ? (process.env.GITHUB_REF_NAME as string).slice(1) : undefined;
+const release = process.env.LR_RELEASE_TAG || process.env.GITHUB_REF_NAME || "";
+const tag = /^v\d/.test(release) ? release.slice(1) : undefined;
 
 // Look at everything before publishing anything: a release is every published package or none.
 const packages = PUBLISHED.map((name) => {
@@ -51,17 +58,24 @@ for (const { name, version, tarball } of packages) {
     continue;
   }
   if (dryRun) {
-    console.log(`${name}@${version}  would be published`);
+    console.log(`${name}@${version}  would be ${stage ? "staged" : "published"}`);
     continue;
   }
-  console.log(`${name}@${version}  publishing …`);
+  console.log(`${name}@${version}  ${stage ? "staging" : "publishing"} …`);
   // A scoped package is private unless it says otherwise. The terminal is passed through so
   // that npm can ask for a one-time password.
-  const result = Bun.spawnSync(["npm", "publish", tarball, "--access", "public"], {
+  const result = Bun.spawnSync(["npm", ...(stage ? ["stage", "publish"] : ["publish"]), tarball, "--access", "public"], {
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",
   });
   if (result.exitCode !== 0)
-    fail(`Publishing ${name}@${version} failed. Packages before it in the list are published; run again to continue.`);
+    fail(
+      stage
+        ? `Staging ${name}@${version} failed. Packages before it in the list are staged, and a version cannot be staged twice: ` +
+            "approve them (`npm stage approve`) and run again, or reject them (`npm stage reject`) and start over."
+        : `Publishing ${name}@${version} failed. Packages before it in the list are published; run again to continue.`,
+    );
 }
+if (stage && !dryRun)
+  console.log("\nStaged, not public. An owner approves each with `npm stage list` and `npm stage approve <stage-id>`, in the order above.");

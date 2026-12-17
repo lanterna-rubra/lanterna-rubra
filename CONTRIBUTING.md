@@ -59,8 +59,14 @@ cli ──▶ standard-catalog ──▶ sdk ──▶ declarative ──▶ cor
 ## Releasing
 
 A release is a tag. Pushing `v1.2.3` runs the release workflow, which checks everything,
-builds the executables and the container image, and publishes the packages to npm — provided
-every published package's `version` is `1.2.3`.
+builds the executables and the container image, and stages the packages on npm — provided
+every published package's `version` is `1.2.3`. Staged is not public: an owner of the
+packages then approves each of them, which npm asks a second factor for.
+
+```bash
+npm stage list                  # what is waiting, each with its stage id
+npm stage approve <stage-id>    # makes it public; in the order below, dependencies first
+```
 
 Six packages are published, in the order of `scripts/packages.ts`: `core`, `declarative` and
 `sdk`, which a control repo installs, and `standard-catalog`, `provider-github` and `cli`,
@@ -73,9 +79,10 @@ written `workspace:*`, and only packing turns them into versions.
 bun run pack                    # the tarballs, in dist/packages
 bun run publish:npm --dry-run   # what would be published
 bun run publish:npm             # publish; versions already on the registry are skipped
+bun run publish:npm --stage     # stage instead, as the workflow does
 ```
 
-The workflow publishes without a token, through npm's
+The workflow stages without a token, through npm's
 [trusted publishing](https://docs.npmjs.com/trusted-publishers). npm can be told to trust a
 workflow only for a package that already exists, so **a package's first version is published
 by hand**, by someone who owns the `@lanterna-rubra` scope and has two-factor authentication:
@@ -88,11 +95,21 @@ bun run pack && bun run publish:npm
 and then, once for each of the six packages:
 
 ```bash
-npm trust github @lanterna-rubra/core --file release.yml --repo lanterna-rubra/lanterna-rubra --allow-publish
+npm trust github @lanterna-rubra/core --file release.yml --repo lanterna-rubra/lanterna-rubra --allow-stage-publish
 ```
 
-After that, and for every later version, the tag is all it takes. A package that is
-added to the list later needs the same two steps once.
+The workflow is trusted to stage and not to publish, so that nothing becomes public without a
+person. After that, and for every later version, the tag and the approvals are all it takes.
+A package that is added to the list later needs the same two steps once.
+
+A version cannot be staged twice. When the packages of a release did not reach the registry,
+or were rejected there (`npm stage reject <stage-id>`), run the workflow by hand with the
+release's tag: it stages the tarballs that are attached to that release, after checking them
+against its checksums.
+
+```bash
+gh workflow run release.yml -f tag=v1.2.3
+```
 
 ## Contributing a standard recipe
 

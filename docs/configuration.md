@@ -42,7 +42,7 @@ value — the way container platforms mount secrets.
 | `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace at which repositories are fetched from the provider, per connection, in the provider's rate-limit points per minute. Default `700`; `0` turns pacing off. See [the provider's rate limits](operations.md#the-providers-rate-limits). |
 | `LR_WRITE_REQUESTS_PER_MINUTE` | `all`, `remediator` | The most requests that create content — a commit, a branch, a pull request, a comment — the remediator makes on one connection in a minute. Default `60`: GitHub refuses more than 80. See [Remediation](operations.md#remediation). |
 | `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The same, in an hour. Default `400`: GitHub refuses more than 500. |
-| `LR_ISOLATION` | `all`, `worker` | How recipe code is confined: `sandbox` (default) or `process`. See [isolation levels](operations.md#isolation-levels). |
+| `LR_ISOLATION` | `all`, `worker` | How recipe code is confined: `process` (default) or `sandbox`, which adds the operating system's sandbox. See [isolation levels](operations.md#isolation-levels). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. Default: a directory under the system's temporary directory. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn` or `error`. |
 

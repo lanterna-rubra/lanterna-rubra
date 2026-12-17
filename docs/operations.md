@@ -210,13 +210,17 @@ What differs is what the operating system lets that process do besides.
 | Write files | **wherever the worker's user can write** | nowhere |
 | Start other programs | **yes** | no |
 
-**`process` is not a security boundary.** A hostile recipe, or a recipe tricked by a hostile
-repository, can read what the worker's operating-system user can read. Use it when recipes are
-reviewed like the rest of your code and the worker holds nothing else of value — which is the
-case for a `worker` container in `compose.roles.yml`, less so for an `all` container, which
-holds the App's key.
+**`process` is the default,** and what it assumes is that recipes are your organization's own
+code, reviewed like the rest of it — as a CI pipeline is. The separate process keeps
+credentials out of a recipe's reach by accident, bounds its time and memory, and keeps a crash
+to itself. **It is not a security boundary:** a hostile recipe, a dependency of one that was
+tampered with, or a recipe tricked by a hostile repository can open connections and read what
+the worker's operating-system user can read. What that is depends on the deployment: a
+`worker` container in `compose.roles.yml` holds no key, only tokens that read one repository
+for an hour; an `all` container holds the App's key, in a file its user can read.
 
-**`sandbox`** uses the operating system's own mechanism: `sandbox-exec` on macOS, and
+**`sandbox`** is for installations that want more: `LR_ISOLATION=sandbox`. It uses the
+operating system's own mechanism: `sandbox-exec` on macOS, and
 [bubblewrap](https://github.com/containers/bubblewrap) on Linux, where the process runs in new
 namespaces with no network, a read-only view of the system libraries and the executable, and
 no capabilities. A worker that is told to use `sandbox` and cannot — bubblewrap is missing, or
@@ -228,8 +232,8 @@ Things to know:
 - **In a container, `sandbox` usually needs a change to the container's security settings.**
   bubblewrap creates user namespaces, which Docker's default seccomp profile does not permit.
   The image contains bubblewrap; whether it works under your runtime's settings is shown at
-  start-up. The Compose files therefore default to `LR_ISOLATION=process`. This combination has
-  not been validated by the project yet ([validation V1](validations/v1-os-sandbox.md)).
+  start-up. This combination has not been validated by the project yet
+  ([validation V1](validations/v1-os-sandbox.md)).
 - **On Linux the sandbox does not stop a recipe from forking copies of itself.** The copies are
   as confined as the original, and the memory and time limits apply to all of them together.
 - **The memory limit is enforced by the worker**, which measures the process a few times a

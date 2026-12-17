@@ -125,7 +125,9 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     // GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; the defaults stay under both.
     writeRequestsPerMinute: integer("LR_WRITE_REQUESTS_PER_MINUTE", 60, 5, 1_000_000),
     writeRequestsPerHour: integer("LR_WRITE_REQUESTS_PER_HOUR", 400, 5, 1_000_000),
-    isolation: oneOf("LR_ISOLATION", ["process", "sandbox"] as const, "sandbox"),
+    // Recipes are an organization's own reviewed code: a separate process without credentials is the
+    // ordinary level, and the operating system's sandbox is asked for where more is wanted.
+    isolation: oneOf("LR_ISOLATION", ["process", "sandbox"] as const, "process"),
     workDir: plain("LR_WORK_DIR") ?? join(tmpdir(), "lanterna-rubra"),
     logLevel: oneOf("LR_LOG_LEVEL", ["debug", "info", "warn", "error"] as const, "info"),
   };

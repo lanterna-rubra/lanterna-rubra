@@ -39,7 +39,7 @@ describe("start-up settings", () => {
       port: 8080,
       workerConcurrency: 4,
       providerPointsPerMinute: 700,
-      isolation: "sandbox",
+      isolation: "process",
       logLevel: "info",
     });
   });

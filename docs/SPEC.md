@@ -62,7 +62,7 @@ findings, scores and trends; and proposes fixes as pull requests.
 
 A recipe is a small, versioned unit of policy: it *checks* one thing about a repository and may
 know how to *fix* it. The product is the engine around recipes — the SDK they are written
-against, the scheduler, the sandbox they run in, the store, the API, the web UI and the command
+against, the scheduler, the process they run in, the store, the API, the web UI and the command
 line.
 
 The engine is domain-neutral. It has no opinion about what a standard is: anything that can be
@@ -187,7 +187,7 @@ flowchart TB
         scheduler["scheduler<br/>runs, catalog build, inventory,<br/>planning, token broker"]
         subgraph worker["worker (N)"]
             host["host<br/>trusted: content, context calls,<br/>fix verification"]
-            sandbox["sandbox<br/>untrusted: recipe code"]
+            sandbox["recipe process<br/>recipe code, no credentials"]
             host <-->|IPC| sandbox
         end
         remediator["remediator<br/>delivery and reconciliation<br/>of pull requests"]
@@ -213,8 +213,8 @@ flowchart TB
 |---|---|---|
 | `api` | Serves the REST API, the web UI and sign-in. Never talks to the provider's repositories, never runs a recipe, never executes a job. | Database address, API tokens, sign-in client secret. |
 | `scheduler` | Starts runs and drives them through their stages; builds catalog versions; reads the inventory; plans; derives statuses, findings and scores; issues read tokens to workers. One leads at a time. | Database address, provider credentials for reading. |
-| `worker` | Takes jobs from the queue; downloads a repository's content; starts one sandbox process per job; generates and verifies fixes; stores results. Any number. | Database address and a shared secret for the token broker. Short-lived read tokens, one repository each. |
-| `sandbox` | Internal: started by a worker to run the recipe code of one job. Never started by an operator. | Nothing. |
+| `worker` | Takes jobs from the queue; downloads a repository's content; starts one recipe process per job; generates and verifies fixes; stores results. Any number. | Database address and a shared secret for the token broker. Short-lived read tokens, one repository each. |
+| `sandbox` | Internal: the **recipe process**. Started by a worker to run the recipe code of one job, at either isolation level (§12.3). Never started by an operator. | Nothing. |
 | `remediator` | Everything that concerns a pull request: finding out what the provider grants, delivering verified fixes, reading what became of them, updating and closing them. One leads at a time. | Database address, provider credentials for writing. |
 | `migrate` | Brings the database schema up to date, performs one-off data work a version needs, exits. | Database address. |
 | `all` | `api`, `scheduler`, `worker` and `remediator` in one process; migrates at start-up. | Everything. |
@@ -237,11 +237,11 @@ informational: it is what the status view shows, not what correctness rests on.
 
 ```mermaid
 flowchart LR
-    subgraph untrusted["Untrusted"]
-        content["Repository content"]
-        recipe["Recipe code and its dependencies"]
+    subgraph outside["Not the engine's own"]
+        content["Repository content<br/>untrusted"]
+        recipe["Recipe code and its dependencies<br/>the organization's, reviewed in the control repo"]
     end
-    subgraph confined["Confined: sandbox process"]
+    subgraph confined["Recipe process"]
         run["Runs recipe code<br/>no credentials, empty environment"]
     end
     subgraph trusted["Trusted: engine"]
@@ -258,11 +258,17 @@ flowchart LR
     hostside -- "verified change set, through the database" --> rem
 ```
 
-- Recipe code and repository content are untrusted. They meet only inside the sandbox process.
-- The sandbox process holds no token and no database address. Everything it learns, it is
+- **Repository content is untrusted.** It is written by anyone who can push to a repository.
+- **Recipe code is the organization's own**, reviewed in the control repo like a CI pipeline.
+  It is trusted to be well-meant and not to be right: it may have bugs, its dependencies may be
+  tampered with, and it reads untrusted content. So it never holds a credential, and the two
+  meet only inside the recipe process.
+- The recipe process holds no token and no database address. Everything it learns, it is
   handed as data by the worker host over an IPC channel.
-- Everything the sandbox returns is validated, cut to size and scanned for secrets by the host
-  before it is stored.
+- Everything the recipe process returns is validated, cut to size and scanned for secrets by
+  the host before it is stored.
+- How far the operating system confines the recipe process beyond that is a setting of the
+  installation: the isolation level (§12.3).
 - The credential that can write exists only in the `remediator`. The process exposed to people
   (`api`) holds no provider credential at all.
 
@@ -292,7 +298,7 @@ flowchart LR
 | Validation | Zod, for recipe parameters, configuration files and API payloads. |
 | Provider client | A thin typed client over `fetch`. Rate-limit state is shared across processes through the database. |
 | Web UI | SolidJS, bundled by Bun, embedded in the server executable and served from memory. |
-| Recipe isolation | An operating-system sandbox: bubblewrap on Linux, `sandbox-exec` on macOS. |
+| Recipe isolation | A separate process without credentials. Optionally the operating system's sandbox: bubblewrap on Linux, `sandbox-exec` on macOS. |
 
 ---
 
@@ -365,7 +371,7 @@ An `error` carries a kind:
 | `invalid_result` | The recipe returned something that is not a result. | Yes |
 | `invalid_params` | The recipe's parameters do not satisfy its schema. | Yes |
 | `provider` | The repository's content could not be fetched, after retries. | No |
-| `infrastructure` | The evaluation could not be carried out: the sandbox failed, or the job's limits were reached. | No |
+| `infrastructure` | The evaluation could not be carried out: the recipe process failed, or the job's limits were reached. | No |
 
 An `error` is a property of the engine or the recipe, never of the repository: it lowers no
 score, and never stops the other recipes of the repository.
@@ -655,7 +661,7 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by the process. Default `4`. |
 | `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace of fetching, per connection. Default `700`; `0` turns pacing off. |
 | `LR_WRITE_REQUESTS_PER_MINUTE`, `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The pace of requests that create content, per connection. Defaults `60`, `400`. |
-| `LR_ISOLATION` | `all`, `worker` | `sandbox` (default) or `process`. |
+| `LR_ISOLATION` | `all`, `worker` | `process` (default) or `sandbox` (§12.3). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn`, `error`. |
 
@@ -802,7 +808,7 @@ sequenceDiagram
     participant W as Worker host
     participant S as Scheduler (token broker)
     participant G as GitHub
-    participant X as Sandbox process
+    participant X as Recipe process
 
     W->>Q: claim a job (row lock, lease)
     opt a stale recipe reads files
@@ -1118,7 +1124,7 @@ keeps its row and its pull request.
 
 ### 8.4 Generation and verification
 
-A fix is generated by a worker, in the sandbox, on the head of the default branch as it is at
+A fix is generated by a worker, in the recipe process, on the head of the default branch as it is at
 that moment. Verification happens on the trusted side: the worker host overlays the change set
 on the content and runs the recipe's dependencies and its check again.
 
@@ -1828,15 +1834,16 @@ never done twice.
 | Threat | Answer |
 |---|---|
 | A hostile repository: content crafted to attack whatever reads it | Content is unpacked by the engine's own reader, which never writes outside the target directory and drops links that point outside it. Recipes read content only through the context, which refuses absolute paths, `..`, `.git/` and outward links. Size limits bound archives and files. |
-| A hostile or buggy recipe, or a dependency of one | Recipe code runs in a separate process with no credentials and an empty environment. In the `sandbox` level the operating system also denies it network, the file system and other programs (§12.3). Its output is validated, cut to size and redacted. |
-| A recipe exfiltrating repository content | No network in the sandbox. `ctx.http` requests are made by the worker, only to hosts the recipe's manifest declares; the manifest is reviewed in the control repo. |
+| A buggy recipe | It runs in a separate process with no credentials and an empty environment, under time and memory limits. Its output is validated, cut to size and redacted. A crash is its own. |
+| A recipe made hostile: a dependency that was tampered with, or content that exploits a bug in a recipe | At every level it finds no credential in its process. At the `sandbox` level the operating system also denies it the network, the file system and other programs. At the default level, `process`, it can open connections and read what the worker's user can read (§12.3). |
+| A recipe sending repository content elsewhere | `ctx.http` requests are made by the worker, only to hosts the recipe's manifest declares; the manifest is reviewed in the control repo. Code that goes around `ctx.http` is stopped at the `sandbox` level only. |
 | A fix smuggling in an unwanted change | The change set is verified on the trusted side, bounded in files and size, refused on forbidden paths and workflow files, delivered as a pull request that people review, on the exact commit it was verified on. |
 | Text from a recipe abusing a pull request | Mentions and issue-closing keywords are made inert before anything is posted. |
 | A stolen worker | It holds no provider key. Tokens it is handed can read one repository and expire within the hour. |
 | A stolen API server | It holds no provider credential. |
 | A leaked database or backup | It contains no provider credential, no API token and no session identifier — only hashes. It does contain evidence, which may quote repository content. |
 | A page on another site acting through a signed-in browser | State-changing requests from a session must come from the server's own pages (§10.2). The UI's content security policy allows nothing from elsewhere. |
-| A compromised package of the control repo | Dependencies are installed exactly as the lockfile lists them, without running install scripts, and only ever execute inside the sandbox. |
+| A compromised package of the control repo | Dependencies are installed exactly as the lockfile lists them, without running install scripts, and only ever execute inside the recipe process. |
 | Secrets leaking through results or logs | Everything a recipe returns or logs, and everything the server logs, is scanned for tokens and keys, which are removed before storing. |
 
 ### 12.2 Credentials
@@ -1857,37 +1864,46 @@ provider credentials exits.
 
 ### 12.3 Isolation of recipe code
 
-Each job's recipes run in a separate process that is started for it and ends with it. At every
-level:
+**The assumption.** Recipes are the organization's own code, changed by reviewed commits to
+the control repo — as its CI pipelines are. The engine does not treat them as an adversary. It
+does treat them as code that reads untrusted content, pulls in dependencies and can be wrong.
+
+Each job's recipes therefore run in a separate process — the recipe process — that is started
+for the job and ends with it. At every level:
 
 - the process has no credentials — no provider token, no database address — and an empty
   environment;
 - it gets files, settings and organization data from the worker, on request, and `ctx.http`
-  requests are made by the worker;
+  requests are made by the worker, only to the hosts the recipe declares;
 - the worker enforces the time and memory limits;
 - what a recipe returns is validated, cut to size and scanned for secrets.
 
-What differs is what the operating system lets that process do besides:
+What the operating system lets that process do besides is the **isolation level**, set per
+worker with `LR_ISOLATION`:
 
-| | `process` | `sandbox` |
+| | `process` (default) | `sandbox` |
 |---|---|---|
 | Open network connections | yes | **no** |
 | Read files outside the recipe protocol | whatever the worker's user can read | **system libraries and the executable only** |
 | Write files | wherever the worker's user can write | **nowhere** |
 | Start other programs | yes | **no** |
 
-- **`sandbox`** (the default) uses the operating system's own mechanism: bubblewrap on Linux —
-  new namespaces, no network, a read-only view of the system libraries and the executable, no
-  capabilities — and `sandbox-exec` on macOS.
-- **`process` is not a security boundary.** It is for installations whose recipes are reviewed
-  like the rest of their code and whose workers hold nothing else of value.
+- **`process`** is the ordinary level. It keeps credentials out of a recipe's reach, bounds its
+  time and memory and keeps a crash to itself. **It is not a security boundary:** code in the
+  recipe process that sets out to can open connections and read what the worker's
+  operating-system user can read. What that is depends on the deployment (§13.1): a `worker`
+  process holds no key, only tokens that read one repository for an hour; an `all` process
+  holds the App's key.
+- **`sandbox`** is the hardening, for installations that want the operating system to confine
+  recipe code as well: bubblewrap on Linux — new namespaces, no network, a read-only view of
+  the system libraries and the executable, no capabilities — and `sandbox-exec` on macOS.
 - **No silent fallback.** A worker told to use `sandbox` that cannot — the mechanism is
   missing, or not permitted — refuses to start and says why.
 - **The control repo can insist.** With `execution.isolation: sandbox`, a worker at `process`
   refuses its jobs.
 
-The sandbox protects the installation from recipes, not recipes from each other: the recipes of
-one repository share one process.
+At either level the recipes of one repository share one process: the isolation protects the
+installation from recipes, not recipes from each other.
 
 ---
 
@@ -1906,8 +1922,9 @@ Two Compose deployments are provided:
 | Single | One `all` container and PostgreSQL. | The place to start. Enough for an organization of thousands of repositories. |
 | By roles | `migrate`, one `scheduler`, any number of `worker`s, one `remediator`, one `api`, and PostgreSQL. | Separating credentials: workers hold no key, the API holds no provider credential, the key that writes can live in one container. |
 
-Both default to `LR_ISOLATION=process`, because the operating-system sandbox usually needs a
-change to a container's security settings (§17).
+Both run at the default isolation level, `process` (§12.3). Where recipe code is to be kept
+away from every credential at that level, deploy by roles: there the process that runs recipes
+holds no key.
 
 ### 13.2 Scaling
 
@@ -1980,7 +1997,7 @@ and 1,000 exemptions. Treat them as an order of magnitude.
 | Deriving statuses, findings and scores: everything; on a night with 1% changed | 8 seconds; 0.4 seconds |
 | An API request during a full run | 5 ms median, 14 ms at the 95th percentile |
 | The overview page's requests during a full run | 66 ms median, 105 ms at the 95th percentile |
-| Starting the sandbox process of a job (macOS) | About 60 ms |
+| Starting the recipe process of a job (macOS) | About 60 ms |
 
 **Remediation**
 
@@ -2112,9 +2129,13 @@ this version, not a defect.
 - On Linux the sandbox does not stop a recipe from forking copies of itself. The copies are as
   confined as the original, and the time and memory limits apply to all of them together.
 - The memory limit is enforced by sampling; a recipe can exceed it briefly.
-- The operating-system sandbox inside a container usually needs a change to the container's
-  security settings, and that combination has not been validated by the project. The Compose
-  deployments therefore run at `process`.
+- At the default level, `process`, the recipe process runs as the worker's operating-system
+  user. In a single `all` process that user can read the App's private key.
+- The `sandbox` level inside a container usually needs a change to the container's security
+  settings, and that combination has not been validated by the project.
+- A recipe reaches other systems through `ctx.http` only: HTTP and HTTPS, to declared hosts,
+  without following redirects. There is no way to hand a recipe a secret — a token for a
+  service of the organization's, say — other than writing it in the control repo.
 - Building a catalog installs dependencies in the scheduler, whose own network access the
   server does not restrict.
 
@@ -2182,8 +2203,8 @@ this version, not a defect.
 | D5 | Recipes declare their inputs; unchanged fingerprints are carried forward. | The only way a nightly run over thousands of repositories costs what changed. A weekly full run verifies the declarations. |
 | D6 | The job queue is a PostgreSQL table. | One stateful dependency; planning and enqueueing in one transaction. |
 | D7 | The provider is a GitHub App, never a personal token, for anything that writes. | Short-lived tokens scoped to one repository; commits attributed to the App and verified. |
-| D8 | Recipe code never holds a credential and runs in a separate process. | Repository content is untrusted, and recipes are code that reads it. |
-| D9 | Isolation by the operating system's own sandbox, with no silent fallback. | A boundary that is quietly absent is worse than none. |
+| D8 | Recipe code never holds a credential and runs in a separate process. | Repository content is untrusted, and recipes are code that reads it — with dependencies, and with bugs. This costs little and holds at every level. |
+| D9 | Recipes are treated as the organization's own reviewed code: a separate process is the default, and the operating system's sandbox is a hardening an installation asks for — never a silent fallback. | Organizations run their recipes as they run their CI. A sandbox that every containerized installation must first make room for costs more than it protects by default; where it is asked for, a boundary that is quietly absent is worse than none. |
 | D10 | Content is fetched as an archive of one commit, not cloned. | One request, no Git history, no credentials on disk; nothing to configure about depth. |
 | D11 | A job re-evaluates the dependency closure of its stale recipes instead of storing what a dependency handed over. | Dependency data is never stored, and a dependency's cached result is checked for free. |
 | D12 | Policies, exemptions, findings and scores are derived from stored results in a stage of their own. | Changing what counts costs seconds and evaluates nothing. The rules exist once, in the code `lr` shares. |

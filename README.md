@@ -47,7 +47,7 @@ they change over time, and proposes fixes as pull requests.
    change.
 2. **The nightly run.** The server reads the control repo, discovers the organization's
    repositories, and evaluates each of them against the recipes its policies apply — in a
-   sandbox, because a recipe is code.
+   process of their own, because a recipe is code.
 3. **The results.** Statuses become findings, scores and trends, kept in the database and
    shown in the web UI and through the API.
 4. **The fixes.** For a failing recipe that knows its fix, the server makes the change on a
@@ -61,8 +61,9 @@ they change over time, and proposes fixes as pull requests.
   person's commits. What is merged is decided by people and by each repository's own rules.
 - **A fix is never taken on trust.** Every change is applied to a copy and checked before
   anyone is shown it, and delivered as a commit that GitHub marks as verified.
-- **Recipes are sandboxed.** They run without the server's credentials, reach no host they
-  did not declare, and are held to limits of time and memory.
+- **Recipes run apart.** In a process of their own, without the server's credentials and held
+  to limits of time and memory — and, where an installation asks for it, inside the operating
+  system's sandbox, with no network and no file system.
 - **One switch stops it.** Remediation can be paused for the whole installation, from the
   control repo or by an operator.
 - **Releases can be checked.** Every release carries checksums, and the npm packages carry

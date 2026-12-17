@@ -21,7 +21,7 @@ section entries are unordered.
 
 | Status | Meaning |
 |---|---|
-| **Planned** | Intended for the first stable version. |
+| **Planned** | Intended for the first stable version. *Committed* marks what the project's owner has decided will be built. |
 | **Deferred** | Decided, by the project's owner, not to be done at this stage. |
 | **Considered** | An idea with a known shape and no commitment. |
 | **Owed** | Built and described in the specification, with a verification still outstanding. |
@@ -38,10 +38,9 @@ What separates the product as built from a version 1.0.
 | **Notifications** | Planned | Messages driven by what *changed* in a run, never by unchanged state: new failures, regressions, exemptions about to expire, a run that failed, a recipe that was suspended. Channels: Slack, Microsoft Teams, e-mail, a generic webhook. Digests per run, routed by attribute selectors. |
 | **Helm chart** | Planned | A Kubernetes deployment by roles, with workers scaled on the depth of the queue. |
 | **Metrics and traces** | Planned | Prometheus metrics for runs, jobs, the queue, provider budgets and remediation; OpenTelemetry traces through a run and a job. Today a run's health record and the JSON logs carry this. |
-| **`container` isolation level** | Planned | A third level beside `process` and `sandbox`: each job's recipes in a container of their own, for platforms where the operating-system sandbox cannot be used. |
-| **The sandbox inside a container** | Owed | The operating-system sandbox works on Linux and macOS hosts. Inside a container it usually needs a change to the container's security settings; that combination, and its start-up cost on Linux, has not been validated. The Compose deployments run at `process` until it is. |
-| **The Compose deployments, started** | Owed | Both are written and their images are built and smoke-tested; neither has been brought up end to end by the project on a Docker host. |
-| **Limiting forks in the Linux sandbox** | Planned | A recipe can fork copies of itself, each as confined as the original and all under the same time and memory limits. A limit on the number of processes closes that. |
+| **Secrets for recipes** | Planned — committed | A recipe that calls a service of the organization's needs to authenticate to it, and today has nowhere to get a credential from but the control repo. A recipe will declare the secrets it needs by name, and the worker will hand it the values of exactly those, from the worker's own environment — never the rest of that environment, and never a setting of the server's. Values are redacted from everything stored and logged. Where the values come from is the deployment's matter: the engine reads environment variables and integrates with no secret store; an installation that keeps its secrets in one fills the worker's environment from it, or reads it in a recipe's own code. |
+| **Credentials out of reach at the `process` level** | Planned | At the default isolation level the recipe process runs as the worker's operating-system user, and in a single `all` process that user can read the App's private key. The recipe process is to run without access to what the server holds — as a user of its own, or with the key no longer readable once it is loaded — so that the default level keeps its promise in the one-container deployment too. |
+| **The Compose deployment by roles, started** | Owed | The single-container deployment has been brought up on a Docker host and completed a run against GitHub. The deployment by roles is written and its image is built and smoke-tested; it has not been brought up end to end. |
 | **Releasing what is on the main line** | Planned | Auto mode, campaigns, the fix figures and previews are built and on the main line, after version 0.2.0. Before the next release tag, the macOS jobs of the CI workflow, switched off for a provider outage, are switched back on. |
 
 ---
@@ -86,7 +85,22 @@ ships.
 
 ---
 
-## 5. Remediation
+## 5. Isolation of recipe code
+
+The default level is `process`: recipes are an organization's own reviewed code. The operating
+system's sandbox is a hardening an installation asks for. None of what follows stands between
+the product and a first stable version.
+
+| Item | Status | What it is |
+|---|---|---|
+| **The sandbox inside a container** | Owed | The `sandbox` level works on Linux and macOS hosts. Inside a container it usually needs a change to the container's security settings; that combination, and its start-up cost on Linux, has not been validated. |
+| **Limiting forks in the Linux sandbox** | Considered | A recipe can fork copies of itself, each as confined as the original and all under the same time and memory limits. A limit on the number of processes closes that. |
+| **`container` isolation level** | Considered | Each job's recipes in a container of their own, for platforms where the operating-system sandbox cannot be used. It was part of the first plan for version 1 and is no longer. |
+| **Protocols other than HTTP for recipes** | Considered | A recipe reaches other systems through `ctx.http` alone. A database client or a gRPC call would need a door of its own through the worker. |
+
+---
+
+## 6. Remediation
 
 | Item | Status | What it is |
 |---|---|---|
@@ -102,7 +116,7 @@ ships.
 
 ---
 
-## 6. Interfaces
+## 7. Interfaces
 
 | Item | Status | What it is |
 |---|---|---|
@@ -119,7 +133,7 @@ ships.
 
 ---
 
-## 7. Providers
+## 8. Providers
 
 | Item | Status | What it is |
 |---|---|---|
@@ -129,7 +143,7 @@ ships.
 
 ---
 
-## 8. Project
+## 9. Project
 
 | Item | Status | What it is |
 |---|---|---|

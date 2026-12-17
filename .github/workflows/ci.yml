@@ -37,7 +37,13 @@ jobs:
   # `lr` is the one part that runs where we do not choose: on the machines of the people who
   # write recipes. Its tests and the authoring loop run on macOS too; Windows is covered by
   # the smoke test below.
+  #
+  # TEMPORARILY OFF (2026-12-17): GitHub's macOS runners were not being handed out, and a job
+  # that is never picked up cancels the run. To be turned on again before the next release —
+  # here, and the darwin-arm64 line of the smoke test below. While it is off, nothing in CI
+  # runs the offline end-to-end (X8), and the darwin executable is built but never started.
   authoring-macos:
+    if: false
     name: Authoring tools on macOS
     runs-on: macos-latest
     steps:
@@ -108,7 +114,8 @@ jobs:
         include:
           - { target: linux-x64, os: ubuntu-latest, exe: lr-linux-x64 }
           - { target: linux-arm64, os: ubuntu-24.04-arm, exe: lr-linux-arm64 }
-          - { target: darwin-arm64, os: macos-latest, exe: lr-darwin-arm64 }
+          # TEMPORARILY OFF (2026-12-17), with the macOS job above; back before the next release.
+          # - { target: darwin-arm64, os: macos-latest, exe: lr-darwin-arm64 }
           - { target: windows-x64, os: windows-latest, exe: lr-windows-x64.exe }
     steps:
       - uses: actions/checkout@v4

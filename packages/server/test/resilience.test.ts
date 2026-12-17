@@ -282,7 +282,7 @@ describe("a run survives what goes wrong around it", () => {
   }, 120_000);
 
   test("when the provider's rate limit runs out, jobs wait for it instead of failing, and the limit is never exceeded", async () => {
-    const fake = new FakeGitHub({ owner: "acme", rateLimit: { core: 30, graphql: 5000 }, rateWindowMs: 2_000 }).start();
+    const fake = new FakeGitHub({ owner: "acme", rateLimit: { core: 30, graphql: 5000 }, rateWindowMs: 10_000 }).start();
     cleanup.push(() => fake.stop());
     generateEstate(fake, 45);
     control = await writeControlRepo({

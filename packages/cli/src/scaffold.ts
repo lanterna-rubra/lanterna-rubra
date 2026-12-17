@@ -1,6 +1,6 @@
 /** Text of the files `lr init` and `lr recipe new` write. Kept together so the two stay consistent. */
 
-export const SDK_RANGE = "^0.2.0";
+export const SDK_RANGE = "^0.3.0";
 
 export function configFile(): string {
   return `# Lanterna Rubra control repo.

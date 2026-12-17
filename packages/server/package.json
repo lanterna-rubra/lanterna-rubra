@@ -1,7 +1,7 @@
 {
   "name": "@lanterna-rubra/server",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lanterna Rubra server: scheduler, workers, sandbox and REST API in one executable",
   "license": "MIT",
   "repository": {

@@ -7,7 +7,7 @@
     "validate": "lr validate"
   },
   "devDependencies": {
-    "@lanterna-rubra/sdk": "^0.2.0",
+    "@lanterna-rubra/sdk": "^0.3.0",
     "@types/bun": "latest"
   }
 }

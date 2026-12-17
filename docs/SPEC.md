@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | Product specification, architecture and data model |
-| **Describes** | The product as built: version 0.2.0 and what has been added to the main line since |
+| **Describes** | The product as built: version 0.3.0 |
 | **Date** | 2026-12-17 |
 | **Distribution** | Open source (MIT), self-hosted |
 

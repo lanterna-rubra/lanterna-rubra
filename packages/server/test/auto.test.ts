@@ -472,7 +472,10 @@ describe("ATT4, EP5: what the rest of the API says of fixes", () => {
     expect(
       open3.map((finding: Json) => `${finding.repository} ${finding.fixAvailable} ${finding.fix?.state} ${finding.fix?.origin}`).sort(),
     ).toEqual(["acme/r1 true open auto", "acme/r2 true open auto", "acme/r3 true open auto"]);
-    expect(open3[0].fix.pullRequest).toEqual({ number: 1, url: "https://github.com/acme/r1/pull/1" });
+    expect(open3.find((finding: Json) => finding.repository === "acme/r1").fix.pullRequest).toEqual({
+      number: 1,
+      url: "https://github.com/acme/r1/pull/1",
+    });
     expect((await w.api(`/repositories/${id}`)).body.openPullRequests).toBe(1);
     expect((await w.api("/rollups?dimension=all")).body.items[0].metrics.fixes).toEqual({
       opened: 3,

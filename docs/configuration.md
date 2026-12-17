@@ -89,6 +89,7 @@ scope:
 
 catalog:
   standard: true                   # evaluate the standard catalog next to your own recipes
+  packages: []                     # packages of recipes that join the catalog; see below
 
 execution:
   # isolation: sandbox             # the least isolation recipes may run at; see below
@@ -174,6 +175,8 @@ Notes:
   `fix.mode: auto`, and for campaigns. A fix a person asks for is not counted against the
   limits of a run; `maxOpenPerRepository` holds for everybody. See
   [Auto mode](fixes.md#auto-mode).
+- **`catalog.packages`** names packages of recipes, each a dependency in the control repo's
+  `package.json`. See [Recipes from packages](#recipes-from-packages).
 - **A change to `schedule`** is read when a run builds the catalog version that contains it, so
   it applies from the run after the one that picks it up.
 - **A repository that is excluded** stays in the inventory, marked with the reason. It is not
@@ -188,3 +191,81 @@ A JSON Schema of the file is published as
 [`config.schema.json`](../packages/declarative/schema/config.schema.json), and of recipes as
 [`recipe.schema.json`](../packages/declarative/schema/recipe.schema.json); editors that
 understand YAML schemas complete and check both.
+
+### Recipes from packages
+
+Recipes that somebody else wrote and published as a package join the catalog when the control
+repo names the package. In the control repo:
+
+```console
+$ bun add @lanterna-rubra/recipes-node
+```
+
+That adds the package to `package.json` and its exact version to the lockfile. Then name it:
+
+```yaml
+catalog:
+  packages:
+    - "@lanterna-rubra/recipes-node"
+```
+
+Commit all three files. From the next run the package's recipes are in the catalog, and the
+Recipes page says of each which package it came from and at which version.
+
+- **Nothing is applied yet.** A package's recipe is evaluated only where a
+  [policy](policies.md) names it — also in a control repo that has no policies, where every
+  other recipe is enforced everywhere. Naming a package changes no score by itself.
+- **The version is the lockfile's.** The server installs exactly what the lockfile says and
+  runs no package scripts. A new version of a package is a change to the control repo —
+  `bun update`, a commit, a review — and never happens by itself. It re-evaluates the recipes
+  the new version changed and no others.
+- **One set of ids.** Two named packages that define the same recipe id, or a package that
+  defines the id of a standard recipe, fail the build of the catalog; the error names both. A
+  recipe of your own with the id of a package's recipe replaces it, and `lr validate` says so.
+- **A name must be a dependency.** A package that is named and is not in `package.json`, is
+  not installed, or has no `recipes/` fails the build, and the catalog in use stays.
+- **The server needs the registry.** It installs from the registry the lockfile points to;
+  `NPM_CONFIG_REGISTRY` and the proxy variables of the server's environment are passed on.
+- **It is somebody else's code.** A package's recipes run in your workers, at the
+  [isolation level](operations.md#isolation-levels) of any recipe, and their fixes propose
+  changes to your repositories. Read what you name, as you would any dependency.
+
+`lr validate` and `lr run` read the same packages from the control repo's `node_modules`, so
+run `bun install` there first.
+
+### Writing a package of recipes
+
+A package is an npm package with `recipes/` and `templates/` laid out as in a control repo,
+and no `lanterna-rubra.yml`, policies or exemptions — those belong to whoever names it.
+
+```console
+$ lr init --package --name @your-scope/recipes-node recipes-node
+$ cd recipes-node
+$ bun install
+$ lr test
+$ lr validate
+Valid. 1 recipe in the package @your-scope/recipes-node@0.1.0.
+```
+
+`lr init --package` writes a `package.json` that says what the directory is —
+`"lanterna-rubra": { "kind": "recipes" }` — and that publishes `recipes/` and `templates/`.
+From there `lr` works as in a control repo: `lr recipe new` scaffolds a recipe, `lr test` runs
+the tests, `lr run --repo <checkout>` evaluates a repository with the package's recipes, and
+`lr fix` shows what a recipe's fix would change.
+
+`lr validate` checks the recipes, the templates their fixes render, and the package itself: a
+name it can be published under, a version, at least one recipe, a `files` list that leaves
+out neither `recipes/` nor `templates/`, and no recipe id or template name that the standard
+catalog already has. Each of these would otherwise show only later, as a failed build in the
+control repo that names the package.
+
+Two things to keep in mind when writing for others:
+
+- **Names are shared.** Recipe ids and template names are one set across every package a
+  control repo names. Begin each with what the package is about — `node-engines-set`,
+  `node-changelog.md.hbs` — as the scaffold does.
+- **A version is a promise.** A change that can turn a passing repository into a failing one is
+  a major version of the recipe, and of the package: whoever updates should have to decide to.
+
+Publish it as any npm package. `lr` does not publish.
+

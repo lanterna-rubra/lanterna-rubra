@@ -118,7 +118,7 @@ These hold throughout the product and are the reasons behind most of its rules.
 | **Repository** | A repository discovered through a connection, identified by the provider's immutable id, so that a rename keeps its history. |
 | **Attributes** | Named values of a repository — built-in ones and the provider's custom properties — used to select repositories and to group scores. |
 | **Recipe** | A versioned check with an optional fix, written in TypeScript or in declarative YAML. |
-| **Catalog** | The recipes available to an installation: the standard catalog plus the organization's own. |
+| **Catalog** | The recipes available to an installation: the standard catalog, the organization's own, and those of the packages its control repo names. |
 | **Control repo** | The Git repository that holds an organization's recipes, policies, exemptions, templates and configuration. |
 | **Catalog version** | An immutable build of the control repo at one commit: bundled recipes, their digests, configuration, policies, exemptions, templates. |
 | **Policy** | Says which recipes apply to which repositories, at which enforcement, with which parameters, weight and fix mode. |
@@ -315,6 +315,9 @@ flowchart LR
 Files under a `fixtures/` directory and `*.test.*` files are never recipes. A local recipe with
 the id of a standard recipe replaces it, and validation reports that as a warning.
 
+A recipe also reaches the catalog from a package the control repo names (§4.14), where it
+lives in the same places under the package's own `recipes/`.
+
 ### 4.2 Manifest
 
 | Field | Required | Meaning |
@@ -402,7 +405,8 @@ Attribute values are compared as strings.
 - Within a repository, recipes execute in dependency order.
 - `ctx.dep(id)` returns the dependency's `{ status, data }`. Asking for a recipe that is not in
   `dependsOn` is an error.
-- A recipe may depend on a recipe of the standard catalog.
+- A recipe may depend on a recipe of the standard catalog, or of a package the control repo
+  names.
 - A recipe that an applied recipe depends on is evaluated even where no policy applies it,
   and then counts nowhere (§7.2).
 
@@ -562,6 +566,72 @@ Fourteen recipes ship with the product, enabled through policies like any other:
 
 `catalog.standard: false` in the configuration leaves it out.
 
+### 4.14 Recipes from packages
+
+A control repo may name packages of recipes: `catalog.packages` in `lanterna-rubra.yml` lists
+them by name. A package is an npm package laid out like a control repo — `recipes/` as in
+§4.1, and `templates/`.
+
+**What is loaded.** Each named package must be a dependency in the control repo's
+`package.json`. A build of the catalog installs the control repo's dependencies exactly as its
+lockfile says, running no package scripts, and then loads the recipes of each named package
+from where it was installed: declarative recipes are compiled, TypeScript recipes are bundled,
+and both are stored in the catalog version as the organization's own are. The version of a
+package is the one the lockfile installs, so a new version arrives as a commit to the control
+repo and never by itself. A package that is installed and not named contributes nothing.
+
+The build fails, and the catalog in use stays, when a named package is not a dependency, is not
+installed, or has no recipes.
+
+**One set of ids.**
+
+| The same id in | |
+|---|---|
+| two named packages | The build fails and names both files. |
+| a named package and the standard catalog | The build fails. Only the control repo's own recipe may replace a standard one. |
+| the control repo and a named package | The control repo's recipe replaces the package's, and validation reports that as a warning. |
+
+Templates have one set of names in the same way: a template of one name in two packages, or in
+a package and the product, fails the build, and a template of the control repo's own replaces a
+package's of the same name.
+
+**Where a recipe came from.** A catalog version records, for each of its recipes, whether it
+is a standard recipe, the control repo's own or a package's, and for a package's recipe the
+package and its version. The API, a recipe's page and `lr validate` show it. A recipe's digest
+is computed from what runs, as for any recipe (§6.3): a new version of a package re-evaluates
+the recipes it changed and no others.
+
+**Installed is not applied.** A package's recipe is evaluated only where a policy names it,
+or where a recipe that is applied depends on it (§7.2). The implicit policy of a control repo
+without policies never covers it. Naming a package therefore changes no result and no score
+until a policy is changed as well.
+
+A package's recipes run at the isolation level and within the limits of any recipe, and their
+fixes are delivered under the same guardrails.
+
+**Writing a package.** A package of recipes says what it is in its `package.json`:
+`"lanterna-rubra": { "kind": "recipes" }`. That statement is for `lr` (§9.3), which works in
+such a directory as it does in a control repo; a build of the catalog does not read it, and
+loads any named package that has recipes. A package has no `lanterna-rubra.yml`, no policies
+and no exemptions: those are an organization's. A directory that has both the statement and a
+`lanterna-rubra.yml` is a control repo.
+
+In a package of recipes:
+
+| Command | What it does there |
+|---|---|
+| `lr init --package [--name <name>]` | Creates one: a `package.json` with the statement, a name and a version, `files` that publish `recipes/` and `templates/`, and one worked example. |
+| `lr recipe new` | Scaffolds a recipe as in a control repo, and writes to no policy. |
+| `lr test` | Runs the recipes' tests. |
+| `lr validate` | Checks the recipes as in a control repo, the templates their fixes render, and the package: a name it can be published under, a version, at least one recipe, `files` that leaves out neither `recipes/` nor a `templates/` that exists, and no recipe id or template name that the standard catalog has. `policies/` or `exemptions/` in a package are reported as a warning and not read. |
+| `lr run`, `lr fix` | Evaluate a checkout with the package's own recipes, each enforced, and with no others unless `--recipe` or `--all-recipes` asks for them. |
+| `lr policy new` | Refused: it needs a control repo. |
+
+What `lr init --package` and `lr recipe new` scaffold in a package begins with the package's
+subject — for a package named `@scope/recipes-node`, the id `node-changelog-exists` and the
+template `node-changelog.md.hbs` — since ids and template names are one set across every
+package a control repo names. Nothing requires an id to begin so.
+
 ---
 
 ## 5. The control repo and configuration
@@ -575,7 +645,7 @@ control-repo/
 ├── policies/                 any file name, any depth; several documents per file allowed
 ├── exemptions/               the same
 ├── templates/                Handlebars templates for fixes
-└── package.json, lockfile    the recipes' dependencies
+└── package.json, lockfile    the recipes' dependencies, and the packages of recipes (§4.14)
 ```
 
 - The server follows one ref of the control repo (`LR_CONTROL_REF`; default: its default
@@ -603,6 +673,7 @@ control-repo/
 | | `fullRunEveryDays` | `7` | A scheduled run re-evaluates everything when the last full run is this old. `0` turns it off. |
 | `scope.exclude` | `archived`, `disabled`, `empty`, `forks` | all `true` | Which repositories are left out. |
 | `catalog` | `standard` | `true` | Whether the standard catalog is part of the catalog. |
+| | `packages` | none | Packages of recipes that are part of the catalog, by name (§4.14). |
 | `execution` | `isolation` | — | The least isolation recipes may run at. A requirement, not a switch (§12.3). |
 | | `recipeTimeoutSeconds` | `60` | One recipe on one repository. |
 | | `jobTimeoutSeconds` | `600` | All recipes on one repository. |
@@ -948,8 +1019,9 @@ For one repository and one recipe:
    nowhere.
 
 A control repo with no `policies/` directory has an **implicit policy**: every recipe of the
-catalog is enforced on every repository, weighted by severity, with fix mode `manual`. The
-first policy file ends that.
+standard catalog and of the control repo's own is enforced on every repository, weighted by
+severity, with fix mode `manual`. A recipe of a package is not part of it (§4.14). The first
+policy file ends that.
 
 ### 7.3 Exemptions
 
@@ -1476,11 +1548,13 @@ at the root of its host, not under a path prefix.
 ### 9.3 The command line
 
 `lr` is the author's tool: it runs recipes on a laptop with the same engine the server uses,
-and it is a client of a server's API.
+and it is a client of a server's API. It works in a control repo, found by its
+`lanterna-rubra.yml`, or in a package of recipes, found by the statement in its `package.json`
+(§4.14) — whichever is nearest, from the current directory upward.
 
 | Command | What it does |
 |---|---|
-| `lr init` | Create a control repo with one worked example and a baseline policy. |
+| `lr init` | Create a control repo with one worked example and a baseline policy. With `--package`, a package of recipes with one worked example. |
 | `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. |
 | `lr policy new <name>` | Write a policy for named recipes, or for those no policy mentions yet. |
 | `lr run [--repo <path\|url>]` | Evaluate a checkout, or a repository at GitHub, under the control repo's policies and exemptions, and score it. |
@@ -1777,7 +1851,7 @@ erDiagram
 | `connection` | A provider organization: declared mode, what the provider grants, rate-limit state, the directory of members and teams, when it was last synced. | Connections | Always |
 | `repository` | The inventory: identity at the provider, head commit, attributes, normalized settings and their hash, scope and the reason for exclusion, owners, badge key, when first and last seen, when deleted. | Repositories | Always, also after deletion at the provider |
 | `catalog_version` | An immutable build of the control repo: commit, digest, configuration, validation issues, policies and exemptions, templates, engine version, whether it is a preview. | Commits of the control repo | Always |
-| `recipe`, `recipe_version`, `catalog_recipe` | The recipes ever seen; each distinct digest of each with its manifest and its bundle or document; which digest each catalog version contains. | Changes to recipes | Always |
+| `recipe`, `recipe_version`, `catalog_recipe` | The recipes ever seen; each distinct digest of each with its manifest and its bundle or document; which digest each catalog version contains, and where that recipe came from — for a package's, the package and its version. | Changes to recipes | Always |
 | `run` | Every run: kind, status, trigger, who asked, catalog version, stages with timings, health, clock, error. | Runs | Always |
 | `job` | The queue: one row per repository a run evaluates, with status, attempts, lease, worker, error. | Repositories evaluated | Always; small |
 | `result_state` | The current result of every (repository, recipe) pair: raw and effective status, enforcement, weight, deciding policy, exemption, fingerprint, commit, recipe digest, message, evidence, error, since when. | Repositories × recipes. Updated in place. | While the pair is applied |
@@ -2191,6 +2265,22 @@ this version, not a defect.
   its list of repositories.
 - English only. Tested in WebKit and Chrome; not tested with a screen reader.
 
+**Recipes from packages**
+
+- Every recipe of a named package enters the catalog; a part of a package cannot be named.
+- Ids are not qualified by their package. Two packages that use one id cannot both be named.
+- A package does not say which version of the engine it was written for. One that does not
+  suit the installed version fails as any recipe that does not load.
+- Validation checks that the templates a fix renders exist for the recipes of the directory it
+  runs in: a package's own, in the package. In a control repo that names a package, the
+  templates of that package's recipes are not checked.
+- `lr validate` in a package checks what its `package.json` says is published. It does not
+  build the package or look inside what a registry holds.
+- Nothing requires the recipe ids or the template names of a package to begin with its subject.
+- Where the control repo is a directory, its installed dependencies are not part of what
+  identifies its content: a package changed in place, with no change to the control repo's
+  files, builds no new catalog version.
+
 **Verification**
 
 - Resuming a run that was interrupted in its `resolve` stage is built like the resumption of
@@ -2207,6 +2297,13 @@ this version, not a defect.
   schedulers and a busy worker deleted in the middle of a run. Not tried: a cluster of several
   nodes, an upgrade from one version to the next, a control repo fetched from the provider,
   and an Ingress.
+- Recipes from packages have run through whole runs with a package placed beside a control repo
+  that is a directory, and through a build that installs a package from the lockfile of a
+  fetched control repo — a package that is a directory of that control repo. The authoring
+  end-to-end makes a package with `lr init --package`, packs it as it would be published,
+  installs that tarball in a control repo and names it there, with the compiled `lr`. No
+  package has been installed from a registry by a test, and none has been named by an
+  installation.
 
 **History**
 

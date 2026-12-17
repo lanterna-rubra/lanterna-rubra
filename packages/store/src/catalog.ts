@@ -7,6 +7,8 @@ export interface StoredRecipe {
   version: string;
   kind: RecipeVersionTable["kind"];
   origin: RecipeVersionTable["origin"];
+  /** The package of a recipe whose origin is `package`, at the version that was installed. */
+  package?: { name: string; version: string };
   file?: string;
   manifest: RecipeManifestRecord;
   /** The bundle or document. Absent for built-in code recipes. */
@@ -90,7 +92,14 @@ export async function insertCatalogVersion(db: Db, version: NewCatalogVersion): 
         .execute();
       await tx
         .insertInto("catalog_recipe")
-        .values({ catalog_version_id: inserted.id, recipe_id: recipe.id, digest: recipe.digest })
+        .values({
+          catalog_version_id: inserted.id,
+          recipe_id: recipe.id,
+          digest: recipe.digest,
+          origin: recipe.origin,
+          package: recipe.package?.name ?? null,
+          package_version: recipe.package?.version ?? null,
+        })
         .execute();
       // What the installation knows of a recipe — its title, its severity, where it was last
       // seen — is what the catalog says, not what a branch somebody is trying says.
@@ -133,6 +142,9 @@ export async function loadCatalogVersion(db: Db, id: number): Promise<CatalogVer
       "recipe_version.file",
       "recipe_version.manifest",
       "recipe_version.source",
+      "catalog_recipe.origin as catalog_origin",
+      "catalog_recipe.package",
+      "catalog_recipe.package_version",
     ])
     .where("catalog_recipe.catalog_version_id", "=", id)
     .orderBy("recipe_version.recipe_id")
@@ -154,9 +166,12 @@ export async function loadCatalogVersion(db: Db, id: number): Promise<CatalogVer
         digest: recipe.digest,
         version: recipe.version,
         kind: recipe.kind,
-        origin: recipe.origin,
+        origin: recipe.catalog_origin ?? recipe.origin,
         manifest: recipe.manifest,
       };
+      if (recipe.package !== null && recipe.package_version !== null) {
+        stored.package = { name: recipe.package, version: recipe.package_version };
+      }
       if (recipe.file !== null) stored.file = recipe.file;
       if (recipe.source !== null) stored.source = recipe.source;
       return stored;

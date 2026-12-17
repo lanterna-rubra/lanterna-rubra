@@ -43,7 +43,27 @@ What separates the product as built from a version 1.0.
 
 ---
 
-## 2. Identity and access
+## 2. Recipes from packages
+
+A control repo can name packages of recipes, and the recipes of a named package enter its
+catalog ([the specification](SPEC.md), §4.14). What that leaves is the library those packages
+come from, and what would make packages easier to live with. `lr` works in a package's own
+repository as it does in a control repo, and `lr init --package` starts one.
+
+| Item | Status | What it is |
+|---|---|---|
+| **The library** | Planned — committed | A repository of the project's, apart from this one, that holds packages of recipes by subject — a language, a build tool, a platform — each published under the project's scope. A directory for each recipe, with its tests and fixtures; an id that begins with its package's subject, which the library's checks require; declarative recipes preferred, since they run no code of their own; no dependency a recipe needs when it runs. Each package has named owners, and the checklist a standard recipe is reviewed against is run as a check on every contribution. |
+| **A package and the engine it was written for** | Planned | A package states the versions of the recipe SDK it works with. A build refuses a package whose statement leaves out the installation's version, and says which version of the package to look for. |
+| **Templates of a package's fixes, validated where it is named** | Planned | `lr validate` checks that every template a fix renders exists for the recipes of the directory it runs in — a package's own, in the package. In a control repo that names a package, the templates of that package's recipes are not yet checked. |
+| **A package installed from a registry, verified** | Owed | The tests install a package from a directory, and the authoring end-to-end from the tarball a publish would upload. Nothing has installed one from a registry, and no installation has named one. |
+| **Part of a package** | Considered | Naming the recipes of a package that enter the catalog, or those that do not. Today a package's recipes are all in the catalog and a policy decides which count. |
+| **Namespaces for recipe ids** | Considered | Ids qualified by their package in the engine, in place of a prefix kept by convention. |
+| **An index of recipes** | Considered | A page built from the manifests of the library's packages: what each recipe checks, its severity and category, whether it has a fix. |
+| **Levels of maturity** | Considered | Marking a recipe of the library as experimental or stable, and a path by which a recipe most organizations want moves to the standard catalog. |
+
+---
+
+## 3. Identity and access
 
 | Item | Status | What it is |
 |---|---|---|
@@ -57,7 +77,7 @@ What separates the product as built from a version 1.0.
 
 ---
 
-## 3. Ownership and attributes
+## 4. Ownership and attributes
 
 The interfaces exist and the engine stores what they answer; nothing that implements them
 ships.
@@ -71,7 +91,7 @@ ships.
 
 ---
 
-## 4. Evaluation
+## 5. Evaluation
 
 | Item | Status | What it is |
 |---|---|---|
@@ -83,7 +103,7 @@ ships.
 
 ---
 
-## 5. Isolation of recipe code
+## 6. Isolation of recipe code
 
 The default level is `process`: recipes are an organization's own reviewed code. The operating
 system's sandbox is a hardening an installation asks for. None of what follows stands between
@@ -98,7 +118,7 @@ the product and a first stable version.
 
 ---
 
-## 6. Remediation
+## 7. Remediation
 
 | Item | Status | What it is |
 |---|---|---|
@@ -114,7 +134,7 @@ the product and a first stable version.
 
 ---
 
-## 7. Interfaces
+## 8. Interfaces
 
 | Item | Status | What it is |
 |---|---|---|
@@ -131,7 +151,7 @@ the product and a first stable version.
 
 ---
 
-## 8. Providers
+## 9. Providers
 
 | Item | Status | What it is |
 |---|---|---|
@@ -141,7 +161,7 @@ the product and a first stable version.
 
 ---
 
-## 9. Project
+## 10. Project
 
 | Item | Status | What it is |
 |---|---|---|

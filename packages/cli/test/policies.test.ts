@@ -354,6 +354,76 @@ describe("lr validate with policies and exemptions", () => {
   });
 });
 
+describe("recipes from a package the control repo names", () => {
+  const PACK = "node_modules/@acme/recipes-docs";
+  const named = (...packages: string[]) =>
+    `apiVersion: lanterna-rubra/v1\nkind: Config\ncatalog:\n  packages: ${JSON.stringify(packages)}\n`;
+  const withPackage = () =>
+    controlRepo({
+      "lanterna-rubra.yml": named("@acme/recipes-docs"),
+      "package.json": JSON.stringify({ dependencies: { "@acme/recipes-docs": "^1.0.0" } }),
+      "recipes/has-license.yml": exists("has-license", "LICENSE", "critical"),
+      [`${PACK}/package.json`]: JSON.stringify({ name: "@acme/recipes-docs", version: "1.2.0" }),
+      [`${PACK}/recipes/docs-readme-exists.yml`]: exists("docs-readme-exists", "README.md"),
+      [`${PACK}/recipes/docs-changelog-exists/recipe.ts`]:
+        'export default { id: "docs-changelog-exists", version: "1.0.0", title: "t", description: "d", severity: "low", inputs: ["content"], async check(ctx) { return (await ctx.files.exists("CHANGELOG.md")) ? { status: "pass" } : { status: "fail", message: "missing" }; } };\n',
+    });
+
+  test("lr validate counts them and says where each comes from; a name that is not a dependency is refused", async () => {
+    const root = withPackage();
+    const text = await lr(["validate"], root);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain(`1 recipe in ${root}, 14 from the standard catalog, 2 from the package @acme/recipes-docs@1.2.0;`);
+
+    const json = (await lr(["validate", "--format", "json"], root)).json();
+    expect(json.valid).toBe(true);
+    const listed = (json.recipes as Array<Record<string, unknown>>).filter((item) => item.origin !== "standard");
+    expect(listed.map((item) => [item.id, item.origin, item.package, item.file])).toEqual([
+      [
+        "docs-changelog-exists",
+        "package",
+        { name: "@acme/recipes-docs", version: "1.2.0" },
+        "@acme/recipes-docs/recipes/docs-changelog-exists/recipe.ts",
+      ],
+      [
+        "docs-readme-exists",
+        "package",
+        { name: "@acme/recipes-docs", version: "1.2.0" },
+        "@acme/recipes-docs/recipes/docs-readme-exists.yml",
+      ],
+      ["has-license", "local", null, "recipes/has-license.yml"],
+    ]);
+
+    write(root, { "lanterna-rubra.yml": named("@acme/recipes-docs", "recipes-elsewhere") });
+    const refused = await lr(["validate"], root);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('catalog.packages: "recipes-elsewhere" is not a dependency in package.json');
+  });
+
+  test("lr run applies none of them without policies, and those a policy names once there is one", async () => {
+    const root = withPackage();
+    const repo = tempDir("lr-repo-");
+    write(repo, { LICENSE: "MIT", "CHANGELOG.md": "# Changes\n" });
+
+    const implicit = await run(root, repo);
+    expect(Object.keys(implicit.rows)).toEqual(["has-license"]);
+
+    write(root, {
+      "policies/baseline.yml": policy(
+        "baseline",
+        0,
+        "  recipes:\n    - { id: has-license, enforcement: enforced }\n    - { id: docs-readme-exists, enforcement: enforced }\n    - { id: docs-changelog-exists, enforcement: advisory }",
+      ),
+    });
+    const applied = await run(root, repo);
+    expect(Object.fromEntries(Object.values(applied.rows).map((row) => [row.recipeId, `${row.status} ${row.enforcement}`]))).toEqual({
+      "docs-changelog-exists": "pass advisory",
+      "docs-readme-exists": "fail enforced",
+      "has-license": "pass enforced",
+    });
+  });
+});
+
 describe("lr init and lr policy new", () => {
   test("a new control repo has a baseline policy that says what no policies would mean", async () => {
     const root = tempDir("lr-init-");

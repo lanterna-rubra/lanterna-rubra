@@ -5,6 +5,7 @@ import {
   type ExemptionIndex,
   type FingerprintRecipe,
   fingerprintRepository,
+  implicitlyApplied,
   implicitPolicy,
   indexExemptions,
   type InputKind,
@@ -112,9 +113,12 @@ export function planCatalog(version: CatalogVersion): PlanCatalog {
   const bases = new Map(recipes.map((recipe) => [recipe.id, recipeFingerprintBase(recipe)]));
 
   // A version built before policies existed, or from a control repo without any, is evaluated
-  // as before: every recipe, enforced, everywhere, with default parameters.
+  // as before: every recipe of the standard catalog and of the control repo's own, enforced,
+  // everywhere, with default parameters. A package's recipe waits for a policy to name it.
   const implicit = version.governance === null || version.governance.implicit;
-  const policies = implicit ? [implicitPolicy(recipes.map((recipe) => recipe.id))] : orderPolicies(version.governance?.policies ?? []);
+  const policies = implicit
+    ? [implicitPolicy(implicitlyApplied(recipes.map((recipe) => recipe.stored)))]
+    : orderPolicies(version.governance?.policies ?? []);
   const exemptions = version.governance?.exemptions ?? [];
   const resolved = new Map<string, ResolvedPlan>();
   const resolve = (repo: RepoInfo): ResolvedPlan => {

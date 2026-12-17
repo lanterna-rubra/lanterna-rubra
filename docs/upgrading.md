@@ -169,3 +169,14 @@ Nothing else needs doing. Also new, for whoever wants them:
   manifests ([Kubernetes](operations.md#kubernetes)).
 - **`lr preview`** asks the server what a change to the control repo would do, before it is
   merged ([Reference](reference.md)).
+
+## To 0.4
+
+`migrate` adds to each catalog version where its recipes came from, and changes nothing that
+is stored. Nothing needs doing.
+
+New, for whoever wants it: a control repo can name
+[packages of recipes](configuration.md#recipes-from-packages), and their recipes join its
+catalog. In the API, a recipe's `origin` can now be `package`, and a recipe has a `package`.
+`lr` works in a package's own repository, and `lr init --package` starts one. The JSON of
+`lr validate` gains `kind` — `control-repo` or `package` — and, for each recipe, `package`.

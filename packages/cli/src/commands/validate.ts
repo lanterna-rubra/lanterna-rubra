@@ -1,15 +1,23 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import type { CatalogIssue } from "@lanterna-rubra/core";
+import { type CatalogIssue, PACKAGE_NAME } from "@lanterna-rubra/core";
 import { ConfigurationError, type GovernanceCode, parseConfiguration, referencedTemplates } from "@lanterna-rubra/declarative";
+import { standardTemplates } from "@lanterna-rubra/standard-catalog";
 
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
-import { CONFIG_FILE, loadWorkspace, requireControlRepo } from "../workspace.ts";
+import { CONFIG_FILE, loadWorkspace, requireRoot, sdkInstalled } from "../workspace.ts";
 
 export interface ValidationIssue {
   severity: "error" | "warning";
-  code: CatalogIssue["code"] | GovernanceCode | "invalid_config" | "missing_template" | "dependencies_not_installed" | "recipe_not_applied";
+  code:
+    | CatalogIssue["code"]
+    | GovernanceCode
+    | "invalid_config"
+    | "invalid_package"
+    | "missing_template"
+    | "dependencies_not_installed"
+    | "recipe_not_applied";
   message: string;
   file?: string;
   recipeId?: string;
@@ -30,6 +38,55 @@ async function validateConfig(root: string): Promise<ValidationIssue[]> {
   }
 }
 
+/**
+ * What a package of recipes must be for a control repo to name it and get its recipes: a name
+ * and a version to be installed under, recipes, and a published form that contains them.
+ */
+async function validatePackage(root: string, recipes: number): Promise<ValidationIssue[]> {
+  const issues: ValidationIssue[] = [];
+  const problem = (severity: ValidationIssue["severity"], message: string): void => {
+    issues.push({ severity, code: "invalid_package", file: "package.json", message: `package.json: ${message}` });
+  };
+  const manifest = (await Bun.file(join(root, "package.json")).json()) as Record<string, unknown>;
+  if (typeof manifest.name !== "string" || !PACKAGE_NAME.test(manifest.name)) {
+    problem("error", `"name" must be the name the package is published under, for example "@your-scope/recipes-node"`);
+  }
+  if (typeof manifest.version !== "string" || manifest.version === "") problem("error", `"version" is missing`);
+  if (recipes === 0) problem("error", "the package has no recipes under recipes/, and a control repo that names it would be refused");
+  // `files` decides what is published. A package whose recipes stay behind installs as an empty one.
+  if (Array.isArray(manifest.files)) {
+    const listed = manifest.files.filter((item): item is string => typeof item === "string").map((item) => item.replace(/^\.\//, ""));
+    const covers = (directory: string) =>
+      listed.some((item) => item === directory || item.startsWith(`${directory}/`) || item === "*" || item === "**");
+    if (!covers("recipes")) problem("error", `"files" leaves out recipes/, so the published package would have no recipes`);
+    if (existsSync(join(root, "templates")) && !covers("templates")) {
+      problem("error", `"files" leaves out templates/, so the fixes of the published package would find no templates`);
+    }
+  }
+  // A template of the product's name: the build of whoever names the package fails on it.
+  for await (const path of new Bun.Glob("**/*").scan({ cwd: join(root, "templates"), onlyFiles: true })) {
+    const name = path.replaceAll("\\", "/");
+    if (!(name in standardTemplates)) continue;
+    issues.push({
+      severity: "error",
+      code: "duplicate_template",
+      file: `templates/${name}`,
+      message: `templates/${name}: "${name}" is a template of the standard catalog, and a package may not replace it. Give it a name of its own.`,
+    });
+  }
+  for (const directory of ["policies", "exemptions"]) {
+    if (existsSync(join(root, directory))) {
+      issues.push({
+        severity: "warning",
+        code: "invalid_package",
+        file: directory,
+        message: `${directory}/: a package of recipes has no ${directory}; they are read from a control repo only`,
+      });
+    }
+  }
+  return issues;
+}
+
 /** Template names a code recipe renders, as far as they are written as literals. */
 function templatesInSource(source: string): string[] {
   return [...source.matchAll(/templates\s*\.\s*render\(\s*(["'`])([^"'`$]+)\1/g)].map((match) => match[2] as string);
@@ -39,15 +96,31 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
   const format = flags.format ?? "human";
   if (format !== "human" && format !== "json") throw new UsageError(`--format must be human or json, got ${JSON.stringify(format)}`);
 
-  const root = requireControlRepo(io.cwd, flags["control-repo"]);
+  const found = requireRoot(io.cwd, flags["control-repo"]);
+  const { root } = found;
   const workspace = await loadWorkspace(root);
-  const issues: ValidationIssue[] = [...(await validateConfig(root)), ...workspace.catalog.issues, ...workspace.governance.issues];
+  const own = workspace.catalog.entries.filter((entry) => entry.origin === "local").length;
+  const issues: ValidationIssue[] = [
+    ...(found.kind === "package" ? await validatePackage(root, own) : await validateConfig(root)),
+    // A control repo's recipe may replace a standard one. A package's may not: the build of
+    // whoever names the package fails on it, so here it is an error and not a remark.
+    ...workspace.catalog.issues.map((issue) =>
+      found.kind === "package" && issue.code === "shadows_standard"
+        ? {
+            ...issue,
+            severity: "error" as const,
+            message: `Recipe id "${issue.recipeId}" in ${issue.file} is the id of a standard recipe, and a package may not replace one. Give it an id of its own.`,
+          }
+        : issue,
+    ),
+    ...workspace.governance.issues,
+  ];
 
   // A code recipe that cannot resolve the SDK usually means nobody ran the install.
   const unresolved = issues.some(
     (issue) => issue.code === "load_failed" && /Could not resolve|Cannot find (module|package)/i.test(issue.message),
   );
-  if (unresolved && !existsSync(join(root, "node_modules", "@lanterna-rubra", "sdk"))) {
+  if (unresolved && !sdkInstalled(root)) {
     issues.push({
       severity: "error",
       code: "dependencies_not_installed",
@@ -88,7 +161,9 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
       });
     }
   }
-  const standard = workspace.catalog.entries.length - local.length;
+  const standard = workspace.catalog.entries.filter((entry) => entry.origin === "standard").length;
+  const fromPackages = workspace.catalog.entries.filter((entry) => entry.origin === "package");
+  const packageNames = [...new Set(fromPackages.map((entry) => `${entry.package?.name}@${entry.package?.version}`))].sort();
   const errors = issues.filter((issue) => issue.severity === "error");
   const warnings = issues.filter((issue) => issue.severity === "warning");
 
@@ -98,6 +173,7 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
         {
           schemaVersion: SCHEMA_VERSION,
           command: "validate",
+          kind: found.kind === "package" ? "package" : "control-repo",
           controlRepo: root,
           valid: errors.length === 0,
           recipes: workspace.catalog.entries.map((entry) => ({
@@ -105,6 +181,7 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
             version: entry.recipe.version,
             kind: entry.kind,
             origin: entry.origin,
+            package: entry.package ?? null,
             file: entry.file ?? null,
             digest: entry.digest,
             dependsOn: entry.recipe.dependsOn,
@@ -154,7 +231,14 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
     const governed = hasPolicies
       ? `${plural(policies.length, "policy", "policies")}${exemptions.length > 0 ? `, ${plural(exemptions.length, "exemption")}` : ""}`
       : `no policies (every recipe is enforced everywhere)${exemptions.length > 0 ? `, ${plural(exemptions.length, "exemption")}` : ""}`;
-    const counted = `${local.length} recipe${local.length === 1 ? "" : "s"} in ${root}, ${standard} from the standard catalog; ${governed}`;
+    const packaged =
+      fromPackages.length === 0
+        ? ""
+        : `, ${fromPackages.length} from ${packageNames.length === 1 ? "the package" : "packages"} ${packageNames.join(", ")}`;
+    const counted =
+      found.kind === "package"
+        ? `${local.length} recipe${local.length === 1 ? "" : "s"} in the package ${found.package?.name ?? root}${found.package?.version ? `@${found.package.version}` : ""}`
+        : `${local.length} recipe${local.length === 1 ? "" : "s"} in ${root}, ${standard} from the standard catalog${packaged}; ${governed}`;
     if (errors.length === 0) {
       io.out(
         `${c.green("Valid.")} ${counted}${warnings.length > 0 ? `, ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : ""}.`,

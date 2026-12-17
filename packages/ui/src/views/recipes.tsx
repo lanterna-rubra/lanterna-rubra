@@ -135,6 +135,14 @@ export function RecipePage(props: { id: string }) {
             <code>{recipe().id}</code> · <SeverityBadge severity={recipe().severity} />
             <Show when={recipe().category}> · {recipe().category}</Show>
             <Show when={recipe().manifest?.version}> · version {recipe().manifest?.version}</Show>
+            <Show when={recipe().package}>
+              {(from) => (
+                <>
+                  {" "}
+                  · from the package <code>{from().name}</code> {from().version}
+                </>
+              )}
+            </Show>
           </>
         }
         actions={

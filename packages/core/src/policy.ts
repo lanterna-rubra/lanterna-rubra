@@ -160,8 +160,10 @@ export interface ResolvableRecipe {
 export const IMPLICIT_POLICY = "(every recipe)";
 
 /**
- * The policy of a control repo that has no policies: every recipe of the catalog, enforced, on
- * every repository, with default parameters.
+ * The policy of a control repo that has no policies: every recipe of the standard catalog and
+ * of the control repo's own, enforced, on every repository, with default parameters. The
+ * recipes of a package are not among them — give this the ids that are (`implicitlyApplied`):
+ * naming a package must not by itself change what is evaluated.
  */
 export function implicitPolicy(recipeIds: readonly string[]): Policy {
   return {
@@ -170,6 +172,11 @@ export function implicitPolicy(recipeIds: readonly string[]): Policy {
     selector: {},
     recipes: [...recipeIds].sort().map((id) => ({ id, enforcement: "enforced" as const })),
   };
+}
+
+/** The ids the implicit policy covers, of a catalog's recipes: all but those that came from a package. */
+export function implicitlyApplied(recipes: readonly { id: string; origin: string }[]): string[] {
+  return recipes.filter((recipe) => recipe.origin !== "package").map((recipe) => recipe.id);
 }
 
 /** Policies in the order they are applied: ascending priority, then name, so that ties are stable. */

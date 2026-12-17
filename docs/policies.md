@@ -179,8 +179,10 @@ caused by a promotion can be told from a drop caused by repositories getting wor
 ## A control repo without policies
 
 A control repo with no `policies/` folder behaves as it did before policies existed: every
-recipe is evaluated on every repository, enforced, with its default parameters. `lr validate`
-says so. The first policy file ends that: from then on a recipe no policy mentions is not
+recipe of the standard catalog and of the control repo's own is evaluated on every repository,
+enforced, with its default parameters. `lr validate` says so. The recipes of a
+[package](configuration.md#recipes-from-packages) are the exception: they wait for a policy
+to name them. The first policy file ends that: from then on a recipe no policy mentions is not
 evaluated, and `lr validate` warns about each one (`recipe_not_applied`).
 
 ## Exemptions

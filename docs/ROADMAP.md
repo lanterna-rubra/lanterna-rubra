@@ -45,36 +45,21 @@ What separates the product as built from a version 1.0.
 
 ## 2. Recipes from packages
 
-A catalog today has two sources: the standard catalog, which ships inside the product, and the
-`recipes/` of the organization's control repo. A recipe that suits many organizations and not
-most of them — about one language, one build tool, one platform — belongs in neither, and can
-be shared only by copying its directory. A control repo will be able to name packages of
-recipes, and the project will keep a library of them that anyone can contribute to.
-
-A package is an npm package laid out like a control repo: `recipes/` and `templates/`. The
-control repo already has a `package.json` and a lockfile, and a build of the catalog already
-installs from them exactly what the lockfile says, running no package scripts. Nothing else
-fetches anything.
+A control repo can name packages of recipes, and the recipes of a named package enter its
+catalog ([the specification](SPEC.md), §4.14). What that leaves is the library those packages
+come from, and what would make packages easier to write and to live with.
 
 | Item | Status | What it is |
 |---|---|---|
-| **Naming packages in the control repo** | Planned — committed | `catalog.packages` in `lanterna-rubra.yml` lists packages by name. Each must be a dependency in the control repo's `package.json`; its version is the one in the lockfile. A build of the catalog loads the recipes of each named package after the install, bundles them and stores them in the catalog version, as it does the organization's own. A package that is installed and not named contributes nothing. A new version of a package arrives as a commit to the control repo, reviewed like any other, and never by itself. |
-| **One catalog, one set of ids** | Planned — committed | A recipe id is unique in a catalog, whatever its source. The same id in two packages, or in a package and the standard catalog, fails the build and names both. A recipe of the control repo's own with the id of a package's recipe replaces it, with a warning, as it replaces a standard recipe today. A recipe may depend on a recipe of a named package. A template of a package is replaced by one of the same name in the control repo. |
-| **Where a recipe came from** | Planned — committed | A stored recipe records its package and that package's version beside `standard` and `local`, and the API, a recipe's page and `lr` show it. Its digest is computed from what runs, as for any recipe, so a new version of a package re-evaluates only the recipes it changed. |
-| **Installed is not applied** | Planned — committed | A package's recipe is evaluated only where a policy names it. The implicit policy of a control repo without `policies/` covers the standard catalog and the organization's own recipes, and no package's: naming a package must never change a score by itself. |
-| **A package and the engine it was written for** | Planned | A package states the versions of the recipe SDK it works with. A build refuses a package whose statement leaves out the installation's version, and says which version of the package to look for. |
-| **The command line and packages** | Planned | `lr validate`, `lr run` and `lr fix` read the named packages from the control repo's installed dependencies, so that what passes on a laptop is what the server accepts. In a package's own repository `lr test` and `lr validate` work as they do in a control repo, the layout being the same. |
 | **The library** | Planned — committed | A repository of the project's, apart from this one, that holds packages of recipes by subject — a language, a build tool, a platform — each published under the project's scope. A directory for each recipe, with its tests and fixtures; an id that begins with its package's subject, which the library's checks require; declarative recipes preferred, since they run no code of their own; no dependency a recipe needs when it runs. Each package has named owners, and the checklist a standard recipe is reviewed against is run as a check on every contribution. |
-| **Part of a package** | Considered | Naming the recipes of a package that enter the catalog, or those that do not. Without it, a package's recipes are all in the catalog and a policy decides which count. |
+| **A package and the engine it was written for** | Planned | A package states the versions of the recipe SDK it works with. A build refuses a package whose statement leaves out the installation's version, and says which version of the package to look for. |
+| **Writing a package with `lr`** | Planned | `lr validate` and `lr run` read the packages a control repo names. In a package's own repository nothing of `lr` works yet, because it looks for a control repo: `lr test`, `lr validate` and `lr recipe new` there, and a command that starts a package. |
+| **Templates of a package's fixes, validated** | Planned | `lr validate` checks that every template a fix renders exists — for the control repo's own recipes, and not yet for a package's. |
+| **A package installed from a registry, verified** | Owed | The tests install a package from a directory. Nothing has installed one from a registry, and no installation has named one. |
+| **Part of a package** | Considered | Naming the recipes of a package that enter the catalog, or those that do not. Today a package's recipes are all in the catalog and a policy decides which count. |
 | **Namespaces for recipe ids** | Considered | Ids qualified by their package in the engine, in place of a prefix kept by convention. |
 | **An index of recipes** | Considered | A page built from the manifests of the library's packages: what each recipe checks, its severity and category, whether it has a fix. |
 | **Levels of maturity** | Considered | Marking a recipe of the library as experimental or stable, and a path by which a recipe most organizations want moves to the standard catalog. |
-
-The standard catalog stays inside the product: an installation without a package registry
-still has a catalog. A package's recipes run under the isolation level and the limits of any
-recipe, and its fixes are delivered under the same guardrails. They are nonetheless code that
-somebody else wrote: naming a package is the organization's decision, made where its other
-decisions are reviewed.
 
 ---
 

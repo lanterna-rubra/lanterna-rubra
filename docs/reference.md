@@ -769,6 +769,7 @@ document has `reason` and an empty `changes`. `action` is `create`, `modify` or 
       "version": "0.1.0",
       "kind": "yaml",
       "origin": "local",
+      "package": null,
       "file": "recipes/changelog-exists/recipe.yml",
       "digest": "9f2c…",
       "dependsOn": [],

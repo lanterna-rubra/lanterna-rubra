@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
 import { type AccessPolicy, calendarDay, daysBetween, MemoryProvider, PERMISSIONS } from "@lanterna-rubra/core";
-import { createFixAttempt, liveAttempt, movers, statusAt } from "@lanterna-rubra/store";
+import { createCampaign, createFixAttempt, createPreview, listCampaigns, liveAttempt, movers, statusAt } from "@lanterna-rubra/store";
 
 import { createApp } from "../src/api/app.ts";
 import { openApiDocument } from "../src/api/openapi.ts";
@@ -742,7 +742,7 @@ describe("policies, exemptions and scores through whole runs", () => {
       expect(response.headers.get("x-next-cursor")).toBeTruthy();
       const lines = (await response.text()).trimEnd().split("\r\n");
       expect(lines[0]).toBe(
-        "id,repositoryId,repository,recipeId,title,severity,enforcement,regression,openedAt,closedAt,closeReason,ageDays,message",
+        "id,repositoryId,repository,recipeId,title,severity,enforcement,regression,openedAt,closedAt,closeReason,ageDays,message,fixAvailable,fix,declinedUntil,fixedByPullRequest",
       );
       expect(lines.length).toBe(3);
       // Asked for through the Accept header; nested values are JSON, quoted as CSV wants.
@@ -800,7 +800,27 @@ describe("policies, exemptions and scores through whole runs", () => {
           requestedBy: "test",
           origin: "person",
         }));
+      // A campaign to read.
+      const campaign =
+        (await listCampaigns(installation.db))[0] ?? (await createCampaign(installation.db, { recipeId: "has-ci", rate: 1, by: "test" }));
+      // And a preview.
+      const preview =
+        (await installation.db.selectFrom("preview").selectAll().executeTakeFirst()) ??
+        (await createPreview(installation.db, { recipeId: "has-ci", ref: "", requestedBy: "test", options: {} }));
       const samples: Record<string, string> = {
+        "post /remediation/recipes/{id}/resume": "/remediation/recipes/has-ci/resume",
+        "get /recipes/{id}/fixes": "/recipes/has-license/fixes",
+        "get /campaigns": "/campaigns",
+        "post /campaigns/coverage": "/campaigns/coverage",
+        "post /campaigns": "/campaigns",
+        "get /campaigns/{id}": `/campaigns/${campaign.id}`,
+        "post /campaigns/{id}/pause": `/campaigns/${campaign.id}/pause`,
+        "post /campaigns/{id}/resume": `/campaigns/${campaign.id}/resume`,
+        "post /campaigns/{id}/cancel": `/campaigns/${campaign.id}/cancel`,
+        "get /previews": "/previews",
+        "post /previews": "/previews",
+        "get /previews/{id}": `/previews/${preview.id}`,
+        "get /previews/{id}/results": `/previews/${preview.id}/results`,
         "post /repositories/{id}/recipes/{recipeId}/fix": `/repositories/${docs}/recipes/has-license/fix`,
         "get /repositories/{id}/recipes/{recipeId}/fix": `/repositories/${docs}/recipes/has-license/fix`,
         "get /fixes": "/fixes?limit=500",

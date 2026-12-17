@@ -192,6 +192,21 @@ describe("policies and exemptions against a catalog", () => {
     );
   });
 
+  test("auto mode for a recipe that has no fix is a warning: nothing breaks, and nothing will be opened", () => {
+    const fixing = recipe("d", { fix: async () => ({ title: "t", body: "b" }) });
+    const check = (entries: Array<Record<string, unknown>>) =>
+      validateGovernance([policy("p", 0, entries)] as never, [], { ...rules, recipes: [...recipes, fixing] }).map(
+        (issue) => `${issue.severity} ${issue.code} ${issue.message}`,
+      );
+    expect(check([{ id: "a", enforcement: "enforced", fixMode: "auto" }])).toEqual([
+      'warning auto_without_fix policy "p" sets fix mode auto for recipe "a", which has no fix: nothing will be opened for it',
+    ]);
+    expect(check([{ id: "d", enforcement: "enforced", fixMode: "auto" }])).toEqual([]);
+    expect(check([{ id: "a", enforcement: "enforced", fixMode: "manual" }])).toEqual([]);
+    // Switched off, it says nothing about fixes.
+    expect(check([{ id: "a", enforcement: "off", fixMode: "auto" }])).toEqual([]);
+  });
+
   test("an exemption may run for the maximum and not a day longer; what has ended, or names nothing, is a warning", () => {
     const exemption = (id: string, fields: Record<string, unknown>) => ({
       id,

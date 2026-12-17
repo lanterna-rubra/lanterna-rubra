@@ -42,6 +42,8 @@ on which nothing changed evaluates nothing and downloads nothing.
 | `rescan` | `lr server rescan <repository>`; `POST /repositories/{id}/rescan` | Every recipe on one repository. |
 | `recipe` | `POST /recipes/{id}/run` | One recipe, and the recipes that depend on it, on every repository. |
 | `fix` | **Propose fix** in the UI; `lr server fix`; `POST /repositories/{id}/recipes/{recipeId}/fix` | One repository, as far as its head moved; then the [fix](fixes.md) that was asked for is generated, checked and delivered. |
+| `campaign` | Beginning or resuming a [campaign](fixes.md#campaigns) | Nothing. It opens that campaign's pull requests at once, at its rate, from the results that are stored. |
+| `preview` | `lr preview`; `POST /previews` | One recipe of a catalog built from a ref of the control repo, wherever that catalog applies it. Nothing it finds is recorded ([Rolling out a standard](policies.md#rolling-out-a-standard)). |
 
 One run is in progress at a time. A run that is asked for meanwhile waits. A scheduled run that
 comes due while another is still in progress is recorded as `skipped` and not made up for.
@@ -60,7 +62,7 @@ comes due while another is still in progress is recorded as `skipped` and not ma
 | `scores` | Repositories `scored`, and `unscored` — in scope, with no enforced recipe that passed or failed. |
 | `findings` | Findings `opened` and `closed` by this run, and of those opened, `regressions`. |
 | `exemptions` | Exemptions `defined` in the control repo and `active` today; `begun` and `ended` in this run; and `unmatched` — in effect, and matching no repository in scope. Each of those is a warning in the log. |
-| `remediation` | `mode` (`read-write` when any connection can be written to), whether it was `paused` or in `dryRun`; `reconciled` — pull requests `checked`, and of those `merged`, `declined`, `obsolete` (closed here as no longer needed), `updating`, `abandoned`, `takenOver`, `held`; `settled` — merged fixes after which the finding closed (`fixed`) or did not (`withoutEffect`); `fixes` — the fixes this run carried, by the state they ended in; and `left`, when the run ended with work still under way and why. |
+| `remediation` | What the run did about fixes — see [Remediation](#remediation). |
 | `downloads` | Repository archives fetched. |
 | `evaluations` | Evaluation records written, by status. |
 | `confirmed` | In a full run: results that were evaluated again and found as stored. They are marked as verified and leave no evaluation record. |
@@ -113,16 +115,79 @@ Two deployments are provided in [`deploy/compose`](../deploy/compose):
 
 - **`compose.yml`** — one `all` container and PostgreSQL. The place to start.
 - **`compose.roles.yml`** — `migrate`, one `scheduler`, any number of `worker`s
-  (`--scale worker=N`) and one `api`. The roles share nothing but the database; workers also
-  need to reach the scheduler, to ask for tokens.
+  (`--scale worker=N`), one `remediator` and one `api`. The roles share nothing but the
+  database; workers also need to reach the scheduler, to ask for tokens. The remediator can be
+  given a GitHub App of its own (`LR_GITHUB_WRITE_APP_ID` in `.env`), and left out altogether
+  with `--scale remediator=0`: an installation without one writes nothing.
 
 More than one scheduler may run: one leads, the others stand by and take over within about
 half a minute if it disappears. The same holds for the remediator. Without a remediator
 nothing is written: connections are read-only in effect, and say that this is why. It talks to
-the other roles through the database only. The Compose file by roles does not start one yet. More than one `api` process may run behind a load balancer.
+the other roles through the database only. More than one `api` process may run behind a load
+balancer.
 
 Every process answers `GET /healthz` (it is up) and `GET /readyz` (it can reach a database with
 a current schema); `lanterna-rubra healthcheck` asks the latter from inside a container.
+
+## Remediation
+
+What the engine writes, it writes as pull requests ([Fixes](fixes.md)). This is what an
+operator has to know about it.
+
+**The switch.** `lr server remediation pause --reason "…"`, **Pause everything** on the
+Remediation page, or `remediation.paused: true` in the control repo: from that moment no
+request that changes anything is made, also by work under way. Runs go on; they evaluate and
+follow, and say `paused: true`. `resume` completes what was begun. A pause declared in the
+control repo is lifted there and nowhere else.
+
+**The guardrails,** and their defaults — all in `remediation` of
+[`lanterna-rubra.yml`](configuration.md):
+
+| | Default | Holds for |
+|---|---|---|
+| `maxOpenPerRepository` | 3 | Every fix, whoever asked. |
+| `maxNewPerRun` | 50 | What a run opens by itself: `auto` and campaigns together. |
+| `maxNewPerRecipePerRun` | 20 | The same, for one recipe. |
+| A campaign's rate | — | That campaign, in one run. |
+| `declineCooldownDays` | 30 | A finding whose pull request a person closed. |
+| `declineThreshold`, `declineMinSample` | 0.3, 10 | A recipe's auto mode ([the breaker](fixes.md#when-people-keep-saying-no)). |
+| `dryRun` | off | Everything: generated, checked, shown, not delivered. |
+
+`lr server remediation`, and the Remediation page, show what the next nightly run would open
+under them, and which limit holds how many back.
+
+**Reading the remediation of a run.** `health.remediation` of `GET /runs/{id}`:
+
+| Field | Meaning |
+|---|---|
+| `mode`, `connections` | `read-write` when any connection can be written to; per connection the mode in effect and why it is read-only. |
+| `paused`, `dryRun` | As the run found them. |
+| `reconciled` | The open pull requests, read: `checked`, and of those `merged`, `declined` (closed by a person), `obsolete` (closed by the engine as no longer needed), `updating` (generated again), `takenOver` (a person pushed to the branch), `abandoned`, `held` (something to do, and paused). |
+| `settled` | Merged fixes after which the finding closed (`fixed`) or did not (`withoutEffect`). |
+| `fixes` | The fixes this run carried, by the state it left them in. |
+| `byItself` | In a nightly run and a campaign's: `candidates` — pairs a pull request would be opened for, were there no limits; `not` — failing pairs with a fix that are not candidates, by why; `asked` — what the run opened, for `auto` and for campaigns; `held` — candidates left for a later run, by the limit that held each back; `stopped` — recipes it stopped asking for, because their fix was rejected three times; and `skipped`, with the reason, when it chose nothing at all. |
+| `breaker`, `suspended` | Recipes whose auto mode this run suspended or resumed, and all that are suspended now. |
+| `campaignsCompleted` | Campaigns the run found nothing left to do for. |
+| `left` | Set when the run ended with work still under way, and why — a pause, or no remediator. |
+
+**A declined pull request** is a person saying *not this, not now*. The engine does not argue:
+it proposes nothing for that finding by itself for the cool-down, the finding stays open and
+keeps counting, and the next step is a conversation, a change to the recipe, or an
+[exemption](policies.md#exemptions). Many of them for one recipe is the recipe's problem, which
+is what the breaker is for: a recipe whose auto mode was suspended needs its fix or its
+description looked at before it is resumed. **Fixes**, with *Pull requests open longest*, is
+the other list worth a look now and then: pull requests nobody decided.
+
+**The pace of writing.** The remediator makes at most `LR_WRITE_REQUESTS_PER_MINUTE` (60) and
+`LR_WRITE_REQUESTS_PER_HOUR` (400) requests that create content on one connection — GitHub
+refuses more than 80 and 500. A delivery is at least four, so the default limit of a run —
+fifty new pull requests — takes three to four minutes of delivering, and a hundred an hour is
+what the hourly limit allows. What does not fit waits, and its fix says what for. Reading the
+state of the open pull requests costs one request per hundred of them: with 2,000 open, a
+night on which nothing happened to any of them spent 1.5 seconds and 23 requests on
+remediation, and a run that opened fifty took a little over three minutes, with 56 such
+requests in its busiest minute — [measured](validations/m3-scale.md) against a stand-in for
+GitHub, not GitHub.
 
 ## Isolation levels
 

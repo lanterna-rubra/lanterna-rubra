@@ -3,16 +3,17 @@ import { createMemo, For, refresh, Show } from "solid-js";
 
 import { A, Async, Empty, Notice, PageHeader, Section, TableFrame } from "../components/basics.tsx";
 import { createAction, usePolling, useTitle } from "../components/hooks.ts";
+import { createPaged, MoreButton } from "../components/paged.tsx";
 import { parseDiff } from "../lib/diff.ts";
-import { formatDateTime, plural, relativeTime } from "../lib/format.ts";
+import { daysSince, formatDateTime, plural, relativeTime } from "../lib/format.ts";
 import { hrefOf } from "../lib/routes.ts";
 import type { Fix, FixState } from "../lib/types.ts";
-import { api, can } from "../state.ts";
+import { api, can, queryValue, setQuery } from "../state.ts";
 
 /** The states in which a fix is still on its way to a pull request. */
 const ON_ITS_WAY: FixState[] = ["requested", "generating", "verified", "delivering"];
 
-const STATES: Record<FixState, { label: string; tone: "going" | "good" | "bad" | "quiet"; means: string }> = {
+export const STATES: Record<FixState, { label: string; tone: "going" | "good" | "bad" | "quiet"; means: string }> = {
   requested: { label: "Asked for", tone: "going", means: "It waits for a worker to generate the change." },
   generating: { label: "Generating", tone: "going", means: "The change is being generated and checked." },
   verified: { label: "Checked", tone: "going", means: "The change was checked: with it, the recipe passes. It waits to be delivered." },
@@ -306,5 +307,160 @@ export function RepositoryFixes(props: { repositoryId: number }) {
         </table>
       </TableFrame>
     </Show>
+  );
+}
+
+const ORIGINS = { person: "a person", auto: "a policy, by itself", campaign: "a campaign" } as const;
+
+/** How long a fix has been where it is: a pull request open for days, or a fix that ended. */
+function age(fix: Fix): string {
+  if (fix.state === "open" && fix.openedAt) return `open ${plural(daysSince(fix.openedAt), "day")}`;
+  return relativeTime(fix.endedAt ?? fix.requestedAt);
+}
+
+/** Every fix the engine was asked for, across the estate: by state, recipe, repository and age. */
+export function Fixes() {
+  useTitle(() => "Fixes");
+  const filters = createMemo(() => ({
+    state: queryValue("state"),
+    recipe: queryValue("recipe"),
+    repositoryId: queryValue("repositoryId"),
+    olderThanDays: queryValue("olderThanDays"),
+    order: queryValue("order"),
+  }));
+  const list = createPaged(filters, (query, cursor) => api.call("fixes", { query: { ...query, limit: 50, cursor } }));
+  const recipes = createMemo(async () => (await api.call("recipes")).items.filter((recipe) => recipe.manifest?.hasFix));
+  const narrowed = () => Object.values(filters()).some((value) => value !== "");
+  const longestOpen = () => filters().state === "open" && filters().order === "oldest";
+  return (
+    <>
+      <PageHeader
+        title="Fixes"
+        lead="Every fix the engine was asked for — by a person, by a policy or by a campaign — and what became of it. A fix is one pull request, opened for people to review."
+      />
+      <div class="filters">
+        <label>
+          State
+          <select value={filters().state} onChange={(event) => setQuery({ state: event.currentTarget.value })}>
+            <option value="">Any</option>
+            <For each={Object.entries(STATES)}>{([state, { label }]) => <option value={state}>{label}</option>}</For>
+          </select>
+        </label>
+        <label>
+          Recipe
+          <Async>
+            <select value={filters().recipe} onChange={(event) => setQuery({ recipe: event.currentTarget.value })}>
+              <option value="">Any</option>
+              <For each={recipes()}>{(recipe) => <option value={recipe.id}>{recipe.id}</option>}</For>
+            </select>
+          </Async>
+        </label>
+        <label>
+          Asked for at least
+          <select value={filters().olderThanDays} onChange={(event) => setQuery({ olderThanDays: event.currentTarget.value })}>
+            <option value="">Any time ago</option>
+            <option value="7">A week ago</option>
+            <option value="30">30 days ago</option>
+            <option value="90">90 days ago</option>
+          </select>
+        </label>
+        <label>
+          Order
+          <select value={filters().order} onChange={(event) => setQuery({ order: event.currentTarget.value })}>
+            <option value="">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </label>
+      </div>
+      <p class="chips">
+        <Show
+          when={longestOpen()}
+          fallback={
+            <A href="/fixes?state=open&order=oldest" class="chip">
+              Pull requests open longest
+            </A>
+          }
+        >
+          <button type="button" class="chip" onClick={() => setQuery({ state: "", order: "" })}>
+            Pull requests open longest <span aria-hidden="true">×</span>
+            <span class="visually-hidden"> (remove this filter)</span>
+          </button>
+        </Show>
+        <Show when={filters().repositoryId}>
+          <button type="button" class="chip" onClick={() => setQuery({ repositoryId: "" })}>
+            One repository <span aria-hidden="true">×</span>
+            <span class="visually-hidden"> (remove this filter)</span>
+          </button>
+        </Show>
+      </p>
+      <Async>
+        <Show
+          when={list.items().length > 0}
+          fallback={
+            <Empty title={narrowed() ? "No fix matches these filters" : "No fix has been asked for yet"}>
+              {narrowed()
+                ? "Try fewer filters."
+                : "A fix is asked for on the page of a failing recipe in a repository, by a policy, or by a campaign."}
+            </Empty>
+          }
+        >
+          <TableFrame label="Fixes">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Repository</th>
+                  <th scope="col">Recipe</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Pull request</th>
+                  <th scope="col">Asked for by</th>
+                  <th scope="col">Age</th>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={list.items()}>
+                  {(fix) => (
+                    <tr>
+                      <th scope="row">
+                        <A href={hrefOf({ name: "fix", repositoryId: fix.repositoryId, recipeId: fix.recipeId })}>{fix.repository}</A>
+                      </th>
+                      <td>
+                        <A href={hrefOf({ name: "recipe", id: fix.recipeId })}>{fix.recipeId}</A>
+                      </td>
+                      <td>
+                        <FixStateTag state={fix.state} />
+                        <Show when={fix.takenOver}>
+                          <span class="row-note">Somebody pushed to its branch</span>
+                        </Show>
+                        {/* Why the checks refused it — what a recipe's author looks for here (FX5). */}
+                        <Show when={fix.state === "rejected" && fix.reason}>
+                          <span class="row-note wrap">{fix.reason}</span>
+                        </Show>
+                      </td>
+                      <td>
+                        <Show when={fix.pullRequest} fallback={<span class="muted">—</span>}>
+                          {(pull) => (
+                            <a href={pull().url} rel="noopener noreferrer">
+                              #{pull().number}
+                            </a>
+                          )}
+                        </Show>
+                      </td>
+                      <td>
+                        {fix.requestedBy}
+                        <span class="row-note">{ORIGINS[fix.origin]}</span>
+                      </td>
+                      <td>
+                        <span title={formatDateTime(fix.requestedAt)}>{age(fix)}</span>
+                      </td>
+                    </tr>
+                  )}
+                </For>
+              </tbody>
+            </table>
+          </TableFrame>
+          <MoreButton list={list} noun="fix" nouns="fixes" />
+        </Show>
+      </Async>
+    </>
   );
 }

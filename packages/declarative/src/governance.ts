@@ -110,7 +110,8 @@ export type GovernanceCode =
   | "dependency_off"
   | "duplicate_exemption"
   | "exemption_too_long"
-  | "exemption_expired";
+  | "exemption_expired"
+  | "auto_without_fix";
 
 export interface GovernanceIssue {
   severity: "error" | "warning";
@@ -326,6 +327,15 @@ export function validateGovernance(
         continue;
       }
       if (entry.enforcement === "off") continue;
+      // Nothing breaks: there is nothing to open. But whoever wrote it expects pull requests.
+      if (entry.fixMode === "auto" && !recipe.fix) {
+        issues.push({
+          severity: "warning",
+          code: "auto_without_fix",
+          ...base,
+          message: `${at(policy)}policy "${policy.name}" sets fix mode auto for recipe "${entry.id}", which has no fix: nothing will be opened for it`,
+        });
+      }
       if (entry.params !== undefined) {
         if (!recipe.params) {
           issues.push({

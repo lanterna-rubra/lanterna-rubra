@@ -92,7 +92,10 @@ export async function startServer(settings: ServerSettings, options: StartOption
         ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }),
         onRateLimit: rateLimitReporter(db),
       });
-      remediator = new Remediator({ ...core, kit: writeKit }, options.remediator);
+      remediator = new Remediator(
+        { ...core, kit: writeKit },
+        { pace: { perMinute: settings.writeRequestsPerMinute, perHour: settings.writeRequestsPerHour }, ...options.remediator },
+      );
       const started = remediator;
       closers.push(() => started.stop());
     }

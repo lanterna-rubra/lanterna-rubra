@@ -89,7 +89,10 @@ export async function remediatorRunning(db: Querier): Promise<boolean> {
 // ---------------------------------------------------------------------------------------------
 
 export const PAUSE_SWITCH = "paused";
+/** `auto` is suspended for the recipe. */
 export const recipeSwitch = (recipeId: string) => `recipe:${recipeId}`;
+/** Not a switch that stops anything: when the recipe was last resumed. What was declined before then is not held against it again. */
+export const resumedMark = (recipeId: string) => `resumed:${recipeId}`;
 
 export async function switches(db: Querier): Promise<Selectable<RemediationSwitchTable>[]> {
   return db.selectFrom("remediation_switch").selectAll().orderBy("name").execute();
@@ -113,6 +116,23 @@ export async function setSwitch(
     .onConflict((conflict) => conflict.column("name").doNothing())
     .executeTakeFirst();
   return Number(inserted.numInsertedOrUpdatedRows ?? 0) === 1;
+}
+
+/** Set a switch, or set it anew: who, when and why are those of this call. */
+export async function resetSwitch(
+  db: Querier,
+  name: string,
+  by: string,
+  reason?: string,
+  detail: Record<string, unknown> = {},
+): Promise<void> {
+  await db
+    .insertInto("remediation_switch")
+    .values({ name, set_by: by, reason: reason ?? null, detail: json(detail) })
+    .onConflict((conflict) =>
+      conflict.column("name").doUpdateSet({ set_by: by, set_at: new Date(), reason: reason ?? null, detail: json(detail) }),
+    )
+    .execute();
 }
 
 /** Clear a switch. False when it was not set. */
@@ -182,6 +202,7 @@ export async function createFixAttempt(db: Querier, input: NewFixAttempt): Promi
         preview_only: input.previewOnly ?? false,
         override_cooldown: input.overrideCooldown ?? false,
         run_id: input.runId ?? null,
+        first_run_id: input.runId ?? null,
         state: "requested",
         available_at: input.available ? new Date() : null,
       })
@@ -357,6 +378,8 @@ export async function releaseFix(
 export interface GeneratedFix {
   catalogVersionId: number;
   recipeDigest: string;
+  /** The recipe and its parameters in this repository, as one hash. */
+  fixBasis: string;
   recipeVersion: string;
   baseSha: string;
   hash: string;
@@ -378,7 +401,15 @@ export async function finishFix(
   workerId: string,
   outcome:
     | { state: "verified" | "dry_run"; fix: GeneratedFix; cause: string; reason?: string }
-    | { state: "rejected" | "not_needed" | "failed"; cause: string; reason: string; catalogVersionId?: number; baseSha?: string | null },
+    | {
+        state: "rejected" | "not_needed" | "failed";
+        cause: string;
+        reason: string;
+        catalogVersionId?: number;
+        baseSha?: string | null;
+        recipeDigest?: string;
+        fixBasis?: string;
+      },
   at = new Date(),
 ): Promise<FixAttemptRow | undefined> {
   return db.transaction().execute(async (tx) => {
@@ -398,6 +429,7 @@ export async function finishFix(
       Object.assign(set, {
         catalog_version_id: fix.catalogVersionId,
         recipe_digest: fix.recipeDigest,
+        fix_basis: fix.fixBasis,
         recipe_version: fix.recipeVersion,
         base_sha: fix.baseSha,
         change_set_hash: fix.hash,
@@ -418,6 +450,9 @@ export async function finishFix(
     } else {
       if (outcome.catalogVersionId !== undefined) set.catalog_version_id = outcome.catalogVersionId;
       if (outcome.baseSha !== undefined) set.base_sha = outcome.baseSha;
+      // Kept for a fix that was refused too: the same refusal is not asked for again until one of them changes.
+      if (outcome.recipeDigest !== undefined) set.recipe_digest = outcome.recipeDigest;
+      if (outcome.fixBasis !== undefined) set.fix_basis = outcome.fixBasis;
     }
     return changeFix(tx, id, { from: "generating", to: outcome.state, cause: outcome.cause, reason: outcome.reason ?? null, set, at });
   });

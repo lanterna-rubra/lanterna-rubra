@@ -345,8 +345,42 @@ A fix does not write anything. It records a **change set**, and the engine:
    check itself;
 3. discards it, as a recipe error, unless the check now passes.
 
-Only a verified change set is ever shown, written by `lr fix --apply`, or — from M3 — turned
-into a pull request.
+Only a verified change set is ever shown, written by `lr fix --apply`, or turned into a pull
+request by a server ([Fixes](fixes.md)).
+
+### A fix that a server will deliver
+
+On a server the same fix becomes a pull request in somebody else's repository, opened for
+people who did not ask for it. What makes that go well:
+
+- **Change as little as makes the check pass.** The pull request is reviewed by the
+  repository's owners; a fix that also reformats the file is declined.
+- **Be idempotent.** Applied to content that already complies, change nothing: an empty change
+  is rejected, and that is the right outcome.
+- **Decide from what `ctx` gives.** The fix runs in the sandbox, on a copy of the content. It
+  has no network unless the recipe declares hosts, no clock unless it declares `clock`, and
+  never a token.
+- **Write the title and body for the reviewer.** The title says what the pull request does,
+  behind the installation's prefix. The body is yours; the server puts around it what is wrong
+  (the check's message), why the standard exists (the recipe's description and `docsUrl`), and
+  how to ask for an exemption. A mention (`@someone`) or an issue reference in text from a
+  recipe is made inert before it is posted.
+- **Keep within the limits** of the installation: `remediation.maxFiles`,
+  `remediation.maxChangeSetMb`, `remediation.forbiddenPaths`, and no file under
+  `.github/workflows/` unless the connection allows it.
+
+What gets a fix rejected — it throws, returns no title and body, changes nothing, names a path
+outside the repository, is too large, touches a forbidden path, or leaves the check or one of
+its dependencies failing — is [listed with the outcomes](fixes.md#what-is-checked-before-anything-is-sent).
+A rejected fix is recorded with its reason and nothing is sent. Three rejections in one run,
+with no repository on which the fix held, and the run stops asking for that recipe.
+
+To test one: give every failing case of the recipe's tests `fix: true`, or `fix: { files }`
+with the content you expect ([Testing recipes](#testing-recipes)); use
+`lr fix --recipe <id> --repo <checkout or url>` for the
+diff on a real repository; and, across the estate before anything is opened,
+`lr preview --recipe <id> --ref <branch> --fixes 20`, which says on how many of twenty
+failures the fix holds.
 
 ## Declarative recipes
 
@@ -573,7 +607,9 @@ parents. Without one, `lr run` and `lr fix` use the standard catalog alone.
 | `lr server results <owner>/<name> [--status <status>]…` | A repository's results and score as the server has them. |
 | `lr server fix <owner>/<name> <recipe-id> [--preview] [--wait] [--diff] [--override]` | Ask a server for the [fix](fixes.md) of a failing recipe: one pull request, or — with `--preview` — only the verified change, printed as a diff. |
 | `lr server fixes [--state <state>]… [--recipe <id>] [--repository <owner>/<name>] [--id <n> [--diff]]` | The fixes a server knows of, with their pull requests or the reason they have none; or one of them with its history. |
-| `lr server remediation [status\|pause\|resume] [--reason <text>]` | What a server may write and why not, and the switch that stops every write at once. |
+| `lr server remediation [status\|pause\|resume] [--recipe <id>] [--reason <text>]` | What a server may write and why not, what the next nightly run would open by itself, and the switch that stops every write at once. `resume --recipe <id>` lets a recipe whose auto mode was suspended open pull requests by itself again. |
+| `lr server campaign [list\|show <id>\|start --recipe <id> --rate <n>\|pause <id>\|resume <id>\|cancel <id>]` | Roll the fix of one recipe out to many repositories, so many per run ([Campaigns](fixes.md#campaigns)). With `start`: `--attribute <name>=<value>` and `--exclude <repo>` say which repositories, `--name` what to call it, and `--dry-run` only says what it would cover. |
+| `lr preview --recipe <id> [--ref <ref>] [--sample <n>] [--fixes <n>] [--attribute <name>=<value>]… [--exclude <repo>]… [--no-wait]` | Ask a server to evaluate one recipe from a branch, tag or commit of the control repo across the estate, and report the split and who would newly fail — recording nothing ([Rolling out a standard](policies.md#rolling-out-a-standard)). |
 
 Options shared by `run` and `fix`:
 
@@ -597,7 +633,10 @@ The `lr server` commands talk to a server's [API](api.md). The address comes fro
 the `LR_SERVER_URL` environment variable; the token only from `LR_API_TOKEN`, so that it never
 appears in a command line. `--wait` waits for the run to end and exits with 2 if it failed;
 `lr server results` exits like `lr run`. `lr server fix` exits with 2 when the fix was rejected
-or could not be delivered, and when the server refuses to start one — it says why.
+or could not be delivered, and when the server refuses to start one — it says why. `lr preview`
+is a server command too, although it is not spelled `lr server`: it needs the ref at the
+control repo, and exits with 2 when the preview could not be made — no such ref, no such
+recipe, a catalog that is not valid. What exists only on a laptop is tried with `lr run`.
 
 With `--repo <url>`, `GITHUB_TOKEN` (or `GH_TOKEN`) is sent to `github.com` only. For a GitHub
 Enterprise Server, name its API in `LR_GITHUB_API_URL`. A token that cannot read the

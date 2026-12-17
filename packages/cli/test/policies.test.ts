@@ -325,7 +325,11 @@ describe("lr validate with policies and exemptions", () => {
     });
     const result = await lr(["validate"], root);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("14 from the standard catalog; 1 policy, 1 exemption, 1 warning.");
+    expect(result.stdout).toContain("14 from the standard catalog; 1 policy, 1 exemption, 2 warnings.");
+    // CMD4: auto mode for a recipe that has no fix opens nothing, and whoever wrote it should know.
+    expect(result.stderr).toMatch(
+      /warning\s+policies\/all\.yml: policy "all" sets fix mode auto for recipe "has-license", which has no fix: nothing will be opened for it/,
+    );
     // `has-readme` is not mentioned either, but an applied recipe depends on it: that is not an oversight.
     expect(result.stderr).toMatch(/warning\s+recipes\/has-notes\.yml: no policy mentions recipe "has-notes"/);
     expect(result.stderr).not.toContain('"has-readme"');

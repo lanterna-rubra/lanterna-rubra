@@ -14,6 +14,7 @@ import {
   fixEvents,
   FixInProgressError,
   getFixAttempt,
+  isSwitched,
   leaseHolder,
   liveAttempt,
   PAUSE_SWITCH,
@@ -24,6 +25,8 @@ import {
 } from "@lanterna-rubra/store";
 import { sql } from "kysely";
 
+import { resumeRecipe, suspensions } from "../breaker.ts";
+import { choose, connectionModes, findCandidates, usedBy } from "../candidates.ts";
 import { type FixRefusal, whyNotFixable } from "../fixes.ts";
 import { repoInfoFromRow } from "../plan.ts";
 import { actorOf, ApiError, decodeCursor, ofRepository, paged, type Route, route } from "./route.ts";
@@ -231,6 +234,18 @@ async function propose(db: Db, subject: Subject, repositoryId: number, recipeId:
   }
 }
 
+/** Remediation in short, for `/status`: whether anything can be written, and whether something stops it. */
+export async function remediationStanding(db: Db): Promise<{ writable: boolean; paused: boolean; dryRun: boolean }> {
+  const remediation = (await activePlan(db))?.config.remediation;
+  const running = await remediatorRunning(db);
+  const connections = await db.selectFrom("connection").selectAll().where("removed_at", "is", null).execute();
+  return {
+    writable: connections.some((connection) => effectiveMode(connection, running).mode === "read-write"),
+    paused: (remediation?.paused ?? false) || (await isSwitched(db, PAUSE_SWITCH)),
+    dryRun: remediation?.dryRun ?? false,
+  };
+}
+
 export const fixRoutes: Route[] = [
   route({
     method: "post",
@@ -257,15 +272,16 @@ export const fixRoutes: Route[] = [
     query: s.fixQuery,
     response: s.page(s.fix),
     async handler({ db, query }) {
-      const before = decodeCursor<number>(query.cursor);
+      const from = decodeCursor<number>(query.cursor);
+      const oldest = query.order === "oldest";
       let select = db
         .selectFrom("fix_attempt")
         .innerJoin("repository", "repository.id", "fix_attempt.repository_id")
         .selectAll("fix_attempt")
         .select("repository.full_name")
-        .orderBy("fix_attempt.id", "desc")
+        .orderBy("fix_attempt.id", oldest ? "asc" : "desc")
         .limit(query.limit + 1);
-      if (before !== undefined) select = select.where("fix_attempt.id", "<", before);
+      if (from !== undefined) select = select.where("fix_attempt.id", oldest ? ">" : "<", from);
       if (query.state !== undefined) select = select.where("fix_attempt.state", "in", query.state);
       if (query.recipe !== undefined) select = select.where("fix_attempt.recipe_id", "=", query.recipe);
       if (query.repositoryId !== undefined) select = select.where("fix_attempt.repository_id", "=", query.repositoryId);
@@ -376,6 +392,12 @@ export const fixRoutes: Route[] = [
     permission: "status:read",
     resource: "installation",
     response: s.remediationStatus,
+    // The forecast names repositories: only those the subject may see. The counts stay whole.
+    async redact(result: { next: { first: Array<{ repositoryId: number }> } }, allowed) {
+      const first = [];
+      for (const item of result.next.first) if (await allowed({ type: "repository", id: String(item.repositoryId) })) first.push(item);
+      return { ...result, next: { ...result.next, first } };
+    },
     async handler({ db }) {
       const active = await activePlan(db);
       const running = await remediatorRunning(db);
@@ -387,6 +409,46 @@ export const fixRoutes: Route[] = [
         .groupBy("state")
         .execute();
       const remediation = active?.config.remediation;
+      const suspended = await suspensions(db);
+      const campaigns = await db.selectFrom("campaign").selectAll().where("state", "in", ["active", "paused"]).orderBy("id").execute();
+      const live = campaigns.filter((campaign) => campaign.state === "active");
+      // What the next night would do, by the function the night itself uses.
+      const next = {
+        candidates: 0,
+        wouldOpen: 0,
+        held: { run: 0, recipe: 0, repository: 0, campaignRate: 0, stopped: 0 },
+        not: {},
+        first: [] as unknown[],
+      };
+      if (active && remediation) {
+        const list = await findCandidates(db, {
+          plan: active.plan,
+          config: active.config,
+          modes: await connectionModes(db),
+          campaigns: live,
+          suspended: new Set(suspended.map((item) => item.recipeId)),
+          now: new Date(),
+        });
+        const choice = choose(
+          list.candidates,
+          await usedBy(db, -1),
+          remediation,
+          new Map(live.map((campaign) => [campaign.id, campaign.rate])),
+        );
+        Object.assign(next, {
+          candidates: list.candidates.length,
+          wouldOpen: choice.chosen.length,
+          held: choice.held,
+          not: list.not,
+          first: choice.chosen.slice(0, 20).map((item) => ({
+            repositoryId: item.repositoryId,
+            repository: item.repository,
+            recipeId: item.recipeId,
+            origin: item.origin,
+            ...(item.campaignId === undefined ? {} : { campaignId: Number(item.campaignId) }),
+          })),
+        });
+      }
       return {
         remediator: { leader: (await leaseHolder(db, REMEDIATOR_LEASE)) ?? null },
         paused: paused !== undefined || (remediation?.paused ?? false),
@@ -411,8 +473,13 @@ export const fixRoutes: Route[] = [
           maxNewPerRun: remediation?.maxNewPerRun ?? 50,
           maxNewPerRecipePerRun: remediation?.maxNewPerRecipePerRun ?? 20,
           declineCooldownDays: remediation?.declineCooldownDays ?? 30,
+          declineThreshold: remediation?.declineThreshold ?? 0.3,
+          declineMinSample: remediation?.declineMinSample ?? 10,
         },
         fixes: Object.fromEntries(states.map((row) => [row.state, Number(row.count)])),
+        suspended,
+        next,
+        campaigns: { active: live.length, paused: campaigns.length - live.length },
       };
     },
   }),
@@ -458,6 +525,82 @@ export const fixRoutes: Route[] = [
         await audit(tx, { actor, action: "remediation.resume", resourceType: "installation", detail: { changed } });
         return { paused: byConfiguration, changed };
       });
+    },
+  }),
+
+  route({
+    method: "get",
+    path: "/recipes/{id}/fixes",
+    summary: "What became of a recipe's fixes: the funnel, whether auto mode is suspended, and its campaigns",
+    tag: "Fixes",
+    permission: "fixes:read",
+    resource: "recipe",
+    params: s.recipeIdParam,
+    response: s.recipeFixes,
+    async handler({ db, params }) {
+      const known = await db.selectFrom("recipe").select("id").where("id", "=", params.id).executeTakeFirst();
+      if (!known) throw new ApiError(404, "not_found", `Recipe "${params.id}" does not exist`);
+      const active = await activePlan(db);
+      const states = await db
+        .selectFrom("fix_attempt")
+        .select(["state", (eb) => eb.fn.countAll<number>().as("count")])
+        .where("recipe_id", "=", params.id)
+        .where("preview_only", "=", false)
+        .groupBy("state")
+        .execute();
+      const byState = Object.fromEntries(states.map((row) => [row.state, Number(row.count)]));
+      const totals = await sql<{ opened: number; seconds: number | null; merged30: number; declined30: number }>`
+        select count(*) filter (where opened_at is not null)::int as opened,
+          avg(extract(epoch from merged_at - opened_at)) filter (where state = 'merged')::float8 as seconds,
+          count(*) filter (where state = 'merged' and ended_at >= now() - interval '30 days')::int as merged30,
+          count(*) filter (where state = 'declined' and ended_at >= now() - interval '30 days')::int as declined30
+        from fix_attempt where recipe_id = ${params.id} and not preview_only`.execute(db);
+      const fixed = await sql<{ ours: number; otherwise: number }>`
+        select count(*) filter (where fixed_by_attempt_id is not null)::int as ours,
+          count(*) filter (where fixed_by_attempt_id is null)::int as otherwise
+        from finding where recipe_id = ${params.id} and close_reason = 'fixed'`.execute(db);
+      const merged = byState.merged ?? 0;
+      const declined = byState.declined ?? 0;
+      const suspended = (await suspensions(db)).find((item) => item.recipeId === params.id);
+      const campaigns = await db
+        .selectFrom("campaign")
+        .select(["id", "name", "state", "rate"])
+        .where("recipe_id", "=", params.id)
+        .orderBy("id", "desc")
+        .execute();
+      return {
+        recipeId: params.id,
+        hasFix: active?.plan.byId.get(params.id)?.manifest.hasFix ?? false,
+        byState,
+        opened: totals.rows[0]?.opened ?? 0,
+        merged,
+        declined,
+        open: byState.open ?? 0,
+        rejected: byState.rejected ?? 0,
+        mergeRate: merged + declined > 0 ? merged / (merged + declined) : null,
+        meanSecondsToMerge: totals.rows[0]?.seconds ?? null,
+        fixedByPullRequest: fixed.rows[0]?.ours ?? 0,
+        fixedOtherwise: fixed.rows[0]?.otherwise ?? 0,
+        lastThirtyDays: { merged: totals.rows[0]?.merged30 ?? 0, declined: totals.rows[0]?.declined30 ?? 0 },
+        suspended: suspended ? { by: suspended.by, at: suspended.at, reason: suspended.reason } : null,
+        campaigns: campaigns.map((row) => ({ ...row, id: Number(row.id) })),
+      };
+    },
+  }),
+
+  route({
+    method: "post",
+    path: "/remediation/recipes/{id}/resume",
+    summary: "Let a recipe open pull requests by itself again, after too many of them were declined",
+    tag: "Fixes",
+    permission: "remediation:control",
+    resource: "installation",
+    params: s.recipeIdParam,
+    body: s.pauseBody,
+    response: s.recipeResume,
+    async handler({ db, subject, params, body }) {
+      const changed = await resumeRecipe(db, params.id, actorOf(subject), body.reason ?? "Resumed by an operator.");
+      return { recipeId: params.id, changed };
     },
   }),
 ];

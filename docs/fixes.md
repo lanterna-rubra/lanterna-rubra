@@ -8,24 +8,34 @@ A fix is never trusted. Before anything is sent, the engine applies the change t
 repository's content and runs the check again, and every check the recipe depends on. Only a
 change after which all of them pass is delivered ([what is checked](#what-is-checked-before-anything-is-sent)).
 
-- [What this version does](#what-this-version-does)
+- [Who asks for a fix](#who-asks-for-a-fix)
 - [From a read-only installation to the first pull request](#from-a-read-only-installation-to-the-first-pull-request)
 - [Asking for a fix](#asking-for-a-fix) · [When it cannot be asked for](#when-it-cannot-be-asked-for)
 - [The pull request](#the-pull-request) · [What happens to it afterwards](#what-happens-to-it-afterwards)
+- [Auto mode](#auto-mode) · [When people keep saying no](#when-people-keep-saying-no)
+- [Campaigns](#campaigns) · [From a first fix to a first campaign](#from-a-first-fix-to-a-first-campaign)
+- [What the figures say](#what-the-figures-say)
 - [Stopping everything](#stopping-everything) · [Limits](#limits)
 - [Who can write](#who-can-write) · [What it never does](#what-it-never-does) ·
-  [What is not built yet](#what-is-not-built-yet)
+  [What is not built](#what-is-not-built)
 
-## What this version does
+To write a fix, see [the reference](reference.md#fixes). To try a recipe on the whole estate
+before it counts, see [Rolling out a standard](policies.md#rolling-out-a-standard).
 
-A person asks for the fix of one failing recipe in one repository — in the web UI, with
-`lr server fix`, or through the [API](api.md) — and gets a pull request, or only the change as
-a diff. Every night the server looks at the pull requests it opened and follows what people did
-with them.
+## Who asks for a fix
 
-Nothing is opened by itself yet: `fix.mode: auto` in a [policy](policies.md) and campaigns
-across many repositories come with the rest of this milestone
-([what is not built yet](#what-is-not-built-yet)).
+- **A person**, for one failing recipe in one repository — in the web UI, with
+  `lr server fix`, or through the [API](api.md) — and gets a pull request, or only the change
+  as a diff ([Asking for a fix](#asking-for-a-fix)).
+- **A policy.** Where a [policy](policies.md) says `fix.mode: auto` for a recipe, every nightly
+  run opens pull requests for repositories that fail it, within limits
+  ([Auto mode](#auto-mode)).
+- **A campaign.** An operator rolls the fix of one recipe out to the repositories a selector
+  covers, so many in every run ([Campaigns](#campaigns)).
+
+Whoever asked, it is the same fix, checked the same way and delivered as the same pull
+request, and in every run the server reads the pull requests it opened and follows what people
+did with them.
 
 ## From a read-only installation to the first pull request
 
@@ -78,6 +88,15 @@ declared, a permission not granted, no remediator running.
 **A first week.** Set `remediation.dryRun: true`. Everything happens except delivery: fixes
 are generated, checked, stored and shown as diffs, and no request that changes anything is
 made. When what they show is what you expect, turn it off.
+
+**Policies that already say `auto`.** A policy could say `fix.mode: auto` before the engine
+acted on it. From the first night on which a connection can be written to, it is acted on. So
+before making a connection read-write, look at what that night would open:
+`lr server remediation` and the **Remediation** page say it while the installation is still
+read-only — how many pull requests would be opened by themselves, were the connection
+read-write — and, once it is, which repositories the next run takes first and what each limit
+holds back. Set the policy to `manual` first if the answer is not what you want, or begin in
+dry-run mode, in which the night generates them and delivers nothing.
 
 ## Asking for a fix
 
@@ -176,6 +195,122 @@ In every run the server reads the state of its open pull requests, in batches.
 | **The recipe changed**, or the pull request can no longer be merged | The fix is generated again on the current head and the same pull request is updated in place, with a comment. A base branch that merely moved is left alone. |
 | **The repository** was archived, deleted or left the scope | The fix ends as *abandoned*. Nothing is written. |
 
+## Auto mode
+
+A policy entry says how the fix of a recipe is used where the policy applies:
+
+| `fix.mode` | |
+|---|---|
+| `manual` — the default | A person may ask for the fix. Nothing is opened by itself. |
+| `auto` | Every nightly run opens pull requests for repositories that fail the recipe. A person may ask as well. |
+| `disabled` | Nobody can ask, no campaign covers the recipe there, and a pull request that is open for it is closed. |
+
+**Who gets one.** A nightly run — `incremental` or `full` — opens a pull request for a
+repository and a recipe when all of this holds: the recipe fails there and is not exempt; its
+fix mode is `auto`, or an active campaign covers the pair; the connection can be written to; no
+fix for the pair is under way and none of its pull requests is open; no cool-down runs after a
+declined one; and the last attempt did not already show that another would do no better. A fix
+that was rejected is not tried again until the repository's head or the recipe changes, and a
+pull request that was merged without making the check pass is not followed by a second one.
+
+**In which order.** By severity, critical first; enforced before advisory; the oldest finding
+first; then by name. The order is the same every time, so it can be said beforehand:
+`lr server remediation` and the **Remediation** page show what the next run would open and
+what each limit would hold back.
+
+**How many.** [The limits](#limits) of a run: `maxNewPerRun` in all, `maxNewPerRecipePerRun`
+of one recipe, and `maxOpenPerRepository` open in one repository at a time. What does not fit
+waits for the next run, in the same order. A pull request of an earlier night that is merged
+or generated again tonight takes nothing from what tonight may open.
+
+**A fix that does not hold is not tried everywhere.** A run tries the fix of a recipe on three
+repositories before it asks for more. When all three are rejected — the check still fails
+after the change, say — the run stops asking for that recipe and says so in its `remediate`
+stage; the recipe's page counts the rejections. No other recipe is affected, and none of them
+loses a place to it.
+
+**Dry-run mode** holds here as everywhere: with `remediation.dryRun: true` the fixes a night
+would open are generated, checked and kept as diffs, and no request that changes anything is
+made.
+
+### When people keep saying no
+
+A recipe whose pull requests are closed without merging more often than
+`remediation.declineThreshold` — of those decided in the last thirty days, once at least
+`remediation.declineMinSample` were — has its auto mode **suspended**. The run that notices
+says so, the Remediation page and the recipe's page show it with the figures, and the audit log
+records it. Nothing else changes: pull requests that are open stay open, a person can still ask
+for the fix, a campaign still covers it, and no other recipe is touched.
+
+It opens pull requests by itself again when an operator says so — **Resume auto mode** on
+either page, `lr server remediation resume --recipe <id> --reason "…"`, or
+`POST /remediation/recipes/{id}/resume` — or when the recipe changes: a new version is another
+fix. What was declined before is not counted against it a second time.
+
+## Campaigns
+
+A campaign rolls the fix of one recipe out to the repositories a selector covers, at a rate:
+so many new pull requests in every run. The selector is the one a [policy](policies.md) has —
+attributes that must all hold, and repositories left out by name. The recipe's fix mode does
+not have to be `auto`: a campaign is how a fix is rolled out on purpose, once.
+
+First ask what it would cover. Nothing is begun:
+
+```console
+$ lr server campaign start --recipe license-exists --rate 10 --attribute tier=1 --dry-run
+A campaign for license-exists over tier=1 would cover 212 repositories.
+  64 fail the recipe now; a pull request could be opened for 61 of them.
+Nothing was begun.
+```
+
+Then begin it — with the same command without `--dry-run`, or on the recipe's page in the web
+UI, which asks for the same things and shows the same figures before its button can be
+pressed. It opens its first pull requests at once, in a run of its own kind, `campaign`, and
+more in every nightly run, in [the order](#auto-mode) and within [the limits](#limits) of any
+run. `lr server campaign show <id>` and the campaign's page say how far it is: covered,
+opened, merged, declined, open, rejected, remaining — and the same day by day.
+
+| | |
+|---|---|
+| **Pause**, **resume** | A paused campaign opens nothing; resumed, it goes on at once. |
+| **Cancel** | It opens nothing more, for good. |
+| **Complete** | The engine ends it when no repository it covers is left to open a pull request for: each has one, has passed, or has decided otherwise. A repository whose pull request was declined is not asked again by the campaign. |
+
+None of these closes a pull request that is open, and each is in the audit log with who and
+why. The recipes a campaign opened pull requests for are followed like any others, also after
+it ended.
+
+On an installation that cannot write, a campaign can be begun and waits; it opens nothing.
+
+## From a first fix to a first campaign
+
+1. Make the installation able to write, in dry-run mode
+   ([above](#from-a-read-only-installation-to-the-first-pull-request)).
+2. Ask for one fix, and read its diff: **Show the change first**, or
+   `lr server fix <repository> <recipe> --preview`.
+3. Turn dry-run mode off. Ask for the same fix again; review the pull request as its owners
+   will see it — title, body, the commit marked *Verified* — and merge it. The next run closes
+   the finding, and says that this pull request fixed it.
+4. Ask what a campaign would cover (`--dry-run`), and begin it at a rate its reviewers can
+   keep up with. Watch the first run's pull requests before the night opens more: a campaign
+   can be paused at any time.
+5. When the merge rate says the fix is wanted, set the recipe's `fix.mode` to `auto` in the
+   policy, so that repositories that fail it later get the pull request without anybody
+   asking.
+
+## What the figures say
+
+| Where | What |
+|---|---|
+| **Overview**, a group's page | Pull requests of ours over the period shown: opened, merged — and their share of those decided — declined, open now, findings fixed by one of them, and the mean time from opening to merging. From the snapshot of each day, per group. |
+| **A recipe's page**, `GET /recipes/{id}/fixes` | What became of the recipe's fixes: opened, merged, declined, open, rejected; the merge rate; findings fixed by a pull request and fixed otherwise; whether its auto mode is suspended; its campaigns. |
+| **Fixes** `/fixes`, `lr server fixes` | Every fix, by state, recipe and age — and the pull requests that have been open longest. |
+| **Findings** | Whether a finding has a fix, the state of its fix, whether its pull request was declined and until when nothing is proposed again, and — once closed — which pull request fixed it. Filters: `fixAvailable`, `declined`. |
+| **A run** | In `health.remediation`: what reading the open pull requests found, what the run opened by itself and for whom, and what each limit held back ([Operations](operations.md#remediation)). |
+
+A pull request is merged or declined when a person decides; a day's figures are written by
+the run of that day. Both are therefore counted on the day the engine learned of them.
+
 ## Stopping everything
 
 Two switches, either of which stops every write to every repository at once — also for work
@@ -191,18 +326,30 @@ A pause declared in the control repo can only be lifted there.
 
 ## Limits
 
-All in the `remediation` section of [`lanterna-rubra.yml`](configuration.md):
-`maxOpenPerRepository`, `maxFiles`, `maxChangeSetMb`, `forbiddenPaths`, `declineCooldownDays`,
-`titlePrefix`, `exemptionHelp`, `labels`, `dryRun`, `paused`. The limits per run
-(`maxNewPerRun`, `maxNewPerRecipePerRun`) and the decline threshold are read and validated now
-and take effect with auto mode.
+All in the `remediation` section of [`lanterna-rubra.yml`](configuration.md), with their
+defaults:
+
+| Setting | Default | |
+|---|---|---|
+| `maxOpenPerRepository` | 3 | Open pull requests of ours in one repository, whoever asked. |
+| `maxNewPerRun` | 50 | New pull requests one run opens by itself, for `auto` and campaigns together. |
+| `maxNewPerRecipePerRun` | 20 | … of one recipe. |
+| A campaign's rate | — | … for that campaign. |
+| `declineCooldownDays` | 30 | After a pull request was closed without merging: how long nothing is proposed by itself for that finding. |
+| `declineThreshold`, `declineMinSample` | 0.3, 10 | [When auto mode is suspended](#when-people-keep-saying-no) for a recipe. |
+| `maxFiles`, `maxChangeSetMb`, `forbiddenPaths` | 100, 1, none | What one fix may change. |
+| `dryRun`, `paused` | off | Deliver nothing; write nothing at all. |
+
+A fix a person asks for is not counted against the limits of a run.
 
 **Workflow files.** A fix may change files under `.github/workflows/` only where the connection
 says `allowWorkflows: true` **and** the App was granted *Workflows: Read and write*. Otherwise
 such a fix is rejected before anything is sent.
 
-Requests that create content are paced per connection, well under the limits GitHub documents
-for them, apart from the pace of reading.
+Requests that create content are paced per connection, under the limits GitHub documents for
+them and apart from the pace of reading: 60 a minute and 400 an hour by default
+(`LR_WRITE_REQUESTS_PER_MINUTE`, `LR_WRITE_REQUESTS_PER_HOUR`). A delivery is at least four of
+them, so a run that opens fifty pull requests takes a few minutes for that alone.
 
 ## Who can write
 
@@ -233,16 +380,11 @@ With write access, whatever the mode and whatever a recipe says:
 - **Deliver a change it did not check,** or one made on another commit than the one its
   pull request starts from.
 
-## What is not built yet
+## What is not built
 
-- **Auto mode and campaigns.** `fix.mode: auto` is recorded and opens nothing. The limits per
-  run and the breaker for recipes whose pull requests are often declined come with it.
-- **`lr preview`**: evaluating a recipe from a branch of the control repo across the estate
-  without recording anything.
-- **Figures**: pull requests opened, merged and declined per recipe and per group, in the
-  snapshots and on the overview. A fixes page across all repositories and a remediation page
-  in the web UI; today there is a repository's own list, `lr server fixes` and
-  `lr server remediation`.
-- **A change of parameters** in a policy does not yet update an open pull request; a new
-  version of the recipe does.
+- **Fixes that span repositories**, and pull requests that depend on one another: every fix is
+  one pull request in one repository.
+- **Reviewers and assignees.** A pull request is opened and labelled; who reviews it is the
+  repository's own matter — its CODEOWNERS, its rules.
+- **Scheduling by time of day or by team.** A campaign has a rate per run; a run is a night.
 - Moves are delivered as a deletion and an addition.

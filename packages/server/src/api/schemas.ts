@@ -114,6 +114,10 @@ const statusCounts = z.record(z.string(), z.number().int()).describe("Number of 
 export const repositoryDetail = repository.extend({
   settings: z.record(z.string(), z.unknown()).describe("The normalized settings snapshot recipes read."),
   results: statusCounts,
+  openPullRequests: z
+    .number()
+    .int()
+    .describe("Pull requests of the engine's that are open there. `GET /fixes?repositoryId=…&state=open` lists them."),
 });
 
 export const result = z.object({
@@ -216,14 +220,36 @@ export const catalogVersionDetail = catalogVersion.extend({
   recipeDigests: z.array(z.object({ id: z.string(), digest: z.string(), version: z.string(), kind: z.string(), origin: z.string() })),
 });
 
-export const RUN_KINDS = ["incremental", "full", "rescan", "recipe", "fix"] as const;
+export const FIX_STATE_NAMES = [
+  "requested",
+  "generating",
+  "verified",
+  "delivering",
+  "open",
+  "merged",
+  "declined",
+  "obsolete",
+  "rejected",
+  "not_needed",
+  "failed",
+  "abandoned",
+  "dry_run",
+] as const;
+
+export const RUN_KINDS = ["incremental", "full", "rescan", "recipe", "fix", "campaign", "preview"] as const;
 export const run = z.object({
   id: z.number().int(),
   kind: z.enum(RUN_KINDS),
   status: z.enum(["pending", "running", "completed", "failed", "skipped"]),
   trigger: z.enum(["schedule", "api", "startup"]),
   requestedBy: z.string().nullable(),
-  params: z.object({ repositoryId: z.number().optional(), recipeId: z.string().optional(), fixAttemptId: z.number().optional() }),
+  params: z.object({
+    repositoryId: z.number().optional(),
+    recipeId: z.string().optional(),
+    fixAttemptId: z.number().optional(),
+    campaignId: z.number().optional(),
+    previewId: z.number().optional(),
+  }),
   catalogVersionId: z.number().int().nullable(),
   stage: z.string().nullable().describe("The stage in progress, or the one that failed."),
   stages: z.record(
@@ -316,6 +342,13 @@ export const serverStatus = z.object({
   repositories: z.object({ total: z.number().int(), inScope: z.number().int(), excluded: z.record(z.string(), z.number().int()) }),
   currentRun: run.nullable(),
   lastFinishedRun: run.nullable(),
+  remediation: z
+    .object({
+      writable: z.boolean().describe("Whether any connection is read-write in effect."),
+      paused: z.boolean(),
+      dryRun: z.boolean(),
+    })
+    .describe("In short. `GET /remediation` has the whole of it."),
 });
 
 export const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -443,6 +476,19 @@ const metrics = z.object({
   ages: z.array(z.number().int()).describe("Open findings by age in days: up to 7, up to 30, up to 90, older."),
   exempt: z.number().int(),
   exemptDays: z.number().describe("Days the exempt results have been exempt, summed over `exempt`."),
+  fixes: z
+    .object({
+      opened: z.number().int().describe("Pull requests opened that day."),
+      merged: z.number().int().describe("Merged that day. The merge rate of a period is `merged` over `merged` + `declined`."),
+      declined: z.number().int().describe("Closed without merging by somebody else than the engine, that day."),
+      open: z.number().int().describe("Open at the end of the day."),
+      mergeSeconds: z.number().describe("From opening to merging, summed over `merged`. Time to merge is this over `merged`."),
+      fixedByPullRequest: z
+        .number()
+        .int()
+        .describe("Of `fixed`: findings that closed after a pull request of the engine's was merged. The rest were fixed otherwise."),
+    })
+    .describe("The pull requests of the engine, of enforced and advisory recipes alike. All zero before an installation writes."),
 });
 
 export const repositoryDay = z.object({
@@ -528,6 +574,23 @@ export const finding = z.object({
     .describe("Why it ended. `not_applied`: no policy applies the recipe there any more."),
   ageDays: z.number().int().describe("Days it has been, or was, open."),
   message: z.string().nullable().describe("What the recipe says now. Null once the finding is closed."),
+  fixAvailable: z
+    .boolean()
+    .describe("The recipe has a fix in the active catalog. Whether it may be proposed here is asked of the fix operation."),
+  fix: z
+    .object({
+      id: z.number().int(),
+      state: z.enum(FIX_STATE_NAMES),
+      origin: z.enum(["person", "auto", "campaign"]),
+      pullRequest: z.object({ number: z.number().int(), url: z.string() }).nullable(),
+    })
+    .nullable()
+    .describe("The latest fix asked for this finding, whatever became of it."),
+  declinedUntil: nullableTimestamp.describe("A pull request for it was declined; nothing is proposed by itself before then."),
+  fixedByPullRequest: z
+    .object({ fixId: z.number().int(), number: z.number().int(), url: z.string() })
+    .nullable()
+    .describe("It closed as fixed after this pull request of the engine's was merged."),
 });
 
 export const findingQuery = z.object({
@@ -544,6 +607,11 @@ export const findingQuery = z.object({
   minAgeDays: z.coerce.number().int().min(0).optional().describe("Only findings open at least this long."),
   maxAgeDays: z.coerce.number().int().min(0).optional(),
   attribute: many.optional().describe("`name:value`. Only findings of repositories whose attribute has that value."),
+  fixAvailable: z.enum(["true", "false"]).optional().describe("Only findings of recipes that have, or have not, a fix."),
+  declined: z
+    .enum(["true", "false"])
+    .optional()
+    .describe("Only findings whose pull request was declined and whose cool-down still runs — or the others."),
 });
 
 export const findingSummaryQuery = findingQuery.omit({ limit: true, cursor: true });
@@ -578,22 +646,6 @@ export const createRunBody = z.object({
 // ---------------------------------------------------------------------------------------------
 // Fixes
 // ---------------------------------------------------------------------------------------------
-
-export const FIX_STATE_NAMES = [
-  "requested",
-  "generating",
-  "verified",
-  "delivering",
-  "open",
-  "merged",
-  "declined",
-  "obsolete",
-  "rejected",
-  "not_needed",
-  "failed",
-  "abandoned",
-  "dry_run",
-] as const;
 
 export const fix = z.object({
   id: z.number().int(),
@@ -665,6 +717,7 @@ export const fixQuery = z.object({
   recipe: z.string().optional(),
   repositoryId: z.coerce.number().int().optional(),
   olderThanDays: z.coerce.number().int().min(0).optional().describe("Only fixes asked for at least this many days ago."),
+  order: z.enum(["newest", "oldest"]).default("newest").describe("`oldest`: the fix asked for longest ago first."),
 });
 
 export const fixParams = z.object({ id: z.coerce.number().int().positive(), recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) });
@@ -715,9 +768,208 @@ export const remediationStatus = z.object({
     maxNewPerRun: z.number().int(),
     maxNewPerRecipePerRun: z.number().int(),
     declineCooldownDays: z.number().int(),
+    declineThreshold: z.number(),
+    declineMinSample: z.number().int(),
   }),
   fixes: z.record(z.string(), z.number().int()).describe("Fixes by state."),
+  suspended: z
+    .array(
+      z.object({
+        recipeId: z.string(),
+        by: z.string().describe("`breaker` when the engine did it."),
+        at: timestamp,
+        reason: z.string().nullable(),
+        declined: z.number().int().optional(),
+        decided: z.number().int().optional(),
+      }),
+    )
+    .describe("Recipes whose `auto` is suspended: none of their pull requests is opened by itself."),
+  next: z
+    .object({
+      candidates: z.number().int().describe("Failing pairs a pull request would be opened for by itself, were there no limits."),
+      wouldOpen: z.number().int().describe("How many of them the next run takes, as the limits stand."),
+      held: z.object({
+        run: z.number().int(),
+        recipe: z.number().int(),
+        repository: z.number().int(),
+        campaignRate: z.number().int(),
+        stopped: z.number().int(),
+      }),
+      not: z.record(z.string(), z.number().int()).describe("Failing pairs with a fix that are not candidates, by why."),
+      first: z
+        .array(
+          z.object({
+            repositoryId: z.number().int(),
+            repository: z.string(),
+            recipeId: z.string(),
+            origin: z.enum(["auto", "campaign"]),
+            campaignId: z.number().int().optional(),
+          }),
+        )
+        .describe("The first of what the next run takes, in the order it takes them."),
+    })
+    .describe("What the next nightly run would open by itself, said before it does."),
+  campaigns: z.object({ active: z.number().int(), paused: z.number().int() }),
 });
+
+export const CAMPAIGN_STATES = ["active", "paused", "completed", "cancelled"] as const;
+const campaignCounts = z.object({
+  opened: z.number().int().describe("Pull requests it opened, whatever became of them."),
+  merged: z.number().int(),
+  declined: z.number().int(),
+  open: z.number().int(),
+  rejected: z.number().int().describe("Fixes that did not hold in a repository, and were not delivered."),
+  other: z.number().int().describe("Fixes that ended otherwise without a pull request."),
+  underWay: z.number().int(),
+  dryRun: z.number().int(),
+});
+export const campaign = z.object({
+  id: z.number().int(),
+  recipeId: z.string(),
+  name: z.string().nullable(),
+  selector,
+  rate: z.number().int().describe("New pull requests per run."),
+  state: z.enum(CAMPAIGN_STATES),
+  createdBy: z.string(),
+  createdAt: timestamp,
+  changedBy: z.string().nullable(),
+  changedAt: nullableTimestamp,
+  reason: z.string().nullable(),
+  endedAt: nullableTimestamp,
+  counts: campaignCounts,
+});
+export const campaignDetail = campaign.extend({
+  covered: z.number().int().describe("Repositories its selector matches where the recipe is applied and its fix is allowed."),
+  failing: z.number().int().describe("Those of them that fail the recipe now."),
+  remaining: z.number().int().describe("Failing repositories it covers that have no pull request and have not decided otherwise."),
+  days: z.array(
+    z.object({
+      day: z.string(),
+      opened: z.number().int(),
+      merged: z.number().int(),
+      declined: z.number().int(),
+      rejected: z.number().int(),
+    }),
+  ),
+  runId: z.number().int().nullable().describe("The run that began it, when this answers the request that did."),
+});
+export const campaignQuery = z.object({
+  state: many.pipe(z.array(z.enum(CAMPAIGN_STATES))).optional(),
+  recipe: z.string().optional(),
+});
+export const newCampaignBody = z.object({
+  recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  name: z.string().max(120).optional(),
+  selector: selector.default({}),
+  rate: z.number().int().min(1).max(500).describe("New pull requests per run."),
+});
+export const coverageBody = z.object({ recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/), selector: selector.default({}) });
+export const coverageAnswer = z.object({
+  recipeId: z.string(),
+  covered: z.number().int(),
+  failing: z.number().int(),
+  candidates: z.number().int().describe("Failing repositories a pull request could be opened for now."),
+});
+export const recipeFixes = z.object({
+  recipeId: z.string(),
+  hasFix: z.boolean(),
+  byState: z.record(z.string(), z.number().int()).describe("Every fix asked of the recipe, by the state it is in."),
+  opened: z.number().int().describe("Pull requests opened, ever."),
+  merged: z.number().int(),
+  declined: z.number().int(),
+  open: z.number().int(),
+  rejected: z.number().int().describe("Fixes that did not hold, and were not delivered."),
+  mergeRate: z.number().nullable().describe("Merged ÷ (merged + declined). Null before any was decided."),
+  meanSecondsToMerge: z.number().nullable(),
+  fixedByPullRequest: z
+    .number()
+    .int()
+    .describe("Findings of the recipe that closed as fixed after a pull request of the engine's was merged."),
+  fixedOtherwise: z.number().int().describe("Findings of the recipe that closed as fixed without one."),
+  lastThirtyDays: z.object({ merged: z.number().int(), declined: z.number().int() }).describe("What the breaker for auto mode looks at."),
+  suspended: z
+    .object({ by: z.string(), at: timestamp, reason: z.string().nullable() })
+    .nullable()
+    .describe("Auto mode is suspended for the recipe: none of its pull requests is opened by itself."),
+  campaigns: z.array(
+    z.object({ id: z.number().int(), name: z.string().nullable(), state: z.enum(CAMPAIGN_STATES), rate: z.number().int() }),
+  ),
+});
+
+export const PREVIEW_STATUSES = ["pending", "running", "completed", "failed"] as const;
+const previewReport = z.object({
+  recipeId: z.string(),
+  ref: z.string(),
+  commit: z.string().nullable(),
+  catalogVersionId: z.number().int(),
+  recipe: z.object({
+    title: z.string(),
+    severity: z.string(),
+    version: z.string(),
+    hasFix: z.boolean(),
+    isNew: z.boolean().describe("The active catalog has no recipe of this id."),
+    changed: z.boolean().describe("The active catalog has it, and not as it is at the ref."),
+  }),
+  repositories: z.object({
+    inScope: z.number().int(),
+    applied: z.number().int().describe("Repositories the policies at the ref apply the recipe to, of those asked about."),
+    evaluated: z.number().int(),
+    failed: z.number().int().describe("Repositories whose evaluation was given up. They have no result."),
+    sampled: z.boolean(),
+  }),
+  byStatus: z.record(z.string(), z.number().int()).describe("The split: pass, fail, not_applicable, error, blocked."),
+  newlyFailing: z.number().int().describe("Fail here, and what is stored now does not — or nothing is stored."),
+  newlyPassing: z.number().int().describe("Pass here, and what is stored now fails."),
+  notEvaluatedBefore: z.number().int().describe("Nothing is stored for them: the recipe is new there."),
+  fixes: z
+    .object({ tried: z.number().int(), verified: z.number().int() })
+    .nullable()
+    .describe("On how many of the failures the recipe's fix was tried, and held. Null when it was not asked, or the recipe has no fix."),
+});
+export const preview = z.object({
+  id: z.number().int(),
+  recipeId: z.string(),
+  ref: z.string().describe("The branch, tag or commit of the control repo. Empty: the control repo as the server tracks it."),
+  commit: z.string().nullable(),
+  status: z.enum(PREVIEW_STATUSES),
+  error: z.string().nullable(),
+  requestedBy: z.string(),
+  options: z.object({ sample: z.number().int().optional(), selector: selector.optional(), fixes: z.number().int().optional() }),
+  runId: z.number().int().nullable(),
+  createdAt: timestamp,
+  finishedAt: nullableTimestamp,
+  report: previewReport.nullable().describe("Null until it has finished."),
+});
+export const newPreviewBody = z.object({
+  recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  ref: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/)
+    .optional()
+    .describe("A branch, a tag or a commit of the control repo. Without it: the control repo as the server tracks it."),
+  sample: z.number().int().min(1).max(100000).optional().describe("Evaluate on this many of the repositories, spread over the estate."),
+  selector: selector.optional().describe("Only repositories this selector covers."),
+  fixes: z.number().int().min(0).max(50).default(0).describe("Try the recipe's fix on this many of the failures, delivering nothing."),
+});
+export const previewQuery = z.object({ ...pagination, recipe: z.string().optional() });
+export const previewResult = z.object({
+  repositoryId: z.number().int(),
+  repository: z.string(),
+  status,
+  message: z.string().nullable(),
+  storedStatus: status.nullable().describe("What is stored for the pair now, as evaluated. Null: nothing is."),
+  change: z.enum(["newly_failing", "newly_passing", "same", "new"]),
+  fixVerified: z.boolean().nullable().describe("Whether the recipe's fix held here. Null: not tried."),
+  fixReason: z.string().nullable(),
+});
+export const previewResultQuery = z.object({
+  ...pagination,
+  status: many.pipe(z.array(status)).optional(),
+  change: z.enum(["newly_failing", "newly_passing"]).optional(),
+});
+
+export const campaignChangeBody = z.object({ reason: z.string().max(500).optional() }).default({});
+export const recipeResume = z.object({ recipeId: z.string(), changed: z.boolean() });
 
 export const pauseBody = z.object({ reason: z.string().max(500).optional() }).default({});
 export const remediationSwitch = z.object({

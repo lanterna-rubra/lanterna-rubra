@@ -312,6 +312,16 @@ export interface FixFlags extends ServerFlags {
   reason?: string;
 }
 
+export interface CampaignFlags extends ServerFlags {
+  recipe?: string;
+  rate?: string;
+  name?: string;
+  attribute?: string[];
+  exclude?: string[];
+  reason?: string;
+  "dry-run"?: boolean;
+}
+
 interface Fix {
   id: number;
   repository: string;
@@ -480,8 +490,26 @@ interface RemediationStatus {
   pausedByOperator: { by: string; at: string; reason: string | null } | null;
   dryRun: boolean;
   connections: Array<{ id: string; declared: string; mode: string; reason: string | null; missing: string[]; workflows: boolean }>;
+  limits: { maxOpenPerRepository: number; maxNewPerRun: number; maxNewPerRecipePerRun: number };
   fixes: Record<string, number>;
+  suspended: Array<{ recipeId: string; by: string; at: string; reason: string | null }>;
+  next: {
+    candidates: number;
+    wouldOpen: number;
+    held: Record<string, number>;
+    not?: Record<string, number>;
+    first: Array<{ repository: string; recipeId: string; origin: string; campaignId?: number }>;
+  };
+  campaigns: { active: number; paused: number };
 }
+
+const HELD: Record<string, string> = {
+  run: "the limit of a run",
+  recipe: "the limit of one recipe in a run",
+  repository: "the limit of open pull requests in a repository",
+  campaignRate: "the rate of their campaign",
+  stopped: "a recipe whose fix was refused too often",
+};
 
 /** `lr server remediation [status|pause|resume]`: what may be written, and the switch that stops it. */
 export function serverRemediationCommand(flags: FixFlags, positionals: string[], io: Io): Promise<number> {
@@ -490,11 +518,20 @@ export function serverRemediationCommand(flags: FixFlags, positionals: string[],
     const action = positionals[0] ?? "status";
     if (positionals.length > 1 || !["status", "pause", "resume"].includes(action))
       throw new UsageError("lr server remediation takes one of: status, pause, resume");
-    if (flags.reason !== undefined && action !== "pause") throw new UsageError("--reason goes with pause");
+    if (flags.recipe !== undefined && action !== "resume") throw new UsageError("--recipe goes with resume");
+    if (flags.reason !== undefined && action !== "pause" && flags.recipe === undefined)
+      throw new UsageError("--reason goes with pause, or with resume --recipe");
     const call = client(flags, io);
     const c = painter(io.color);
     let changed: { paused: boolean; changed: boolean } | undefined;
-    if (action !== "status") {
+    let resumed: { recipeId: string; changed: boolean } | undefined;
+    if (flags.recipe !== undefined) {
+      // One recipe that the breaker suspended, not the switch for everything.
+      resumed = await call(`/remediation/recipes/${encodeURIComponent(flags.recipe)}/resume`, {
+        method: "POST",
+        body: flags.reason ? { reason: flags.reason } : {},
+      });
+    } else if (action !== "status") {
       changed = await call(`/remediation/${action}`, {
         method: "POST",
         ...(action === "pause" && flags.reason ? { body: { reason: flags.reason } } : {}),
@@ -504,12 +541,26 @@ export function serverRemediationCommand(flags: FixFlags, positionals: string[],
     if (format === "json") {
       io.out(
         JSON.stringify(
-          { schemaVersion: SCHEMA_VERSION, command: "server remediation", ...(changed ? { changed: changed.changed } : {}), ...status },
+          {
+            schemaVersion: SCHEMA_VERSION,
+            command: "server remediation",
+            ...(changed ? { changed: changed.changed } : {}),
+            ...(resumed ? { changed: resumed.changed } : {}),
+            ...status,
+          },
           null,
           2,
         ),
       );
       return EXIT.ok;
+    }
+    if (resumed) {
+      io.out(
+        resumed.changed
+          ? `Resumed: ${resumed.recipeId} opens pull requests by itself again.`
+          : `${resumed.recipeId} was not suspended: nothing changed.`,
+      );
+      io.out("");
     }
     if (changed) {
       if (action === "pause") io.out(changed.changed ? "Paused: nothing is written from now on." : "It was paused already.");
@@ -541,6 +592,335 @@ export function serverRemediationCommand(flags: FixFlags, positionals: string[],
     }
     const counts = Object.entries(status.fixes).map(([state, count]) => `${count} ${FIX_LABEL[state] ?? state}`);
     io.out(`  fixes: ${counts.length > 0 ? counts.join(", ") : "none"}`);
+    for (const item of status.suspended)
+      io.out(
+        c.yellow(
+          `  auto is SUSPENDED for ${item.recipeId} (by ${item.by} at ${item.at})${item.reason ? `: ${item.reason}` : ""}\n    resume it with: lr server remediation resume --recipe ${item.recipeId}`,
+        ),
+      );
+    if (status.campaigns.active + status.campaigns.paused > 0)
+      io.out(`  campaigns: ${status.campaigns.active} active, ${status.campaigns.paused} paused`);
+    const { next } = status;
+    if (next.candidates > 0) {
+      const held = Object.entries(next.held)
+        .filter(([, count]) => count > 0)
+        .map(([why, count]) => `${count} by ${HELD[why] ?? why}`);
+      io.out(
+        `  the next nightly run would open ${next.wouldOpen} of ${next.candidates} pull requests it could${held.length > 0 ? ` — held back: ${held.join(", ")}` : ""}`,
+      );
+      for (const item of next.first.slice(0, 10))
+        io.out(c.dim(`    ${item.repository}  ${item.recipeId}  (${item.origin === "campaign" ? `campaign ${item.campaignId}` : "auto"})`));
+      if (next.wouldOpen > 10) io.out(c.dim(`    … and ${next.wouldOpen - 10} more`));
+    }
+    // What `auto` in a policy, or a campaign, is waiting to do: said before anybody turns writing on.
+    const waiting = next.not?.readOnly ?? 0;
+    if (waiting > 0)
+      io.out(
+        c.yellow(
+          `  ${waiting} pull request${waiting === 1 ? "" : "s"} would be opened by ${waiting === 1 ? "itself" : "themselves"} — for auto in a policy, or a campaign — were the connection read-write`,
+        ),
+      );
+    return EXIT.ok;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Campaigns
+// ---------------------------------------------------------------------------------------------
+
+interface Campaign {
+  id: number;
+  recipeId: string;
+  name: string | null;
+  selector: { attributes?: Record<string, unknown>; exclude?: Array<{ repo: string }> };
+  rate: number;
+  state: string;
+  createdBy: string;
+  createdAt: string;
+  changedBy: string | null;
+  changedAt: string | null;
+  reason: string | null;
+  counts: {
+    opened: number;
+    merged: number;
+    declined: number;
+    open: number;
+    rejected: number;
+    other: number;
+    underWay: number;
+    dryRun: number;
+  };
+  covered?: number;
+  failing?: number;
+  remaining?: number;
+  days?: Array<{ day: string; opened: number; merged: number; declined: number; rejected: number }>;
+  runId?: number | null;
+}
+
+/** A selector from `--attribute name=value` and `--exclude <repository>`: the one policies have. */
+function selectorOf(flags: CampaignFlags): Campaign["selector"] {
+  const attributes: Record<string, string | string[]> = {};
+  for (const item of flags.attribute ?? []) {
+    const separator = item.indexOf("=");
+    if (separator <= 0) throw new UsageError(`--attribute is written name=value, got ${JSON.stringify(item)}`);
+    const name = item.slice(0, separator);
+    const value = item.slice(separator + 1);
+    const before = attributes[name];
+    attributes[name] = before === undefined ? value : [...(Array.isArray(before) ? before : [before]), value];
+  }
+  return {
+    ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
+    ...(flags.exclude?.length ? { exclude: flags.exclude.map((repo) => ({ repo })) } : {}),
+  };
+}
+
+const selectorText = (selector: Campaign["selector"]): string => {
+  const parts = [
+    ...Object.entries(selector.attributes ?? {}).map(
+      ([name, value]) => `${name}=${Array.isArray(value) ? value.join("+") : String(value)}`,
+    ),
+    ...(selector.exclude ?? []).map((item) => `not ${item.repo}`),
+  ];
+  return parts.length > 0 ? parts.join(", ") : "every repository the recipe applies to";
+};
+
+function describeCampaign(campaign: Campaign, c: ReturnType<typeof painter>): string[] {
+  const tint = campaign.state === "active" ? c.green : campaign.state === "paused" ? c.yellow : c.gray;
+  const counts = campaign.counts;
+  const lines = [
+    `campaign ${campaign.id}  ${c.bold(campaign.recipeId)}${campaign.name ? ` — ${campaign.name}` : ""}: ${tint(campaign.state)}, ${campaign.rate} a run`,
+    `  for: ${selectorText(campaign.selector)}`,
+    `  begun by ${campaign.createdBy} at ${campaign.createdAt}${campaign.changedBy ? `; ${campaign.state} by ${campaign.changedBy} at ${campaign.changedAt}${campaign.reason ? ` — ${campaign.reason}` : ""}` : ""}`,
+  ];
+  if (campaign.covered !== undefined)
+    lines.push(
+      `  covers ${campaign.covered} repositories, ${campaign.failing} failing now, ${campaign.remaining} still to get a pull request`,
+    );
+  lines.push(
+    `  pull requests: ${counts.opened} opened — ${counts.merged} merged, ${counts.declined} declined, ${counts.open} open; ${counts.rejected} fixes rejected${counts.underWay > 0 ? `; ${counts.underWay} on their way` : ""}${counts.dryRun > 0 ? `; ${counts.dryRun} change only (dry run)` : ""}`,
+  );
+  for (const day of campaign.days ?? [])
+    lines.push(c.dim(`    ${day.day}  opened ${day.opened}, merged ${day.merged}, declined ${day.declined}, rejected ${day.rejected}`));
+  return lines;
+}
+
+/** `lr server campaign [list|show|start|pause|resume|cancel]`: a fix rolled out at a rate. */
+export function serverCampaignCommand(flags: CampaignFlags, positionals: string[], io: Io): Promise<number> {
+  return guarded(io, async () => {
+    const format = formatOf(flags);
+    const action = positionals[0] ?? "list";
+    const ACTIONS = ["list", "show", "start", "pause", "resume", "cancel"];
+    if (!ACTIONS.includes(action)) throw new UsageError(`lr server campaign takes one of: ${ACTIONS.join(", ")}`);
+    const call = client(flags, io);
+    const c = painter(io.color);
+    const json = (body: Record<string, unknown>) =>
+      io.out(JSON.stringify({ schemaVersion: SCHEMA_VERSION, command: "server campaign", ...body }, null, 2));
+    const starting = action === "start";
+    for (const [flag, given] of [
+      ["--rate", flags.rate],
+      ["--name", flags.name],
+      ["--attribute", flags.attribute?.length ? "x" : undefined],
+      ["--exclude", flags.exclude?.length ? "x" : undefined],
+      ["--dry-run", flags["dry-run"] ? "x" : undefined],
+    ] as const)
+      if (given !== undefined && !starting) throw new UsageError(`${flag} goes with start`);
+
+    if (action === "list") {
+      if (positionals.length > 1) throw new UsageError("lr server campaign list takes no argument");
+      const page = await call<{ items: Campaign[] }>(`/campaigns${flags.recipe ? `?recipe=${encodeURIComponent(flags.recipe)}` : ""}`);
+      if (format === "json") json({ campaigns: page.items });
+      else if (page.items.length === 0) io.out(c.dim("No campaigns."));
+      else
+        for (const campaign of page.items) {
+          const tint = campaign.state === "active" ? c.green : campaign.state === "paused" ? c.yellow : c.gray;
+          io.out(
+            `${String(campaign.id).padStart(4)}  ${tint(campaign.state.padEnd(9))}  ${campaign.recipeId}  ${campaign.rate} a run  opened ${campaign.counts.opened}, merged ${campaign.counts.merged}, declined ${campaign.counts.declined}, open ${campaign.counts.open}${campaign.name ? `  ${c.dim(campaign.name)}` : ""}`,
+          );
+        }
+      return EXIT.ok;
+    }
+
+    if (starting) {
+      if (positionals.length > 1) throw new UsageError("lr server campaign start takes its recipe from --recipe");
+      if (!flags.recipe) throw new UsageError("Which recipe? Pass --recipe <id>.");
+      const selector = selectorOf(flags);
+      if (flags["dry-run"]) {
+        const cover = await call<{ covered: number; failing: number; candidates: number }>("/campaigns/coverage", {
+          method: "POST",
+          body: { recipeId: flags.recipe, selector },
+        });
+        if (format === "json") json({ dryRun: true, recipeId: flags.recipe, selector, ...cover });
+        else {
+          io.out(`A campaign for ${c.bold(flags.recipe)} over ${selectorText(selector)} would cover ${cover.covered} repositories.`);
+          io.out(`  ${cover.failing} fail the recipe now; a pull request could be opened for ${cover.candidates} of them.`);
+          io.out(c.dim("Nothing was begun."));
+        }
+        return EXIT.ok;
+      }
+      const rate = Number(flags.rate);
+      if (flags.rate === undefined || !Number.isInteger(rate) || rate < 1)
+        throw new UsageError("How many new pull requests a run? Pass --rate <n>, a whole number of at least 1.");
+      const begun = await call<Campaign>("/campaigns", {
+        method: "POST",
+        body: { recipeId: flags.recipe, selector, rate, ...(flags.name ? { name: flags.name } : {}) },
+      });
+      if (format === "json") json({ campaign: begun });
+      else {
+        for (const line of describeCampaign(begun, c)) io.out(line);
+        io.out(`\nIt begins at once, as run ${begun.runId}. Follow it with: lr server campaign show ${begun.id}`);
+      }
+      return EXIT.ok;
+    }
+
+    const id = Number(positionals[1]);
+    if (positionals.length !== 2 || !Number.isInteger(id) || id < 1) throw new UsageError(`lr server campaign ${action} <id>`);
+    if (flags.recipe !== undefined) throw new UsageError("--recipe goes with list and start");
+    if (flags.reason !== undefined && action === "show") throw new UsageError("--reason goes with pause, resume and cancel");
+    const campaign =
+      action === "show"
+        ? await call<Campaign>(`/campaigns/${id}`)
+        : await call<Campaign>(`/campaigns/${id}/${action}`, { method: "POST", body: flags.reason ? { reason: flags.reason } : {} });
+    if (format === "json") json({ campaign });
+    else {
+      if (action === "pause") io.out("Paused: it opens nothing more until it is resumed.\n");
+      if (action === "resume") io.out(`Resumed: it goes on at once, as run ${campaign.runId}.\n`);
+      if (action === "cancel") io.out("Cancelled: it opens nothing more. The pull requests that are open stay open.\n");
+      for (const line of describeCampaign(campaign, c)) io.out(line);
+    }
+    return EXIT.ok;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Preview
+// ---------------------------------------------------------------------------------------------
+
+export interface PreviewFlags extends ServerFlags {
+  recipe?: string;
+  ref?: string;
+  sample?: string;
+  fixes?: string;
+  attribute?: string[];
+  exclude?: string[];
+  "no-wait"?: boolean;
+}
+
+interface Preview {
+  id: number;
+  recipeId: string;
+  ref: string;
+  commit: string | null;
+  status: "pending" | "running" | "completed" | "failed";
+  error: string | null;
+  runId: number | null;
+  report: {
+    recipe: { title: string; severity: string; version: string; hasFix: boolean; isNew: boolean; changed: boolean };
+    repositories: { inScope: number; applied: number; evaluated: number; failed: number; sampled: boolean };
+    byStatus: Record<string, number>;
+    newlyFailing: number;
+    newlyPassing: number;
+    notEvaluatedBefore: number;
+    fixes: { tried: number; verified: number } | null;
+  } | null;
+}
+
+interface PreviewResult {
+  repository: string;
+  status: string;
+  message: string | null;
+  storedStatus: string | null;
+  fixVerified: boolean | null;
+  fixReason: string | null;
+}
+
+const wholeNumber = (flag: string, value: string | undefined, least: number): number | undefined => {
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < least) throw new UsageError(`${flag} takes a whole number of at least ${least}`);
+  return parsed;
+};
+
+/** `lr preview`: try a recipe from a ref of the control repo across the estate. Nothing is recorded. */
+export function previewCommand(flags: PreviewFlags, io: Io): Promise<number> {
+  return guarded(io, async () => {
+    const format = formatOf(flags);
+    if (!flags.recipe) throw new UsageError("Which recipe? Pass --recipe <id>.");
+    const sample = wholeNumber("--sample", flags.sample, 1);
+    const fixes = wholeNumber("--fixes", flags.fixes, 0);
+    const selector = selectorOf(flags);
+    const call = client(flags, io);
+    const c = painter(io.color);
+    let preview = await call<Preview>("/previews", {
+      method: "POST",
+      body: {
+        recipeId: flags.recipe,
+        ...(flags.ref ? { ref: flags.ref } : {}),
+        ...(sample === undefined ? {} : { sample }),
+        ...(fixes === undefined ? {} : { fixes }),
+        ...(Object.keys(selector).length > 0 ? { selector } : {}),
+      },
+    });
+    if (!flags["no-wait"]) {
+      while (preview.status === "pending" || preview.status === "running") {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        preview = await call<Preview>(`/previews/${preview.id}`);
+      }
+    }
+    const list = async (change: string) =>
+      preview.status === "completed"
+        ? (await call<{ items: PreviewResult[] }>(`/previews/${preview.id}/results?change=${change}&limit=50`)).items
+        : [];
+    const newlyFailing = await list("newly_failing");
+    const newlyPassing = await list("newly_passing");
+    if (format === "json") {
+      io.out(JSON.stringify({ schemaVersion: SCHEMA_VERSION, command: "preview", preview, newlyFailing, newlyPassing }, null, 2));
+      return preview.status === "failed" ? EXIT.errors : EXIT.ok;
+    }
+    const where = `${preview.ref === "" ? "the control repo" : preview.ref}${preview.commit ? ` (${preview.commit.slice(0, 7)})` : ""}`;
+    io.out(
+      `preview ${preview.id}  ${c.bold(preview.recipeId)} at ${where}: ${preview.status === "failed" ? c.red("FAILED") : preview.status}`,
+    );
+    if (preview.status === "failed") {
+      for (const line of (preview.error ?? "It failed.").split("\n")) io.out(`  ${line}`);
+      return EXIT.errors;
+    }
+    const report = preview.report;
+    if (!report) {
+      io.out(`  It is on its way, as run ${preview.runId}. Its report: GET /api/v1/previews/${preview.id}`);
+      return EXIT.ok;
+    }
+    const kind = report.recipe.isNew
+      ? "new: the catalog does not have it yet"
+      : report.recipe.changed
+        ? "changed: the catalog has another version of it"
+        : "as the catalog has it";
+    io.out(`  ${report.recipe.title} — severity ${report.recipe.severity}, version ${report.recipe.version} — ${kind}`);
+    const repositories = report.repositories;
+    io.out(
+      `  applied to ${repositories.applied} of ${repositories.inScope} repositories in scope; evaluated on ${repositories.evaluated}${repositories.sampled ? " (a sample)" : ""}${repositories.failed > 0 ? c.red(`; ${repositories.failed} could not be evaluated`) : ""}`,
+    );
+    const split = ["pass", "fail", "not_applicable", "error", "blocked"]
+      .filter((status) => (report.byStatus[status] ?? 0) > 0)
+      .map((status) => `${status.replace("_", " ")} ${report.byStatus[status]}`);
+    io.out(`  ${split.length > 0 ? split.join(", ") : "no results"}`);
+    io.out(
+      `  would newly fail: ${report.newlyFailing === 0 ? "0" : c.red(String(report.newlyFailing))}   would newly pass: ${report.newlyPassing}`,
+    );
+    const width = Math.max(0, ...[...newlyFailing, ...newlyPassing].map((item) => item.repository.length));
+    for (const item of newlyFailing) io.out(`    ${c.red("fail")}  ${item.repository.padEnd(width)}  ${item.message ?? ""}`.trimEnd());
+    if (report.newlyFailing > newlyFailing.length) io.out(c.dim(`    … and ${report.newlyFailing - newlyFailing.length} more`));
+    for (const item of newlyPassing) io.out(`    ${c.green("pass")}  ${item.repository.padEnd(width)}`.trimEnd());
+    if (report.newlyPassing > newlyPassing.length) io.out(c.dim(`    … and ${report.newlyPassing - newlyPassing.length} more`));
+    if (report.fixes) {
+      io.out(`  fix: held on ${report.fixes.verified} of the ${report.fixes.tried} failures it was tried on`);
+      if (report.fixes.verified < report.fixes.tried) {
+        const failed = (await call<{ items: PreviewResult[] }>(`/previews/${preview.id}/results?status=fail&limit=500`)).items.filter(
+          (item) => item.fixVerified === false,
+        );
+        for (const item of failed) io.out(`    ${c.red("no")}  ${item.repository}  ${item.fixReason ?? ""}`.trimEnd());
+      }
+    }
+    io.out(c.dim("Nothing was recorded."));
     return EXIT.ok;
   });
 }

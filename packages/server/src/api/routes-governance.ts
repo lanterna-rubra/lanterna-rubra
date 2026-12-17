@@ -11,10 +11,10 @@ import { type Configuration, configurationDocument } from "@lanterna-rubra/decla
 import {
   activeCatalogVersionId,
   type Db,
+  fullMetrics,
   latestSnapshotDay,
   loadCatalogVersion,
   movers as scoreMovers,
-  NO_METRICS,
 } from "@lanterna-rubra/store";
 import { type RawBuilder, type Selectable, sql } from "kysely";
 import type { z } from "zod";
@@ -305,7 +305,7 @@ export const governanceRoutes: Route[] = [
           failedWeight: row.failed_weight,
           failing: row.failing,
           advisoryFailing: row.advisory_failing,
-          metrics: { ...NO_METRICS, ...row.metrics },
+          metrics: fullMetrics(row.metrics),
         }),
       );
     },
@@ -396,7 +396,7 @@ export const governanceRoutes: Route[] = [
           enforced: { ...ZERO, ...row.enforced },
           advisory: { ...ZERO, ...row.advisory },
           compliance: row.compliance,
-          metrics: { ...NO_METRICS, ...row.metrics },
+          metrics: fullMetrics(row.metrics),
         }),
       );
     },
@@ -536,11 +536,21 @@ export const governanceRoutes: Route[] = [
         age_days: number;
         message: string | null;
         position: string;
+        has_fix: boolean;
+        declined_until: Date | null;
+        fix: { id: number; state: string; origin: string; pr_number: number | null; pr_url: string | null } | null;
+        fixed_by: { id: number; pr_number: number | null; pr_url: string | null } | null;
       }>`
         select finding.id, finding.repository_id, repository.full_name, finding.recipe_id, recipe.title, recipe.severity,
           finding.enforcement, finding.regression, finding.opened_at, finding.closed_at, finding.close_reason,
           ${age} as age_days, state.message,
-          to_char(finding.opened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as position
+          to_char(finding.opened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as position,
+          ${HAS_FIX} as has_fix, finding.declined_until,
+          (select to_jsonb(latest) from (
+            select a.id, a.state, a.origin, a.pr_number, a.pr_url from fix_attempt a
+            where a.finding_id = finding.id and not a.preview_only order by a.id desc limit 1) latest) as fix,
+          (select to_jsonb(merged) from (
+            select a.id, a.pr_number, a.pr_url from fix_attempt a where a.id = finding.fixed_by_attempt_id) merged) as fixed_by
         from finding
         join repository on repository.id = finding.repository_id
         left join recipe on recipe.id = finding.recipe_id
@@ -567,6 +577,21 @@ export const governanceRoutes: Route[] = [
           closeReason: row.close_reason,
           ageDays: row.age_days,
           message: row.message,
+          fixAvailable: row.has_fix,
+          fix: row.fix
+            ? {
+                id: Number(row.fix.id),
+                state: row.fix.state,
+                origin: row.fix.origin,
+                pullRequest:
+                  row.fix.pr_number !== null && row.fix.pr_url !== null ? { number: row.fix.pr_number, url: row.fix.pr_url } : null,
+              }
+            : null,
+          declinedUntil: row.declined_until !== null && row.declined_until.getTime() > Date.now() ? row.declined_until : null,
+          fixedByPullRequest:
+            row.fixed_by && row.fixed_by.pr_number !== null && row.fixed_by.pr_url !== null
+              ? { fixId: Number(row.fixed_by.id), number: row.fixed_by.pr_number, url: row.fixed_by.pr_url }
+              : null,
         }),
       );
     },
@@ -641,8 +666,25 @@ function findingConditions(query: z.infer<typeof s.findingSummaryQuery>): RawBui
   if (query.minAgeDays !== undefined) conditions.push(sql`${FINDING_AGE} >= ${query.minAgeDays}`);
   if (query.maxAgeDays !== undefined) conditions.push(sql`${FINDING_AGE} <= ${query.maxAgeDays}`);
   conditions.push(...(attributeConditions(query.attribute) as unknown as RawBuilder<unknown>[]));
+  if (query.fixAvailable !== undefined) conditions.push(query.fixAvailable === "true" ? HAS_FIX : sql`not ${HAS_FIX}`);
+  if (query.declined !== undefined)
+    conditions.push(
+      query.declined === "true"
+        ? sql`(finding.declined_until is not null and finding.declined_until > now())`
+        : sql`(finding.declined_until is null or finding.declined_until <= now())`,
+    );
   return conditions;
 }
+
+/** Whether the recipe of a `finding` row in scope has a fix, in the catalog version that is active. */
+const HAS_FIX = sql<boolean>`exists (
+  select 1 from catalog_recipe
+  join recipe_version on recipe_version.digest = catalog_recipe.digest
+  where catalog_recipe.recipe_id = finding.recipe_id
+    and catalog_recipe.catalog_version_id = (
+      select catalog_version_id from run
+      where catalog_version_id is not null and kind <> 'preview' and status in ('running', 'completed') order by id desc limit 1)
+    and (recipe_version.manifest ->> 'hasFix')::boolean)`;
 
 function toRollup(row: Selectable<import("@lanterna-rubra/store").Database["rollup_daily"]>) {
   return {
@@ -653,6 +695,6 @@ function toRollup(row: Selectable<import("@lanterna-rubra/store").Database["roll
     repositories: row.repositories,
     unscored: row.unscored,
     grades: row.grades,
-    metrics: { ...NO_METRICS, ...row.metrics },
+    metrics: fullMetrics(row.metrics),
   };
 }

@@ -1,14 +1,15 @@
 /** The catalog's recipes, and one of them. */
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, refresh, Show } from "solid-js";
 
 import { A, Async, Empty, Notice, PageHeader, Section, SeverityBadge, Stat, TableFrame } from "../components/basics.tsx";
 import { Meter, TrendChart } from "../components/charts.tsx";
 import { createAction, useTitle } from "../components/hooks.ts";
 import { createPaged, MoreButton } from "../components/paged.tsx";
-import { formatDuration, formatShare, median, severityRank } from "../lib/format.ts";
+import { formatDuration, formatShare, formatWait, median, plural, relativeTime, severityRank } from "../lib/format.ts";
 import { hrefOf } from "../lib/routes.ts";
-import type { Recipe } from "../lib/types.ts";
-import { api, can } from "../state.ts";
+import type { Coverage, Recipe, Selector } from "../lib/types.ts";
+import { api, can, navigate } from "../state.ts";
+import { CampaignsTable } from "./remediation.tsx";
 import { ResultRow } from "./repositories.tsx";
 
 /** Recipes the circuit breaker stopped in the last finished run; empty when that cannot be read. */
@@ -201,6 +202,10 @@ export function RecipePage(props: { id: string }) {
         />
       </Section>
 
+      <Show when={recipe().manifest?.hasFix && recipe().active && can("fixes:read")}>
+        <RecipeFixes id={props.id} />
+      </Show>
+
       <Section title="Repositories where it fails">
         <Show when={failing.items().length > 0} fallback={<Empty title="It fails nowhere" />}>
           <TableFrame label="Repositories where the recipe fails">
@@ -240,5 +245,212 @@ export function RecipePage(props: { id: string }) {
         </Show>
       </Section>
     </Async>
+  );
+}
+
+/** What became of the recipe's fix: its pull requests, whether it is still opened by itself, and its campaigns. */
+function RecipeFixes(props: { id: string }) {
+  const fixes = createMemo(() => api.call("recipeFixes", { params: { id: props.id } }));
+  const campaigns = createMemo(async () => (await api.call("campaigns", { query: { recipe: props.id } })).items);
+  /** Whether anything can be written at all. Not knowing is not a reason to hide the way to ask. */
+  const canWrite = createMemo(async () => {
+    try {
+      return (await api.call("status")).remediation.writable;
+    } catch {
+      return true;
+    }
+  });
+  const resume = createAction(async () => {
+    await api.call("resumeRecipe", { params: { id: props.id }, body: {} });
+    await refresh(fixes);
+  });
+  const decided = () => fixes().merged + fixes().declined;
+  const fixed = () => fixes().fixedByPullRequest + fixes().fixedOtherwise;
+
+  return (
+    <Section title="Its fix" note="The recipe comes with a fix: one pull request per repository, opened for people to review.">
+      <Show when={fixes().suspended}>
+        {(suspended) => (
+          <Notice kind="warning">
+            <p>
+              <strong>Its auto mode is suspended</strong> since {relativeTime(suspended().at)}, by{" "}
+              {suspended().by === "breaker" ? "the engine" : suspended().by}
+              {suspended().reason ? `: ${suspended().reason}` : "."} None of its pull requests is opened by a policy or a campaign until its
+              fix changes or somebody resumes it. A person can still ask for one.
+            </p>
+            <Show when={can("remediation:control")}>
+              <button type="button" class="button" disabled={resume.busy()} onClick={() => void resume.run()}>
+                {resume.busy() ? "Resuming…" : "Resume auto mode"}
+              </button>
+            </Show>
+          </Notice>
+        )}
+      </Show>
+      <Show when={resume.error()}>
+        <Notice kind="error">{resume.error()}</Notice>
+      </Show>
+
+      <div class="stats">
+        <Stat
+          label="Pull requests opened"
+          value={fixes().opened.toLocaleString("en")}
+          href={`/fixes?recipe=${encodeURIComponent(props.id)}`}
+        />
+        <Stat
+          label="Merged"
+          value={fixes().merged.toLocaleString("en")}
+          note={decided() > 0 ? `${formatShare(fixes().mergeRate)} of the ${decided()} decided` : undefined}
+        />
+        <Stat
+          label="Declined"
+          value={fixes().declined.toLocaleString("en")}
+          note={`${fixes().lastThirtyDays.declined} in the last 30 days`}
+        />
+        <Stat label="Open now" value={fixes().open.toLocaleString("en")} />
+        <Stat label="Did not hold" value={fixes().rejected.toLocaleString("en")} note="rejected by the checks; nothing delivered" />
+        <Stat
+          label="Fixed by a pull request"
+          value={fixed() > 0 ? formatShare(fixes().fixedByPullRequest / fixed()) : "—"}
+          note={`${fixes().fixedByPullRequest} of ${plural(fixed(), "finding")} fixed`}
+        />
+        <Stat label="From opening to merging" value={formatWait(fixes().meanSecondsToMerge)} note="on average" />
+      </div>
+
+      <h3>Campaigns</h3>
+      <Show when={campaigns().length > 0} fallback={<p class="muted">No campaign has rolled this fix out.</p>}>
+        <CampaignsTable campaigns={campaigns()} label="Campaigns of this recipe" recipe={false} />
+      </Show>
+      <Show
+        when={canWrite()}
+        fallback={
+          <p class="muted">
+            Fixes need write access: no connection of this installation is read-write, so there is no campaign to start. The{" "}
+            <A href="/remediation">Remediation</A> page says why.
+          </p>
+        }
+      >
+        <Show when={can("campaigns:manage")}>
+          <StartCampaign id={props.id} />
+        </Show>
+      </Show>
+    </Section>
+  );
+}
+
+/** Start a campaign: what it would cover is shown before it can begin. */
+function StartCampaign(props: { id: string }) {
+  const [name, setName] = createSignal("");
+  const [rate, setRate] = createSignal("5");
+  const [attribute, setAttribute] = createSignal("");
+  const [value, setValue] = createSignal("");
+  const [covered, setCovered] = createSignal<{ key: string; coverage: Coverage } | null>(null);
+  const selector = (): Selector =>
+    attribute().trim() !== "" && value().trim() !== "" ? { attributes: { [attribute().trim()]: value().trim() } } : {};
+  const key = () => JSON.stringify(selector());
+  const half = () => (attribute().trim() === "") !== (value().trim() === "");
+  const perRun = () => Number(rate());
+  const valid = () => Number.isInteger(perRun()) && perRun() >= 1 && perRun() <= 500 && !half();
+  /** What it covers, for the repositories as they are chosen now. */
+  const shown = () => (covered()?.key === key() ? covered()?.coverage : undefined);
+  const look = createAction(async () => {
+    const asked = key();
+    const coverage = await api.call("campaignCoverage", { body: { recipeId: props.id, selector: selector() } });
+    setCovered({ key: asked, coverage });
+  });
+  const start = createAction(async () => {
+    const campaign = await api.call("startCampaign", {
+      body: { recipeId: props.id, rate: perRun(), selector: selector(), ...(name().trim() === "" ? {} : { name: name().trim() }) },
+    });
+    navigate(hrefOf({ name: "campaign", id: campaign.id }));
+  });
+
+  return (
+    <form
+      class="form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void (shown() ? start.run() : look.run());
+      }}
+    >
+      <h3>Start a campaign</h3>
+      <p class="section-note">
+        A campaign opens this fix's pull request in every repository it covers where the recipe fails, a number of them per run, within the
+        limits of the installation.
+      </p>
+      <div class="form-row">
+        <label>
+          Name (optional)
+          <input
+            type="text"
+            name="name"
+            maxlength="120"
+            autocomplete="off"
+            value={name()}
+            onInput={(event) => setName(event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          Pull requests per run
+          <input
+            type="number"
+            name="rate"
+            min="1"
+            max="500"
+            step="1"
+            value={rate()}
+            onInput={(event) => setRate(event.currentTarget.value)}
+          />
+        </label>
+      </div>
+      <div class="form-row">
+        <label>
+          Only repositories whose attribute
+          <input
+            type="text"
+            name="attribute"
+            placeholder="team"
+            autocomplete="off"
+            value={attribute()}
+            onInput={(event) => setAttribute(event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          is
+          <input
+            type="text"
+            name="value"
+            placeholder="payments"
+            autocomplete="off"
+            value={value()}
+            onInput={(event) => setValue(event.currentTarget.value)}
+          />
+        </label>
+      </div>
+      <p class="muted">Leave both empty for every repository the recipe is applied to.</p>
+      <Show when={look.error() ?? start.error()}>{(message) => <Notice kind="error">{message()}</Notice>}</Show>
+      <Show when={shown()}>
+        {(coverage) => (
+          <p class="summary" role="status">
+            <strong>It covers {plural(coverage().covered, "repository", "repositories")}.</strong> {coverage().failing} of them fail the
+            recipe now, and a pull request could be opened for {coverage().candidates} — {Math.min(perRun() || 0, coverage().candidates)} in
+            the first run.
+          </p>
+        )}
+      </Show>
+      <div class="actions">
+        <Show
+          when={shown()}
+          fallback={
+            <button type="submit" class="button" disabled={!valid() || look.busy()}>
+              {look.busy() ? "Counting…" : "See what it covers"}
+            </button>
+          }
+        >
+          <button type="submit" class="button button-primary" disabled={!valid() || start.busy() || shown()?.covered === 0}>
+            {start.busy() ? "Starting…" : "Start the campaign"}
+          </button>
+        </Show>
+      </div>
+    </form>
   );
 }

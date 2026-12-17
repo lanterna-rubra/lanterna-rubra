@@ -26,9 +26,11 @@ import {
   type Route,
   route,
 } from "./route.ts";
-import { fixRoutes } from "./routes-fixes.ts";
+import { campaignRoutes } from "./routes-campaigns.ts";
+import { fixRoutes, remediationStanding } from "./routes-fixes.ts";
 import { governanceRoutes, repositoryOr404, scoreColumns, toScore } from "./routes-governance.ts";
 import type { ScoreColumns } from "./routes-governance.ts";
+import { previewRoutes } from "./routes-previews.ts";
 import { tokenRoutes } from "./routes-tokens.ts";
 import * as s from "./schemas.ts";
 
@@ -247,6 +249,8 @@ export const routes: Route[] = [
         .selectFrom("run")
         .selectAll()
         .where("status", "in", ["completed", "failed"])
+        // A preview is somebody trying a branch: how it went says nothing of the installation's nights.
+        .where("kind", "<>", "preview")
         .orderBy("id", "desc")
         .limit(1)
         .executeTakeFirst();
@@ -267,6 +271,7 @@ export const routes: Route[] = [
         version: ENGINE_VERSION,
         activeCatalogVersionId: (await activeCatalogVersionId(db)) ?? null,
         scheduler: { leader: (await leaseHolder(db, SCHEDULER_LEASE)) ?? null },
+        remediation: await remediationStanding(db),
         workers: workers.map((worker) => ({
           id: worker.id,
           hostname: worker.hostname,
@@ -372,7 +377,18 @@ export const routes: Route[] = [
     async handler({ db, params }) {
       const row = await repositoryOr404(db, params.id);
       const score = await db.selectFrom("repository_score").select(scoreColumns).where("repository_id", "=", row.id).executeTakeFirst();
-      return { ...toRepository({ ...row, ...score }), settings: row.settings, results: await statusCounts(db, "repository_id", row.id) };
+      const open = await db
+        .selectFrom("fix_attempt")
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .where("repository_id", "=", row.id)
+        .where("state", "=", "open")
+        .executeTakeFirstOrThrow();
+      return {
+        ...toRepository({ ...row, ...score }),
+        settings: row.settings,
+        results: await statusCounts(db, "repository_id", row.id),
+        openPullRequests: Number(open.count),
+      };
     },
   }),
 
@@ -556,6 +572,8 @@ export const routes: Route[] = [
       let select = db
         .selectFrom("catalog_version")
         .select(["id", "control_commit", "digest", "engine_version", "created_at", "issues"])
+        // A version built for a preview is not a version of the catalog: it was never the active one.
+        .where("preview", "=", false)
         .select((eb) =>
           eb
             .selectFrom("catalog_recipe")
@@ -777,6 +795,8 @@ export const routes: Route[] = [
   }),
   ...governanceRoutes,
   ...fixRoutes,
+  ...campaignRoutes,
+  ...previewRoutes,
   ...tokenRoutes,
   ...badgeRoutes,
 ];

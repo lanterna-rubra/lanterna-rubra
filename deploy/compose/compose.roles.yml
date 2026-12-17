@@ -1,11 +1,12 @@
 # Lanterna Rubra with each role in its own container: one scheduler, any number of workers,
-# one API server.
+# one API server, one remediator.
 #
 #   cp .env.example .env    # and fill it in, LR_INTERNAL_TOKEN included
 #   docker compose -f compose.roles.yml up -d --scale worker=4
 #
-# Only the scheduler holds the GitHub App's key. Workers get a token per job from it, and the
-# API server never talks to GitHub. See docs/operations.md.
+# Only the scheduler and the remediator hold a GitHub App's key. Workers get a token per job
+# from the scheduler — one that can only read — and the API server never talks to GitHub.
+# See docs/operations.md.
 name: lanterna-rubra
 
 x-server: &server
@@ -74,6 +75,30 @@ services:
       LR_WORKER_CONCURRENCY: ${LR_WORKER_CONCURRENCY:-4}
       LR_ISOLATION: ${LR_ISOLATION:-process}
 
+  # The one role that writes to repositories: it opens the pull requests of fixes and follows
+  # them. It writes only to connections the control repo declares `mode: read-write`, and an
+  # installation without it is read-only and says so (docs/fixes.md). Leave it out — with
+  # `--scale remediator=0` — to be sure nothing can be written.
+  #
+  # It uses the same App as the scheduler unless it is given one of its own, so that the key
+  # that can open pull requests is in this container and nowhere else: set
+  # LR_GITHUB_WRITE_APP_ID in .env and point LR_GITHUB_WRITE_PRIVATE_KEY_PATH at that App's key.
+  remediator:
+    <<: *server
+    command: ["remediator"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *database
+      LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
+      LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
+      LR_GITHUB_WRITE_APP_ID: ${LR_GITHUB_WRITE_APP_ID:-}
+      LR_GITHUB_WRITE_PRIVATE_KEY_FILE: ${LR_GITHUB_WRITE_APP_ID:+/run/secrets/github_write_private_key}
+    secrets:
+      - github_private_key
+      - github_write_private_key
+
   api:
     <<: *server
     command: ["api"]
@@ -94,6 +119,9 @@ services:
 secrets:
   github_private_key:
     file: ${LR_GITHUB_PRIVATE_KEY_PATH:-./github-app.pem}
+  # The key of the remediator's own App, when it has one. Otherwise the same file again, unused.
+  github_write_private_key:
+    file: ${LR_GITHUB_WRITE_PRIVATE_KEY_PATH:-${LR_GITHUB_PRIVATE_KEY_PATH:-./github-app.pem}}
 
 volumes:
   postgres: {}

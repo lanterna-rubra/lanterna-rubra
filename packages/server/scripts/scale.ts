@@ -1,15 +1,26 @@
+import { generateKeyPairSync } from "node:crypto";
 /**
  * Measure Lanterna Rubra at scale (M1 exit conditions Y4 and Y5, tasks ST5 and V7; M2 exit
- * condition Z11, tasks UPG5, RSV4, SNP5 and V11): a whole installation — scheduler, workers
- * and API server as separate processes, a real PostgreSQL — in front of the fake GitHub API
- * serving a generated estate.
+ * condition Z11, tasks UPG5, RSV4, SNP5 and V11; M3 exit condition W13, task DEP3): a whole
+ * installation — scheduler, workers, API server and, when fixes are measured, a remediator, as
+ * separate processes, with a real PostgreSQL — in front of the fake GitHub API serving a
+ * generated estate.
  *
- *   bun run scale --repos 10000 --recipes 200 --policies 50 --exemptions 1000
+ *   bun run scale --repos 10000 --recipes 200 --policies 50 --exemptions 1000 --pull-requests 2000
  *
  *   --repos <n>          Repositories in the estate. Default 1000.
  *   --recipes <n>        Recipes in the catalog, the standard ones included. Default 200.
  *   --policies <n>       Policies in the control repo. Default 0: none, every recipe enforced.
  *   --exemptions <n>     Exemptions in the control repo. Default 0.
+ *   --pull-requests <n>  Measure remediation (W13): a recipe with a fix that every repository
+ *                        fails, a campaign that opens this many pull requests, then a night
+ *                        on which nothing happened to them, a night after people merged,
+ *                        closed and pushed to some, and a run that opens --max-new more at the
+ *                        pace of a deployment. Default 0: fixes are not measured.
+ *   --max-new <n>        Pull requests the last of those runs opens. Default 50, the default
+ *                        limit of a run.
+ *   --scene-batch <n>    Pull requests each campaign that sets the scene opens, in one run. Default
+ *                        500, the most a campaign may.
  *   --upgrade            At the end, put the database in the state of an installation from
  *                        before scores and findings, its history spread over as many days as
  *                        there were runs, and time the derivation of that history by `migrate`.
@@ -46,6 +57,9 @@ const { values } = parseArgs({
     policies: { type: "string", default: "0" },
     exemptions: { type: "string", default: "0" },
     upgrade: { type: "boolean", default: false },
+    "pull-requests": { type: "string", default: "0" },
+    "max-new": { type: "string", default: "50" },
+    "scene-batch": { type: "string", default: "500" },
     workers: { type: "string", default: "2" },
     concurrency: { type: "string", default: "4" },
     isolation: { type: "string", default: "sandbox" },
@@ -64,6 +78,12 @@ const TEAMS = 25;
 const WORKERS = Number(values.workers);
 const CONCURRENCY = Number(values.concurrency);
 const NIGHTS = Number(values.nights);
+const PULLS = Number(values["pull-requests"]);
+const MAX_NEW = Number(values["max-new"]);
+/** The most a campaign may open in a run, which the API holds every campaign to. */
+const CAMPAIGN_RATE_LIMIT = 500;
+const SCENE_BATCH = Math.min(CAMPAIGN_RATE_LIMIT, Number(values["scene-batch"]));
+const FIX_RECIPE = "gen-fix-notice";
 const CHANGED = Number(values.changed);
 const command = values.bin ? [resolve(values.bin)] : [process.execPath, join(import.meta.dir, "../src/bin.ts")];
 const API_TOKEN = "scale-token-0123456789abcdef";
@@ -147,6 +167,29 @@ function generatedRecipes(count: number): Record<string, string> {
   }
   return files;
 }
+
+/** A recipe every generated repository fails, with a fix: what the pull requests of the measurement are for. */
+const fixRecipe: Record<string, string> = {
+  [`recipes/${FIX_RECIPE}.yml`]: `apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: ${FIX_RECIPE}
+  version: 1.0.0
+  title: Generated recipe with a fix
+  description: Generated for the scale measurement.
+  severity: low
+spec:
+  check:
+    fileExists: NOTICE
+  fix:
+    title: Add a NOTICE
+    body: Adds the notice every repository carries.
+    createFile:
+      path: NOTICE
+      template: notice.hbs
+`,
+  "templates/notice.hbs": "This is {{repo.name}}, of the acme estate.\n",
+};
 
 const repositoryName = (index: number) => `service-${String(index).padStart(5, "0")}`;
 
@@ -247,11 +290,16 @@ function start(role: string, env: Record<string, string>): Child {
 const started = Date.now();
 const note = (text: string) => console.error(`[${String(Math.round((Date.now() - started) / 1000)).padStart(5)}s] ${text}`);
 
+// The remediator writes as a GitHub App; everything else reads with a token, as in the measurements before it.
+const appKey = PULLS > 0 ? generateKeyPairSync("rsa", { modulusLength: 2048 }) : undefined;
 const fake = new FakeGitHub({
   owner: "acme",
   rateLimit: { core: Number(values["core-limit"]), graphql: 5000 },
   rateWindowMs: 3_600_000,
-}).start();
+  ...(appKey ? { appPublicKey: appKey.publicKey.export({ type: "spki", format: "pem" }).toString() } : {}),
+});
+if (PULLS > 0) fake.installationPermissions = { ...fake.installationPermissions, contents: "write", pull_requests: "write" };
+fake.start();
 generateEstate(fake, REPOS);
 // What policies and roll-ups select by: a team and a tier for every repository.
 if (POLICIES > 0 || EXEMPTIONS > 0) {
@@ -266,10 +314,19 @@ const workDir = await mkdtemp(join(tmpdir(), "lr-scale-work-"));
 await Bun.write(
   join(control, "lanterna-rubra.yml"),
   `apiVersion: lanterna-rubra/v1\nkind: Config\nconnections:\n  - id: main\n    provider: github\n    organization: acme\n${
-    POLICIES > 0 || EXEMPTIONS > 0 ? "rollups:\n  dimensions: [team, tier, topics]\n" : ""
+    PULLS > 0 ? "    mode: read-write\n" : ""
+  }${POLICIES > 0 || EXEMPTIONS > 0 ? "rollups:\n  dimensions: [team, tier, topics]\n" : ""}${
+    // The limits of a run are lifted for the campaigns that set the scene; their rate is what bounds each run.
+    PULLS > 0
+      ? `remediation:\n  maxNewPerRun: ${Math.max(Math.min(PULLS, SCENE_BATCH), MAX_NEW)}\n  maxNewPerRecipePerRun: ${Math.max(Math.min(PULLS, SCENE_BATCH), MAX_NEW)}\n`
+      : ""
   }`,
 );
-const generated = generatedRecipes(Math.max(0, RECIPES - STANDARD));
+const generated = {
+  ...generatedRecipes(Math.max(0, RECIPES - STANDARD - (PULLS > 0 ? 1 : 0))),
+  ...(PULLS > 0 ? { [`recipes/${FIX_RECIPE}.yml`]: fixRecipe[`recipes/${FIX_RECIPE}.yml`] as string } : {}),
+};
+if (PULLS > 0) await Bun.write(join(control, "templates/notice.hbs"), fixRecipe["templates/notice.hbs"] as string);
 const recipeIds = [
   ...standardRecipes.map((recipe) => recipe.id),
   ...Object.keys(generated).map((path) => path.replace(/^recipes\/|\.(yml|ts)$/g, "")),
@@ -412,8 +469,19 @@ try {
     note(`storage after ${label}: ${Math.round(total / 2 ** 20)} MB`);
   };
 
+  /** The most requests that arrived within any stretch of the given length. */
+  const peakWithin = (writes: readonly { at: number }[], ms: number): number => {
+    let peak = 0;
+    for (let last = 0, first = 0; last < writes.length; last++) {
+      while ((writes[last] as { at: number }).at - (writes[first] as { at: number }).at >= ms) first++;
+      peak = Math.max(peak, last - first + 1);
+    }
+    return peak;
+  };
+
   const finish = async (label: string, id: number | undefined) => {
     const requestsBefore = { ...fake.requests };
+    const writesBefore = fake.git.writes.length;
     latencies.length = 0;
     pages.overview.length = 0;
     pages.repository.length = 0;
@@ -479,6 +547,21 @@ try {
                 .filter(([, count]) => count !== 0),
             ),
       refusedByRateLimit: fake.requests.rate_limited ?? 0,
+      ...(PULLS > 0
+        ? {
+            remediation: run.health.remediation,
+            writeRequests: {
+              total: fake.git.writes.length - writesBefore,
+              byKind: fake.git.writes.slice(writesBefore).reduce<Record<string, number>>((out, write) => {
+                out[write.kind] = (out[write.kind] ?? 0) + 1;
+                return out;
+              }, {}),
+              // The most that arrived within any sixty seconds, and within any hour, by the time each arrived.
+              peakInAMinute: peakWithin(fake.git.writes.slice(writesBefore), 60_000),
+              peakInAnHour: peakWithin(fake.git.writes.slice(writesBefore), 3_600_000),
+            },
+          }
+        : {}),
       apiLatencyMs: { samples: latencies.length, p50: Math.round(quantile(latencies, 0.5)), p95: Math.round(quantile(latencies, 0.95)) },
       pageLatencyMs: Object.fromEntries(
         Object.entries(pages).map(([page, list]) => [
@@ -543,6 +626,141 @@ try {
   if (NIGHTS > 0) await storage(`${NIGHTS} more nights`);
   await trigger("full run on demand", "full");
   await storage("the full run");
+
+  if (PULLS > 0 && appKey) {
+    // W13: what remediation costs with many pull requests open. Everything before this ran with
+    // the connection declared read-write and no remediator: read-only, as the runs said.
+    const quiet = measurements.runs.find((run: Json) => run.label === "incremental, nothing changed");
+    const appEnv = {
+      ...base,
+      LR_GITHUB_APP_ID: "7",
+      LR_GITHUB_PRIVATE_KEY: appKey.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+      LR_GITHUB_API_URL: fake.url,
+    };
+    const waitFor = async (what: string, test: () => Promise<boolean>) => {
+      for (let waited = 0; !(await test()); waited++) {
+        if (waited > 240) throw new Error(`Waited two minutes for ${what}`);
+        await new Promise((done) => setTimeout(done, 500));
+      }
+    };
+    const count = async (where: string) =>
+      Number((await sql<{ n: string }>`select count(*) as n from fix_attempt where ${sql.raw(where)}`.execute(database.db)).rows[0]?.n);
+    const led = async (not?: string) => {
+      const status = await api("/remediation");
+      return (
+        status.remediator.leader !== null &&
+        status.remediator.leader !== not &&
+        status.connections.every((connection: Json) => connection.mode === "read-write")
+      );
+    };
+    const remediation: Json = { pullRequestsAskedFor: PULLS, maxNew: MAX_NEW };
+    measurements.remediation = remediation;
+
+    // The scene: a campaign opens the pull requests, by a remediator that is not paced — a month of
+    // nights is not what is measured here. The provider's hourly budget is refilled meanwhile.
+    const unpaced = start("remediator", { ...appEnv, LR_WRITE_REQUESTS_PER_MINUTE: "1000000", LR_WRITE_REQUESTS_PER_HOUR: "1000000" });
+    await waitFor("a connection that can be written to", () => led());
+    const first = (await api("/remediation")).remediator.leader as string;
+    const refill = setInterval(() => fake.resetRateLimit(), 1_000);
+    // A campaign opens at most ${CAMPAIGN_RATE_LIMIT} in a run: the scene is set by as many campaigns as that takes, one run each.
+    try {
+      for (let left = PULLS, part = 1; left > 0; part++) {
+        const rate = Math.min(left, SCENE_BATCH);
+        const begun = await api("/campaigns", {
+          method: "POST",
+          body: JSON.stringify({ name: `Setting the scene, part ${part}`, recipeId: FIX_RECIPE, rate }),
+        });
+        await finish(`setting the scene, part ${part}: a campaign opens ${rate} pull requests, not paced`, begun.runId);
+        await api(`/campaigns/${begun.id}/pause`, { method: "POST", body: JSON.stringify({ reason: "The scene is set." }) });
+        const open = await count("state = 'open'");
+        if (open !== PULLS - left + rate)
+          throw new Error(`Part ${part} of the scene left ${open} pull requests open, not ${PULLS - left + rate}`);
+        left -= rate;
+      }
+    } finally {
+      clearInterval(refill);
+    }
+    remediation.open = await count("state = 'open'");
+    note(`${remediation.open} pull requests are open`);
+    await storage(`${remediation.open} pull requests`);
+
+    // From here on, the remediator of a deployment: paced as by default.
+    unpaced.process.kill("SIGTERM");
+    await unpaced.process.exited;
+    start("remediator", appEnv);
+    await waitFor("the remediator of the deployment", () => led(first));
+
+    const beyond = (run: Json) =>
+      Object.fromEntries(
+        Object.entries(run.providerRequests as Record<string, number>)
+          .map(([kind, requests]): [string, number] => [kind, requests - (quiet?.providerRequests?.[kind] ?? 0)])
+          .filter(([, requests]) => requests !== 0),
+      );
+    const summary = (label: string) => {
+      const run = measurements.runs.find((item: Json) => item.label === label);
+      return {
+        run: run.id,
+        seconds: run.seconds,
+        remediateSeconds: run.stageSeconds.remediate,
+        reconciled: run.remediation?.reconciled,
+        providerRequests: run.providerRequests,
+        // Against the night without a pull request, on which nothing had changed either.
+        providerRequestsBeyondAQuietNight: beyond(run),
+        writeRequests: run.writeRequests,
+      };
+    };
+    let label = `night with ${remediation.open} pull requests open, nothing happened to any`;
+    await trigger(label, "incremental");
+    remediation.quietNight = summary(label);
+
+    // People: of every hundred pull requests five are merged, two closed, and one gets a commit of its owner's.
+    const open = (
+      await sql<{ name: string; pr_number: number; branch: string }>`
+        select r.name, a.pr_number, a.branch from fix_attempt a join repository r on r.id = a.repository_id
+        where a.state = 'open' order by a.id`.execute(database.db)
+    ).rows;
+    const people = { merged: 0, closed: 0, pushedTo: 0 };
+    open.forEach((pull, index) => {
+      if (index % 100 < 5) {
+        fake.git.merge(pull.name, pull.pr_number);
+        people.merged++;
+      } else if (index % 100 < 7) {
+        fake.git.close(pull.name, pull.pr_number, "alice");
+        people.closed++;
+      } else if (index % 100 === 7) {
+        fake.git.pushTo(pull.name, pull.branch, { NOTICE: "Our own notice.\n" }, "bob");
+        people.pushedTo++;
+      }
+    });
+    remediation.people = people;
+    label = `night after people merged ${people.merged}, closed ${people.closed} and pushed to ${people.pushedTo}`;
+    await trigger(label, "incremental");
+    remediation.afterPeople = summary(label);
+
+    // A run that opens as many as a run may by default, at the pace of a deployment.
+    fake.resetRateLimit();
+    const more = await api("/campaigns", {
+      method: "POST",
+      body: JSON.stringify({ name: "The limit of a run", recipeId: FIX_RECIPE, rate: MAX_NEW }),
+    });
+    label = `a run that opens ${MAX_NEW} pull requests, paced`;
+    await finish(label, more.runId);
+    await api(`/campaigns/${more.id}/pause`, { method: "POST", body: JSON.stringify({ reason: "Measured." }) });
+    remediation.openingRun = {
+      ...summary(label),
+      opened: await count(`campaign_id = ${Number(more.id)} and opened_at is not null`),
+      pace: { perMinute: 60, perHour: 400 },
+      githubRefusesBeyond: { perMinute: 80, perHour: 500 },
+    };
+    remediation.fixesByState = Object.fromEntries(
+      (
+        await sql<{ state: string; n: number }>`select state, count(*)::int as n from fix_attempt group by 1 order by 1`.execute(
+          database.db,
+        )
+      ).rows.map((row) => [row.state, row.n]),
+    );
+    await storage("remediation");
+  }
 
   // SNP5: what a night of snapshots weighs. The runs above all fell on one day, and a day has
   // one snapshot — so the day's snapshot is copied to thirty days before it, as thirty nights

@@ -1,7 +1,7 @@
 import { type Selectable, sql } from "kysely";
 
 import { type Db, json, type Querier } from "./db.ts";
-import type { RunKind, RunTable, WorkerTable } from "./schema.ts";
+import type { RunKind, RunParams, RunTable, WorkerTable } from "./schema.ts";
 
 export type RunRow = Selectable<RunTable>;
 
@@ -9,7 +9,7 @@ export interface NewRun {
   kind: RunKind;
   trigger: RunTable["trigger"];
   requestedBy?: string;
-  params?: { repositoryId?: number; recipeId?: string };
+  params?: RunParams;
   scheduledFor?: Date;
   /** `skipped` records a scheduled run that did not happen because another was in progress. */
   status?: "pending" | "skipped";

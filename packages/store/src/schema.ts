@@ -97,6 +97,8 @@ export interface CatalogVersionTable {
   governance: Json<StoredGovernance> | null;
   /** M3: the control repo's templates, by name, for fixes. Null for a version built before fixes ran on the server. */
   templates: Json<Record<string, string>> | null;
+  /** M3: built for `lr preview` from a ref. Never the catalog of a run that records results, and never "what the control repo says now". */
+  preview: Generated<boolean>;
   engine_version: string;
   created_at: GeneratedTimestamp;
 }
@@ -155,8 +157,17 @@ export interface CatalogRecipeTable {
   digest: string;
 }
 
-export type RunKind = "incremental" | "full" | "rescan" | "recipe" | "fix";
+export type RunKind = "incremental" | "full" | "rescan" | "recipe" | "fix" | "campaign" | "preview";
 export type RunStatus = "pending" | "running" | "completed" | "failed" | "skipped";
+
+/** What a run is about, when it is not about everything. */
+export interface RunParams {
+  repositoryId?: number;
+  recipeId?: string;
+  fixAttemptId?: number;
+  campaignId?: number;
+  previewId?: number;
+}
 
 export interface RunTable {
   id: Generated<number>;
@@ -164,7 +175,7 @@ export interface RunTable {
   status: RunStatus;
   trigger: "schedule" | "api" | "startup";
   requested_by: string | null;
-  params: GeneratedJson<{ repositoryId?: number; recipeId?: string; fixAttemptId?: number }>;
+  params: GeneratedJson<RunParams>;
   catalog_version_id: number | null;
   /** The stage in progress, or the one that failed. */
   stage: string | null;
@@ -379,6 +390,14 @@ export interface FixAttemptTable {
   /** Why it is in the state it is in. */
   reason: string | null;
   recipe_digest: string | null;
+  /** What the fix was generated from — the recipe, what it depends on and its parameters here. A fix with another basis is another fix. */
+  fix_basis: string | null;
+  /**
+   * The run the fix was first asked in. `run_id` moves on — to the run that learns its pull
+   * request was merged, or that has it generated again — and this does not: what a run opened
+   * is counted by it.
+   */
+  first_run_id: number | null;
   recipe_version: string | null;
   /** The commit the fix was verified on, and the pull request's branch starts at. */
   base_sha: string | null;
@@ -478,6 +497,81 @@ export interface FindingMetrics {
   exempt: number;
   /** Days the exempt results have been exempt, summed over `exempt`. */
   exemptDays: number;
+  /** M3: what happened to pull requests of the engine's. Absent in snapshots written before there were any. */
+  fixes?: FixFigures;
+}
+
+/**
+ * Pull requests of the engine's, for a day and a set of repositories or a recipe. Whether a
+ * finding was enforced does not matter here: a fix is proposed for an advisory failure too.
+ */
+export interface FixFigures {
+  /** Opened on the day. */
+  opened: number;
+  /** Merged on the day. */
+  merged: number;
+  /** Closed without merging, by somebody else than the engine, on the day. */
+  declined: number;
+  /** Open when the snapshot was written. */
+  open: number;
+  /** Seconds from opening to merging, summed over `merged`. */
+  mergeSeconds: number;
+  /** Enforced findings that closed as fixed on the day after a pull request of the engine's was merged: a part of `fixed`. */
+  fixedByPullRequest: number;
+}
+
+/** M3: a recipe's fix, rolled out to the repositories a selector covers, so many a run. */
+export interface CampaignTable {
+  id: Generated<number>;
+  recipe_id: string;
+  name: string | null;
+  /** The selector of policies. Empty: every repository the recipe is applied to. */
+  selector: GeneratedJson<{ attributes?: Record<string, unknown>; exclude?: Array<{ repo: string }> }>;
+  /** New pull requests per run. */
+  rate: number;
+  state: "active" | "paused" | "completed" | "cancelled";
+  created_by: string;
+  created_at: GeneratedTimestamp;
+  /** When and by whom its state was last changed, and why. */
+  changed_by: string | null;
+  changed_at: Timestamp | null;
+  reason: string | null;
+  ended_at: Timestamp | null;
+}
+
+/** M3: a recipe from a ref of the control repo, tried across the estate without recording anything where results live. */
+export interface PreviewTable {
+  id: Generated<number>;
+  recipe_id: string;
+  ref: string;
+  commit: string | null;
+  catalog_version_id: number | null;
+  run_id: number | null;
+  requested_by: string;
+  options: GeneratedJson<{
+    sample?: number;
+    selector?: { attributes?: Record<string, unknown>; exclude?: Array<{ repo: string }> };
+    /** On how many of the failures the recipe's fix is tried. */
+    fixes?: number;
+  }>;
+  status: "pending" | "running" | "completed" | "failed";
+  error: string | null;
+  report: Json<Record<string, unknown>> | null;
+  created_at: GeneratedTimestamp;
+  finished_at: Timestamp | null;
+}
+
+export interface PreviewResultTable {
+  preview_id: number;
+  repository_id: number;
+  recipe_id: string;
+  status: string;
+  message: string | null;
+  /** What is stored for the pair now, as evaluated. Null: nothing is. */
+  previous_status: string | null;
+  /** For the previewed recipe, when fixes were asked about: whether its fix verified here. Null: not tried. */
+  fix_verified: boolean | null;
+  fix_reason: string | null;
 }
 
 export interface RepoScoreDailyTable {
@@ -666,6 +760,9 @@ export interface Database {
   fix_event: FixEventTable;
   remediation_switch: RemediationSwitchTable;
   remediation_task: RemediationTaskTable;
+  campaign: CampaignTable;
+  preview: PreviewTable;
+  preview_result: PreviewResultTable;
 }
 
 /**
@@ -1223,6 +1320,63 @@ export const MIGRATIONS: Record<string, Migration> = {
           finished_at timestamptz
         )`.execute(db);
       await sql`create index remediation_task_open on remediation_task (id) where status in ('queued', 'active')`.execute(db);
+    },
+  },
+
+  // Campaigns, previews, and what a fix was generated from. Fix figures need no column: they
+  // are part of the metrics every daily snapshot carries.
+  "0008_campaigns_and_previews": {
+    async up(db: Kysely<unknown>) {
+      await sql`alter table fix_attempt add column fix_basis text`.execute(db);
+      await sql`alter table fix_attempt add column first_run_id integer`.execute(db);
+      await sql`create index fix_attempt_first_run on fix_attempt (first_run_id) where first_run_id is not null`.execute(db);
+      await sql`alter table catalog_version add column preview boolean not null default false`.execute(db);
+      await sql`create index fix_attempt_campaign on fix_attempt (campaign_id) where campaign_id is not null`.execute(db);
+      await sql`
+        create table campaign (
+          id bigserial primary key,
+          recipe_id text not null,
+          name text,
+          selector jsonb not null default '{}',
+          rate integer not null,
+          state text not null default 'active',
+          created_by text not null,
+          created_at timestamptz not null default now(),
+          changed_by text,
+          changed_at timestamptz,
+          reason text,
+          ended_at timestamptz
+        )`.execute(db);
+      await sql`create index campaign_state on campaign (state, id)`.execute(db);
+
+      await sql`
+        create table preview (
+          id bigserial primary key,
+          recipe_id text not null,
+          ref text not null,
+          commit text,
+          catalog_version_id integer,
+          run_id integer,
+          requested_by text not null,
+          options jsonb not null default '{}',
+          status text not null default 'pending',
+          error text,
+          report jsonb,
+          created_at timestamptz not null default now(),
+          finished_at timestamptz
+        )`.execute(db);
+      await sql`
+        create table preview_result (
+          preview_id bigint not null references preview (id) on delete cascade,
+          repository_id integer not null,
+          recipe_id text not null,
+          status text not null,
+          message text,
+          previous_status text,
+          fix_verified boolean,
+          fix_reason text,
+          primary key (preview_id, repository_id, recipe_id)
+        )`.execute(db);
     },
   },
 };

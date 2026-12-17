@@ -10,6 +10,9 @@ export type Route =
   | { name: "recipe"; id: string }
   | { name: "findings" }
   | { name: "exemptions" }
+  | { name: "fixes" }
+  | { name: "remediation" }
+  | { name: "campaign"; id: number }
   | { name: "runs" }
   | { name: "run"; id: number }
   | { name: "tokens" }
@@ -39,6 +42,8 @@ export function matchRoute(pathname: string): Route {
         first === "recipes" ||
         first === "findings" ||
         first === "exemptions" ||
+        first === "fixes" ||
+        first === "remediation" ||
         first === "runs" ||
         first === "tokens"
       )
@@ -49,6 +54,7 @@ export function matchRoute(pathname: string): Route {
       const number = id(second);
       if (first === "repositories" && number !== undefined) return { name: "repository", id: number };
       if (first === "runs" && number !== undefined) return { name: "run", id: number };
+      if (first === "campaigns" && number !== undefined) return { name: "campaign", id: number };
       if (first === "recipes" && second !== undefined) return { name: "recipe", id: second };
       break;
     }
@@ -87,6 +93,8 @@ export function hrefOf(route: Route): string {
       return `/recipes/${encodeURIComponent(route.id)}`;
     case "run":
       return `/runs/${route.id}`;
+    case "campaign":
+      return `/campaigns/${route.id}`;
     case "not-found":
       return "/";
     default:
@@ -97,7 +105,7 @@ export function hrefOf(route: Route): string {
 /** Which entry of the navigation a page belongs under. */
 export function sectionOf(
   route: Route,
-): "overview" | "repositories" | "recipes" | "findings" | "exemptions" | "runs" | "tokens" | undefined {
+): "overview" | "repositories" | "recipes" | "findings" | "exemptions" | "fixes" | "remediation" | "runs" | "tokens" | undefined {
   switch (route.name) {
     case "overview":
     case "group":
@@ -113,6 +121,11 @@ export function sectionOf(
       return "findings";
     case "exemptions":
       return "exemptions";
+    case "fixes":
+      return "fixes";
+    case "remediation":
+    case "campaign":
+      return "remediation";
     case "runs":
     case "run":
       return "runs";

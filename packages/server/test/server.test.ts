@@ -137,6 +137,37 @@ describe("an installation in front of the GitHub API", () => {
       "get /remediation": { path: "/remediation" },
       "post /remediation/pause": { path: "/remediation/pause", body: JSON.stringify({ reason: "A contract test." }) },
       "post /remediation/resume": { path: "/remediation/resume" },
+      "post /remediation/recipes/{id}/resume": {
+        path: "/remediation/recipes/gitignore-exists/resume",
+        body: JSON.stringify({ reason: "A contract test." }),
+      },
+      "get /recipes/{id}/fixes": { path: "/recipes/gitignore-exists/fixes" },
+      // A campaign on an installation that does not write: begun, and it opens nothing.
+      "get /campaigns": { path: "/campaigns?state=active&state=paused&recipe=gitignore-exists" },
+      "post /campaigns/coverage": {
+        path: "/campaigns/coverage",
+        body: JSON.stringify({ recipeId: "gitignore-exists", selector: { attributes: { topics: "backend" } } }),
+      },
+      "post /campaigns": {
+        path: "/campaigns",
+        body: JSON.stringify({
+          recipeId: "gitignore-exists",
+          name: "A contract test",
+          selector: { exclude: [{ repo: "github:acme/none" }] },
+          rate: 2,
+        }),
+      },
+      "get /campaigns/{id}": { path: "/campaigns/1" },
+      "post /campaigns/{id}/pause": { path: "/campaigns/1/pause", body: JSON.stringify({ reason: "A contract test." }) },
+      "post /campaigns/{id}/resume": { path: "/campaigns/1/resume" },
+      "post /campaigns/{id}/cancel": { path: "/campaigns/1/cancel" },
+      "get /previews": { path: "/previews?recipe=gitignore-exists&limit=5" },
+      "post /previews": {
+        path: "/previews",
+        body: JSON.stringify({ recipeId: "gitignore-exists", sample: 3, selector: { attributes: { org: "acme" } }, fixes: 1 }),
+      },
+      "get /previews/{id}": { path: "/previews/1" },
+      "get /previews/{id}/results": { path: "/previews/1/results?status=pass&status=fail&change=newly_failing" },
       "get /status": { path: "/status" },
       "get /connections": { path: "/connections" },
       "get /repositories": { path: "/repositories?limit=3&inScope=true&topic=backend&attribute=org:acme" },
@@ -232,8 +263,14 @@ describe("an installation in front of the GitHub API", () => {
   test("every action is in the audit log, under the name of the token that asked", async () => {
     const entries = (await api("/audit-log")).body.items as Array<{ actor: string; action: string; resourceType: string }>;
     expect(entries.map((entry) => `${entry.actor} ${entry.action} ${entry.resourceType}`).sort()).toEqual([
+      "ci campaign.begin campaign",
+      "ci campaign.cancel campaign",
+      "ci campaign.pause campaign",
+      "ci campaign.resume campaign",
       "ci fix.preview repository",
+      "ci preview.begin preview",
       "ci remediation.pause installation",
+      "ci remediation.recipe.resume recipe",
       "ci remediation.resume installation",
       "ci run.full run",
       "ci run.incremental run",

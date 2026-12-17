@@ -6,10 +6,20 @@ import { GradeBar, Meter, ScoreRing, TrendChart } from "../components/charts.tsx
 import { useTitle } from "../components/hooks.ts";
 import { createPaged, MoreButton } from "../components/paged.tsx";
 import type { Query } from "../lib/api.ts";
-import { annotationLabel, capitalize, formatDay, formatScore, formatShare, plural, SEVERITIES, severityRank } from "../lib/format.ts";
+import {
+  annotationLabel,
+  capitalize,
+  formatDay,
+  formatScore,
+  formatShare,
+  formatWait,
+  plural,
+  SEVERITIES,
+  severityRank,
+} from "../lib/format.ts";
 import { hrefOf } from "../lib/routes.ts";
 import type { Mover, Recipe, Rollup } from "../lib/types.ts";
-import { api } from "../state.ts";
+import { api, can } from "../state.ts";
 
 const BUILT_IN = new Set(["all", "connection", "organization", "visibility"]);
 
@@ -21,6 +31,19 @@ export function Overview(props: { dimension: string; value: string }) {
     api.call("rollupTrend", { params: { dimension: props.dimension }, query: { value: whole() ? "all" : props.value, limit: 500 } }),
   );
   const today = createMemo((): Rollup | undefined => trend().items.at(-1));
+  /** What became of the engine's pull requests over the days shown, and how much of what was fixed they fixed. */
+  const pulls = createMemo(() => {
+    const sum = { opened: 0, merged: 0, declined: 0, mergeSeconds: 0, byPullRequest: 0, fixed: 0 };
+    for (const day of trend().items) {
+      sum.opened += day.metrics.fixes.opened;
+      sum.merged += day.metrics.fixes.merged;
+      sum.declined += day.metrics.fixes.declined;
+      sum.mergeSeconds += day.metrics.fixes.mergeSeconds;
+      sum.byPullRequest += day.metrics.fixes.fixedByPullRequest;
+      sum.fixed += day.metrics.fixed;
+    }
+    return { ...sum, any: sum.opened + sum.merged + sum.declined + (trend().items.at(-1)?.metrics.fixes.open ?? 0) > 0 };
+  });
   const annotations = createMemo(() => api.call("annotations", { query: { limit: 500 } }));
   /** How the findings of this group are selected, where the API can select them. */
   const findingFilter = (): Query | undefined =>
@@ -125,6 +148,46 @@ export function Overview(props: { dimension: string; value: string }) {
                     </div>
                   </Section>
                 )}
+              </Show>
+
+              <Show when={pulls().any}>
+                <Section
+                  title="Pull requests of ours"
+                  note={`Over the ${plural(trend().items.length, "day")} with figures. A fix is one pull request, opened by the engine for people to review.`}
+                >
+                  <div class="stats">
+                    <Stat
+                      label="Opened"
+                      value={pulls().opened.toLocaleString("en")}
+                      href={whole() && can("fixes:read") ? "/fixes" : undefined}
+                    />
+                    <Stat
+                      label="Merged"
+                      value={pulls().merged.toLocaleString("en")}
+                      note={
+                        pulls().merged + pulls().declined > 0
+                          ? `${formatShare(pulls().merged / (pulls().merged + pulls().declined))} of those decided`
+                          : undefined
+                      }
+                    />
+                    <Stat label="Declined" value={pulls().declined.toLocaleString("en")} />
+                    <Stat
+                      label="Open now"
+                      value={rollup().metrics.fixes.open.toLocaleString("en")}
+                      href={whole() && can("fixes:read") ? "/fixes?state=open&order=oldest" : undefined}
+                    />
+                    <Stat
+                      label="Fixed by a pull request of ours"
+                      value={pulls().fixed > 0 ? formatShare(pulls().byPullRequest / pulls().fixed) : "—"}
+                      note={`${pulls().byPullRequest.toLocaleString("en")} of ${plural(pulls().fixed, "finding")} fixed`}
+                    />
+                    <Stat
+                      label="From opening to merging"
+                      value={pulls().merged > 0 ? formatWait(pulls().mergeSeconds / pulls().merged) : "—"}
+                      note="on average"
+                    />
+                  </div>
+                </Section>
               </Show>
             </>
           )}

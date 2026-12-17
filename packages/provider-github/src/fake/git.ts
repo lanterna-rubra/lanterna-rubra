@@ -47,6 +47,8 @@ export interface FakeWrite {
   /** The token it carried. */
   token: string;
   status: number;
+  /** When it arrived, by the system's clock — whatever time the fake is told it is: what a pace is measured by. */
+  at: number;
 }
 
 interface Tree {
@@ -461,7 +463,8 @@ export class FakeGit {
     };
     const refused = { status: 403, body: { message: "Resource not accessible by integration" } };
     const answer = (kind: string, result: { status: number; body: unknown }) => {
-      if (method !== "GET") this.writes.push({ kind, repository: name, method, path: rest, token: caller.token, status: result.status });
+      if (method !== "GET")
+        this.writes.push({ kind, repository: name, method, path: rest, token: caller.token, status: result.status, at: Date.now() });
       return result;
     };
     const body = async () => (await request.json().catch(() => ({}))) as Record<string, unknown>;

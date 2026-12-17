@@ -1,4 +1,4 @@
-import { type Db, json } from "./db.ts";
+import { type Db, json, type Querier } from "./db.ts";
 import type { RecipeManifestRecord, RecipeVersionTable, StoredGovernance } from "./schema.ts";
 
 export interface StoredRecipe {
@@ -24,6 +24,8 @@ export interface NewCatalogVersion {
   governance: StoredGovernance;
   /** The control repo's templates, by name. */
   templates?: Record<string, string>;
+  /** Built for a preview: stored beside the versions of the catalog, and not one of them. */
+  preview?: boolean;
 }
 
 export interface CatalogVersion {
@@ -63,6 +65,7 @@ export async function insertCatalogVersion(db: Db, version: NewCatalogVersion): 
         governance: json(version.governance),
         templates: json(version.templates ?? {}),
         engine_version: version.engineVersion,
+        preview: version.preview ?? false,
       })
       .onConflict((conflict) => conflict.column("source_key").doNothing())
       .returning("id")
@@ -89,6 +92,9 @@ export async function insertCatalogVersion(db: Db, version: NewCatalogVersion): 
         .insertInto("catalog_recipe")
         .values({ catalog_version_id: inserted.id, recipe_id: recipe.id, digest: recipe.digest })
         .execute();
+      // What the installation knows of a recipe — its title, its severity, where it was last
+      // seen — is what the catalog says, not what a branch somebody is trying says.
+      if (version.preview) continue;
       await tx
         .insertInto("recipe")
         .values({
@@ -164,9 +170,18 @@ export async function activeCatalogVersionId(db: Db): Promise<number | undefined
     .selectFrom("run")
     .select("catalog_version_id")
     .where("catalog_version_id", "is not", null)
+    // A preview runs with a catalog of its own, which is never the active one.
+    .where("kind", "<>", "preview")
     .where("status", "in", ["running", "completed"])
     .orderBy("id", "desc")
     .limit(1)
     .executeTakeFirst();
   return row?.catalog_version_id ?? undefined;
+}
+
+/** The newest version of the catalog: what the control repo says now. Not one that was built for a preview. */
+export async function newestCatalogVersionId(db: Querier): Promise<number | undefined> {
+  return (
+    await db.selectFrom("catalog_version").select("id").where("preview", "=", false).orderBy("id", "desc").limit(1).executeTakeFirst()
+  )?.id;
 }

@@ -24,6 +24,18 @@ export const OPERATIONS = {
   proposeFix: { method: "post", path: "/api/v1/repositories/{id}/recipes/{recipeId}/fix" },
   fixes: { method: "get", path: "/api/v1/fixes" },
   fixDiff: { method: "get", path: "/api/v1/fixes/{id}/diff" },
+  remediation: { method: "get", path: "/api/v1/remediation" },
+  pauseRemediation: { method: "post", path: "/api/v1/remediation/pause" },
+  resumeRemediation: { method: "post", path: "/api/v1/remediation/resume" },
+  resumeRecipe: { method: "post", path: "/api/v1/remediation/recipes/{id}/resume" },
+  recipeFixes: { method: "get", path: "/api/v1/recipes/{id}/fixes" },
+  campaigns: { method: "get", path: "/api/v1/campaigns" },
+  campaign: { method: "get", path: "/api/v1/campaigns/{id}" },
+  campaignCoverage: { method: "post", path: "/api/v1/campaigns/coverage" },
+  startCampaign: { method: "post", path: "/api/v1/campaigns" },
+  pauseCampaign: { method: "post", path: "/api/v1/campaigns/{id}/pause" },
+  resumeCampaign: { method: "post", path: "/api/v1/campaigns/{id}/resume" },
+  cancelCampaign: { method: "post", path: "/api/v1/campaigns/{id}/cancel" },
   recipes: { method: "get", path: "/api/v1/recipes" },
   recipe: { method: "get", path: "/api/v1/recipes/{id}" },
   recipeResults: { method: "get", path: "/api/v1/recipes/{id}/results" },
@@ -66,6 +78,18 @@ export interface Answers {
   proposeFix: t.Fix;
   fixes: t.Page<t.Fix>;
   fixDiff: t.FixDiff;
+  remediation: t.RemediationStatus;
+  pauseRemediation: { paused: boolean; changed: boolean };
+  resumeRemediation: { paused: boolean; changed: boolean };
+  resumeRecipe: { recipeId: string; changed: boolean };
+  recipeFixes: t.RecipeFixes;
+  campaigns: t.Page<t.Campaign>;
+  campaign: t.CampaignDetail;
+  campaignCoverage: t.Coverage;
+  startCampaign: t.CampaignDetail;
+  pauseCampaign: t.CampaignDetail;
+  resumeCampaign: t.CampaignDetail;
+  cancelCampaign: t.CampaignDetail;
   recipes: t.Page<t.Recipe>;
   recipe: t.RecipeDetail;
   recipeResults: t.Page<t.Result>;

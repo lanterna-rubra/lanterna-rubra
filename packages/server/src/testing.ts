@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import type { MemoryProvider, SandboxProcess, ScmProvider } from "@lanterna-rubra/core";
-import { createRun, type Db, getRun, type RunKind, type RunRow } from "@lanterna-rubra/store";
+import { createRun, type Db, getRun, type RunKind, type RunParams, type RunRow } from "@lanterna-rubra/store";
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
 import { localBroker } from "./broker.ts";
@@ -91,7 +91,7 @@ export interface TestInstallation {
   /** Start another remediator: it leads when no other does. */
   addRemediator(options?: RemediatorOptions): Remediator;
   /** Create a run and drive it to its end. */
-  run(kind?: RunKind, params?: { repositoryId?: number; recipeId?: string }): Promise<RunRow>;
+  run(kind?: RunKind, params?: RunParams): Promise<RunRow>;
   close(): Promise<void>;
 }
 

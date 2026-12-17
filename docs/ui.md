@@ -57,6 +57,11 @@ end and what it covers. **Ending soon** shows those about to run out; and a row 
 results it covers already pass — there the exemption is no longer needed, and can be deleted
 from the control repo.
 
+**What did we open, and what became of it?** **Fixes** — every pull request of ours, and with
+*Pull requests open longest* those nobody has decided. **Remediation** says what the next
+night would open by itself, and has the switch that stops everything
+([Fixes](fixes.md)).
+
 **Did last night's run work?** The line above every page says so when it did not. **Runs**
 has each run with its stages and counts, and the error of one that failed
 ([reading a run](operations.md#reading-a-run)).
@@ -68,13 +73,16 @@ has each run with its stages and counts, and the error of one that failed
 
 | Page | What it answers |
 |---|---|
-| **Overview** `/` | The score of the whole estate today and over time, with the days on which the control repo changed marked; how many repositories have each grade; open findings by severity; the recipes that fail in most places; the repositories whose score moved most; and the same figures for every group — connection, organization, visibility, and each attribute named in `rollups.dimensions`. |
+| **Overview** `/` | The score of the whole estate today and over time, with the days on which the control repo changed marked; how many repositories have each grade; open findings by severity; the pull requests of ours over the period — opened, merged, declined, open, and findings they fixed; the recipes that fail in most places; the repositories whose score moved most; and the same figures for every group — connection, organization, visibility, and each attribute named in `rollups.dimensions`. |
 | **A group** `/groups/<dimension>/<value>` | The overview for one group — a team, a tier — and its repositories, lowest score first. |
 | **Repositories** `/repositories` | Every repository in scope, lowest score first; by name, grade and visibility. |
 | **A repository** `/repositories/<id>` | Its score and why: every recipe a policy applies to it, with status, enforcement and the policy that decided it, the message, the evidence, and since when; the exemptions in effect; the policies that match. **Rescan** evaluates it now. |
 | **A fix** `/repositories/<id>/fixes/<recipe>` | Reached from **Fix…** on a failing recipe that comes with a [fix](fixes.md): whether a pull request can be proposed now, and why not when it cannot; **Propose fix** and **Show the change first**; the fix under way, followed as it goes, or the latest one — its state, its pull request, and its change as a diff, file by file. A repository's page lists its fixes. |
 | **Recipes** `/recipes` | The catalog, with each recipe's compliance and how many repositories it fails on. |
-| **A recipe** `/recipes/<id>` | What it checks, its compliance over time, where it fails, and how it has been running — how often it ended in an error and how long it takes. **Evaluate everywhere** runs it on every repository now. |
+| **A recipe** `/recipes/<id>` | What it checks, its compliance over time, where it fails, and how it has been running — how often it ended in an error and how long it takes. **Evaluate everywhere** runs it on every repository now. For a recipe with a fix, **Its fix**: what became of its pull requests, whether its auto mode is suspended — with **Resume auto mode** — its campaigns, and the form that begins one: it says what the campaign would cover before **Start the campaign** can be pressed. |
+| **Fixes** `/fixes` | Every fix across all repositories, with its state, why it was rejected where it was, its pull request and who asked — a person, a policy or a campaign; by state, recipe and age. **Pull requests open longest** is one click. |
+| **Remediation** `/remediation` | Whether anything can be written and why not; **Pause everything**, which asks twice, and **Resume**; the limits, what the next nightly run would open by itself and what each limit holds back; recipes whose auto mode is suspended; the campaigns; and fixes by state. |
+| **A campaign** `/campaigns/<id>` | What it covers and how far it is — opened, merged, declined, open, remaining — day by day; **Pause**, **Resume**, and **Cancel the campaign**, which asks twice. |
 | **Findings** `/findings` | Every failure of an applied recipe, oldest first; by state, severity, enforcement, age and regressions. The list as filtered can be downloaded as CSV. |
 | **Exemptions** `/exemptions` | What is excused, why and until when — and which exemptions cover results that already pass. |
 | **Runs** `/runs`, `/runs/<id>` | What the server did: each run's stages, timings and counts, and the error of one that failed. A run in progress is followed as it goes. |
@@ -85,7 +93,12 @@ two clicks away: the recipe, then the evidence of its row.
 
 Above every page a line appears when there is something to know before reading the figures: a
 run is waiting or in progress, the last run failed (what is shown is then the last good data),
-a recipe was suspended, or nothing has been evaluated yet.
+a recipe was suspended, remediation is paused or in dry-run mode, or nothing has been
+evaluated yet.
+
+On an installation that cannot write, none of the controls that would — proposing a fix,
+beginning a campaign, pausing — is offered: where they would be, the page says once that fixes
+need write access, and why this installation has none.
 
 ### Reading the charts
 
@@ -174,10 +187,12 @@ Its tests run with everything else, under `bun test`:
 
 ## What it does not do
 
-- Nothing about the estate can be changed from the UI except asking for a run and for a fix.
-  Policies, exemptions and recipes are written in the control repo.
-- Fixes across all repositories, and pausing everything that writes, have no page yet:
-  `lr server fixes` and `lr server remediation` do that.
+- Nothing about the estate can be changed from the UI except asking for a run, asking for a
+  fix, running a campaign, and pausing what writes. Policies, exemptions and recipes are
+  written in the control repo.
+- A cool-down after a declined pull request cannot be overridden from the UI:
+  `lr server fix --override` does that.
+- A preview has no page: `lr preview` prints it, and the API returns it.
 - The audit log, the policies as a list, and a repository's settings and attributes are in the
   API and have no page.
 - A recipe's health is computed from the most recent evaluation records the API returns in one

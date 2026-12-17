@@ -146,7 +146,13 @@ async function deriveHistory(db: Db, options: BackfillOptions): Promise<Backfill
   if (existing?.finished_at) return summary("already", "cutoff" in existing.state ? (existing.state as unknown as State) : undefined);
 
   // Today's rules, time zone and dimensions: the newest catalog version on record has them.
-  const version = await db.selectFrom("catalog_version").select("config").orderBy("id", "desc").limit(1).executeTakeFirst();
+  const version = await db
+    .selectFrom("catalog_version")
+    .select("config")
+    .where("preview", "=", false)
+    .orderBy("id", "desc")
+    .limit(1)
+    .executeTakeFirst();
   const config = version ? configurationDocument.safeParse(version.config) : undefined;
   const timeZone = config?.success ? config.data.schedule.timezone : "UTC";
   const scoring: ScoringRules = config?.success ? config.data.scoring : DEFAULT_SCORING;

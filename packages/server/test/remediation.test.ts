@@ -1,252 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { changeSetDiff, changeSetHash, describeChanges } from "@lanterna-rubra/core";
-import { FakeGitHub } from "@lanterna-rubra/provider-github/fake";
-import { hasOpenRun } from "@lanterna-rubra/store";
 
-import { createApp } from "../src/api/app.ts";
-import { issueToken } from "../src/broker.ts";
 import { commitHash, readFooter } from "../src/fixes.ts";
-import type { RemediatorOptions } from "../src/remediator.ts";
-import { type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
-import { githubKit, rateLimitReporter } from "../src/wiring.ts";
-import { appKeys, until } from "./support.ts";
+import { type TestInstallation, updateControlRepo } from "../src/testing.ts";
+import { SANDBOX_AVAILABLE, until } from "./support.ts";
+import { cleanup, code, config, described, type Json, license, LR, ready, world } from "./world.ts";
 
-// Responses are checked by the assertions, not by the compiler.
-type Json = any;
-
-const TOKEN = "omar-token-0123456789abcdef";
-const keys = appKeys();
-
-const config = (options: { mode?: "read-write"; allowWorkflows?: boolean; remediation?: string } = {}) =>
-  `apiVersion: lanterna-rubra/v1
-kind: Config
-connections:
-  - id: main
-    provider: github
-    organization: acme
-${options.mode ? `    mode: ${options.mode}\n` : ""}${options.allowWorkflows ? "    allowWorkflows: true\n" : ""}catalog:
-  standard: false
-${options.remediation ? `remediation:\n${options.remediation}` : ""}`;
-
-const license = (version = "1.0.0") => `apiVersion: lanterna-rubra/v1
-kind: Recipe
-metadata:
-  id: has-license
-  version: ${version}
-  title: Repository has a license
-  description: Every repository says under which terms it may be used. Ask @legal, see #12.
-  severity: high
-  category: licensing
-  docsUrl: https://example.com/standards/license
-spec:
-  check:
-    fileExists: LICENSE
-  failureMessage: No LICENSE found.
-  fix:
-    title: Add a LICENSE
-    body: Adds the organization's license text.
-    createFile:
-      path: LICENSE
-      template: license.hbs
-`;
-
-const ignoresEnv = `apiVersion: lanterna-rubra/v1
-kind: Recipe
-metadata:
-  id: ignores-env
-  version: 1.0.0
-  title: Local environment files are ignored
-  description: A .env file never belongs in version control.
-  severity: medium
-spec:
-  check:
-    fileMatches:
-      path: .gitignore
-      pattern: '^\\.env$'
-  fix:
-    title: Ignore .env
-    body: Adds .env to .gitignore.
-    appendLine:
-      file: .gitignore
-      line: .env
-`;
-
-/** A code recipe that fails until the file `FIXED-<id>` exists, with a fix of the caller's making. */
-const code = (id: string, fix: string) => `export default {
-  id: "${id}", version: "1.0.0", title: "${id}", description: "A recipe whose fix misbehaves.", severity: "low", inputs: ["content"],
-  async check(ctx) {
-    return (await ctx.files.exists("FIXED-${id}")) ? { status: "pass" } : { status: "fail", message: "Not fixed yet" };
-  },
-  async fix(ctx) {
-${fix}
-  },
-};
-`;
-const described = `return { title: "A fix", body: "What it does." };`;
-
-interface World {
-  fake: FakeGitHub;
-  control: string;
-  installation: TestInstallation;
-  api(path: string, init?: { method?: string; body?: unknown }): Promise<{ status: number; body: Json }>;
-  /** Drive the scheduler until no run is waiting or in progress. */
-  settle(): Promise<void>;
-  /** A whole run of the given kind. */
-  night(kind?: "incremental" | "full"): Promise<Json>;
-  repositoryId(name: string): Promise<number>;
-  propose(repository: string, recipe: string, body?: Record<string, unknown>): Promise<{ status: number; body: Json }>;
-  /** Propose, let it run its course, and return the fix as the API shows it. */
-  fix(repository: string, recipe: string, body?: Record<string, unknown>): Promise<Json>;
-  read(id: number): Promise<Json>;
-  /** Requests that changed something, by kind, since the world began or since `mark`. */
-  writes(since?: number): Record<string, number>;
-  /** The command line, talking to this installation's API over HTTP while the scheduler is driven. */
-  lr(args: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
-}
-
-const worlds: World[] = [];
-const servers: Array<ReturnType<typeof Bun.serve>> = [];
-const LR = join(import.meta.dir, "../../cli/src/bin.ts");
-afterEach(async () => {
-  for (const world of worlds.splice(0)) {
-    for (const server of servers.splice(0)) await server.stop(true);
-    await world.installation.close();
-    await world.fake.stop();
-    await rm(world.control, { recursive: true, force: true });
-  }
-});
-
-async function world(
-  options: {
-    config?: string;
-    files?: Record<string, string>;
-    granted?: boolean;
-    remediator?: RemediatorOptions | false;
-    repositories?: Array<{ name: string; files: Record<string, string>; executable?: string[]; archived?: boolean }>;
-  } = {},
-): Promise<World> {
-  const fake = new FakeGitHub({ owner: "acme", appPublicKey: keys.publicKey });
-  if (options.granted !== false)
-    fake.installationPermissions = { ...fake.installationPermissions, contents: "write", pull_requests: "write" };
-  for (const repository of options.repositories ?? [
-    {
-      name: "api",
-      files: { "README.md": "# api\n", ".gitignore": "node_modules\n", "scripts/run.sh": "#!/bin/sh\n" },
-      executable: ["scripts/run.sh"],
-    },
-    { name: "web", files: { "README.md": "# web\n", ".gitignore": "dist\n" } },
-    { name: "docs", files: { "README.md": "# docs\n", LICENSE: "MIT\n", ".gitignore": ".env\n" } },
-  ])
-    fake.addRepository(repository);
-  fake.start();
-  const control = await writeControlRepo({
-    "lanterna-rubra.yml": options.config ?? config({ mode: "read-write" }),
-    "recipes/has-license.yml": license(),
-    "recipes/ignores-env.yml": ignoresEnv,
-    "templates/license.hbs": "Copyright (c) the owners of {{repo.name}}\n",
-    ...options.files,
-  });
-  const credentials = { kind: "app" as const, appId: "7", privateKey: keys.privateKey };
-  let kit: ReturnType<typeof githubKit> | undefined;
-  const installation: TestInstallation = await testInstallation({
-    control,
-    kit: (db) => {
-      kit = githubKit({ credentials, apiUrl: fake.url, onRateLimit: rateLimitReporter(db) });
-      return kit;
-    },
-    // Its own kit, as in a deployment: what the remediator holds, nothing else is handed.
-    writeKit: () => githubKit({ credentials, apiUrl: fake.url }),
-    broker: { tokenFor: (job) => issueToken(installation.db, kit as ReturnType<typeof githubKit>, job) },
-    ...(options.remediator === undefined ? {} : { remediator: options.remediator }),
-  });
-  const app = createApp({ db: installation.db, log: installation.log, api: { tokens: [{ name: "omar", token: TOKEN }] } });
-  const api: World["api"] = async (path, init = {}) => {
-    const response = await app.request(`/api/v1${path}`, {
-      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-      headers: { authorization: `Bearer ${TOKEN}`, ...(init.body === undefined ? {} : { "content-type": "application/json" }) },
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-    });
-    return { status: response.status, body: (await response.json()) as Json };
-  };
-  const settle = async () => {
-    do await installation.scheduler.tick();
-    while (await hasOpenRun(installation.db));
-  };
-  const repositoryId = async (name: string) =>
-    (await installation.db.selectFrom("repository").select("id").where("name", "=", name).executeTakeFirstOrThrow()).id;
-  const propose: World["propose"] = async (repository, recipe, body) =>
-    api(`/repositories/${await repositoryId(repository)}/recipes/${recipe}/fix`, { method: "POST", ...(body ? { body } : {}) });
-  const read = async (id: number) => (await api(`/fixes/${id}`)).body;
-  const self: World = {
-    fake,
-    control,
-    installation,
-    api,
-    settle,
-    repositoryId,
-    propose,
-    read,
-    async night(kind = "incremental") {
-      const run = await installation.run(kind);
-      expect(`${run.status} ${run.error ?? ""}`).toBe("completed ");
-      return run;
-    },
-    async fix(repository, recipe, body) {
-      const asked = await propose(repository, recipe, body);
-      expect(`${asked.status} ${asked.body.error?.message ?? ""}`).toBe("202 ");
-      await settle();
-      return read(asked.body.id);
-    },
-    lr: async () => ({ code: -1, stdout: "", stderr: "" }),
-    writes(since = 0) {
-      const out: Record<string, number> = {};
-      for (const write of fake.git.writes.slice(since)) if (write.status < 400) out[write.kind] = (out[write.kind] ?? 0) + 1;
-      return out;
-    },
-  };
-  let served: ReturnType<typeof Bun.serve> | undefined;
-  self.lr = async (args) => {
-    if (!served) {
-      served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
-      servers.push(served);
-    }
-    const child = Bun.spawn([process.execPath, LR, ...args], {
-      env: { PATH: process.env.PATH ?? "", NO_COLOR: "1", LR_SERVER_URL: `http://127.0.0.1:${served.port}`, LR_API_TOKEN: TOKEN },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    // A command that waits, waits for runs: somebody has to carry them out meanwhile.
-    let exited = false;
-    const driver = (async () => {
-      while (!exited) {
-        await installation.scheduler.tick();
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-    })();
-    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-    exited = true;
-    await driver;
-    await settle();
-    return { code, stdout, stderr };
-  };
-  worlds.push(self);
-  return self;
-}
-
-/** A world whose first night is over and whose remediator has found out what it may do. */
-async function ready(options: Parameters<typeof world>[0] = {}): Promise<World> {
-  const made = await world(options);
-  await made.night("full");
-  await until(async () => {
-    const connection = (await made.api("/remediation")).body.connections[0];
-    return connection.declared === "read-only" || connection.checkedAt !== null;
-  });
-  return made;
-}
+afterEach(cleanup);
 
 describe("W1: nothing is written unless asked", () => {
   test("an installation that says nothing about writing writes nothing, and says why", async () => {
@@ -792,6 +557,65 @@ describe("W5: the engine follows what happened", () => {
     expect(w.fake.git.writes.length).toBe(later);
   }, 120_000);
 
+  test("new parameters for the recipe: the pull request is updated in place, as for a new version", async () => {
+    const owners = `apiVersion: lanterna-rubra/v1
+kind: Recipe
+metadata:
+  id: has-owners
+  version: 1.0.0
+  title: Repository names its owners
+  description: Every repository says which team owns it.
+  severity: low
+spec:
+  params:
+    team: { type: string, default: platform }
+  check:
+    fileExists: OWNERS
+  fix:
+    title: Add OWNERS
+    body: Names the owning team.
+    createFile:
+      path: OWNERS
+      content: "{{params.team}}\\n"
+`;
+    const policy = (team?: string) =>
+      `apiVersion: lanterna-rubra/v1\nkind: Policy\nmetadata:\n  name: all\nspec:\n  recipes:\n    - { id: has-license, enforcement: enforced }\n    - { id: ignores-env, enforcement: enforced }\n    - { id: has-owners, enforcement: enforced${team ? `, params: { team: ${team} }` : ""} }\n`;
+    const w = await ready({ files: { "recipes/has-owners.yml": owners, "policies/all.yml": policy() } });
+    const fix = await w.fix("api", "has-owners");
+    expect(w.fake.git.diffOf("api", 1)).toEqual({ OWNERS: "platform\n" });
+    // A night on which nothing changed leaves it alone.
+    const quiet = w.fake.git.writes.length;
+    await w.night();
+    expect(w.fake.git.writes.length).toBe(quiet);
+
+    await updateControlRepo(w.control, { "policies/all.yml": policy("payments") });
+    const mark = w.fake.git.writes.length;
+    const run = await w.night();
+    expect(run.health.remediation).toMatchObject({ reconciled: { updating: 1 }, fixes: { open: 1 } });
+    const updated = await w.read(fix.id);
+    expect(updated).toMatchObject({ id: fix.id, state: "open", pullRequest: { number: 1 } });
+    expect(updated.events.map((event: Json) => event.cause)).toContain("to be generated again: the recipe's parameters changed");
+    expect(w.fake.git.diffOf("api", 1)).toEqual({ OWNERS: "payments\n" });
+    expect(w.fake.git.pulls("api")).toHaveLength(1);
+    expect(w.writes(mark)).toEqual({ tree: 1, commit: 1, ref_move: 1, pull_update: 1, comment: 1 });
+    const later = w.fake.git.writes.length;
+    await w.night();
+    expect(w.fake.git.writes.length).toBe(later);
+  }, 120_000);
+
+  test("a repository that was renamed keeps its pull request, and is followed under its new name", async () => {
+    const w = await ready();
+    const fix = await w.fix("api", "has-license");
+    w.fake.rename("api", "api-v2");
+    const mark = w.fake.git.writes.length;
+    await w.night();
+    expect(await w.read(fix.id)).toMatchObject({ state: "open", repository: "acme/api-v2", pullRequest: { number: 1 } });
+    expect(w.fake.git.writes.length).toBe(mark);
+    w.fake.git.merge("api-v2", 1);
+    await w.night();
+    expect(await w.read(fix.id)).toMatchObject({ state: "merged", effect: "fixed" });
+  }, 120_000);
+
   test("it can no longer be merged: generated again on the new head", async () => {
     const w = await ready();
     const fix = await w.fix("api", "ignores-env");
@@ -949,6 +773,103 @@ describe("delivery that the provider does not simply accept", () => {
     expect(later).toMatchObject({ state: "dry_run", diffAvailable: false, changeSetHash: fix.changeSetHash });
     expect((await w.api(`/fixes/${fix.id}/diff`)).body).toMatchObject({ available: false, diff: "", changeSetHash: fix.changeSetHash });
   }, 120_000);
+});
+
+describe("DLV7: the pace of requests that create content", () => {
+  test("what does not fit under the pace of a connection waits, and says what for", async () => {
+    // A delivery makes up to five such requests. Twelve a minute are room for two deliveries.
+    const w = await ready({
+      repositories: ["r1", "r2", "r3"].map((name) => ({ name, files: { "README.md": "# r\n" } })),
+      remediator: { pace: { perMinute: 12, perHour: 400 } },
+    });
+    for (const name of ["r1", "r2", "r3"]) expect((await w.propose(name, "has-license")).status).toBe(202);
+    // The third does not end within this test: the scheduler is driven beside it, and left.
+    const driving = w.settle().catch(() => {});
+    const fixes = await until(async () => {
+      const items = (await w.api("/fixes?limit=50")).body.items as Json[];
+      return items.filter((fix) => fix.state === "open").length === 2 && items.some((fix) => fix.state === "delivering" && fix.reason)
+        ? items
+        : undefined;
+    });
+    const waiting = fixes.find((fix: Json) => fix.state === "delivering");
+    expect(waiting.reason).toBe("Waiting for the provider's limit on requests that create content.");
+    expect(w.writes()).toEqual({ tree: 2, commit: 2, ref: 2, pull: 2 });
+    void driving;
+  }, 120_000);
+});
+
+describe("W9: a fix is confined as a check is", () => {
+  // At the level "process" nothing is confined, and the hostile-recipe suite says so.
+  test.skipIf(!SANDBOX_AVAILABLE)(
+    "a fix cannot read or write outside the repository, plant a link, reach the network or a credential, start a program, or take anything with it when it is stopped",
+    async () => {
+      const outside = await mkdtemp(join(tmpdir(), "lr-hostile-fix-"));
+      const secret = join(outside, "secret.txt");
+      const written = join(outside, "written.txt");
+      const link = join(outside, "link");
+      await writeFile(secret, "the-secret");
+      const arrived: string[] = [];
+      const listener = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch(request) {
+          arrived.push(new URL(request.url).pathname);
+          return new Response("hello");
+        },
+      });
+      // Each fix tries what it must not, and then delivers what became of the attempt: what a
+      // repository would receive says whether the boundary held.
+      const trying = (id: string, attempt: string) =>
+        code(id, `let outcome = "refused"; try { ${attempt} } catch {} ctx.changes.write("FIXED-${id}", outcome + "\\n"); ${described}`);
+      const attempts: Record<string, string> = {
+        "reads-outside": `outcome = "escaped: " + require("node:fs").readFileSync(${JSON.stringify(secret)}, "utf8");`,
+        "writes-outside": `require("node:fs").writeFileSync(${JSON.stringify(written)}, "x"); outcome = "escaped";`,
+        "plants-link": `require("node:fs").symlinkSync(${JSON.stringify(secret)}, ${JSON.stringify(link)}); outcome = "escaped";`,
+        "opens-socket": `await fetch("http://127.0.0.1:${listener.port}/from-a-fix"); outcome = "escaped";`,
+        "starts-program": `const out = Bun.spawnSync(["/bin/echo", "hi"]); if (out.exitCode === 0) outcome = "escaped: " + out.stdout.toString();`,
+        "reads-environment": `const seen = Object.keys(process.env); if (seen.length > 0) outcome = "escaped: " + seen.join(",");`,
+      };
+      try {
+        const w = await ready({
+          isolation: "sandbox",
+          config: `${config({ mode: "read-write", remediation: "  maxOpenPerRepository: 20\n" })}execution:\n  recipeTimeoutSeconds: 2\n  memoryLimitMb: 192\n`,
+          files: {
+            ...Object.fromEntries(Object.entries(attempts).map(([id, attempt]) => [`recipes/${id}.ts`, trying(id, attempt)])),
+            "recipes/never-returns.ts": code("never-returns", `for (;;) {}`),
+            "recipes/exhausts-memory.ts": code(
+              "exhausts-memory",
+              `const hog = []; for (;;) { hog.push(new Uint8Array(4 * 1024 * 1024).fill(1)); await new Promise((r) => setTimeout(r, 5)); }`,
+            ),
+          },
+        });
+        for (const id of Object.keys(attempts)) {
+          const fix = await w.fix("web", id);
+          expect(`${id}: ${fix.state} ${fix.reason ?? ""}`).toBe(`${id}: open `);
+          expect(w.fake.git.diffOf("web", fix.pullRequest.number), id).toEqual({ [`FIXED-${id}`]: "refused\n" });
+        }
+        expect(arrived).toEqual([]);
+        expect(existsSync(written)).toBe(false);
+        expect(existsSync(link)).toBe(false);
+        expect(JSON.stringify((await w.api("/fixes?limit=500")).body)).not.toContain("the-secret");
+
+        // A fix that does not end is stopped, costs only itself, and sends nothing.
+        const mark = w.fake.git.writes.length;
+        const stuck = await w.fix("web", "never-returns");
+        expect(stuck).toMatchObject({ state: "rejected", pullRequest: null });
+        expect(stuck.reason).toMatch(/time|stopped/i);
+        const hog = await w.fix("web", "exhausts-memory");
+        expect(hog).toMatchObject({ state: "rejected", pullRequest: null });
+        expect(hog.reason).toMatch(/memory/i);
+        expect(w.fake.git.writes.length).toBe(mark);
+        // And the worker goes on: the next fix is made as any other.
+        expect((await w.fix("web", "has-license")).state).toBe("open");
+      } finally {
+        await listener.stop(true);
+        await rm(outside, { recursive: true, force: true });
+      }
+    },
+    240_000,
+  );
 });
 
 describe("W9: only the remediator can write", () => {

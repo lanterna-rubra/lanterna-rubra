@@ -134,7 +134,7 @@ Version 0.2. Before 1.0, formats and the API can still change between versions;
 | Policies, exemptions, scores, findings and trends | Available |
 | Web UI, REST API, sign-in through GitHub | Available |
 | Fixes as pull requests, asked for by a person | Available |
-| Fixes opened by policy, and campaigns across repositories | Planned |
+| Fixes opened by policy, campaigns across repositories, and trying a recipe on the whole estate before it counts | In the next release |
 | Sign-in through OpenID Connect | Planned |
 | Azure DevOps | Planned |
 

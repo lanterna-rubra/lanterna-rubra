@@ -53,13 +53,22 @@ serves it:
 | `POST /recipes/{id}/run` | Evaluate the recipe, and the recipes that depend on it, on every repository. |
 | `GET /repositories/{id}/recipes/{recipeId}/fix` | Whether a [fix](fixes.md) can be asked for there now, why not when it cannot, the fix under way, and the latest one that ended. |
 | `POST /repositories/{id}/recipes/{recipeId}/fix` | Ask for the fix: one pull request. Body, optional: `{"preview": true}` stops at the checked change and delivers nothing; `{"override": true}` asks although a pull request for the finding was declined and its cool-down still runs. Answered with `202` and the fix; `409` with a code that says why when it cannot be done. |
-| `GET /fixes`, `GET /fixes/{id}` | Fixes and what became of each: state, reason, pull request, and — for one — its files and history. Filters: `state`, `recipe`, `repositoryId`, `olderThanDays`. |
+| `GET /fixes`, `GET /fixes/{id}` | Fixes and what became of each: state, reason, pull request, who asked — a person, a policy (`auto`) or a campaign — and, for one, its files and history. Filters: `state`, `recipe`, `repositoryId`, `olderThanDays`; `order=oldest` lists the oldest first. |
 | `GET /fixes/{id}/diff` | The change of a fix as a unified diff, while its content is stored (`retention.changeSetDays` after it ended). |
-| `GET /remediation` | What may be written: per connection the mode in effect and why, whether writing is paused and by whom, dry-run mode, the limits, and fixes by state. |
+| `GET /remediation` | What may be written: per connection the mode in effect and why, whether writing is paused and by whom, dry-run mode, the limits, fixes by state, the recipes whose auto mode is suspended, the campaigns — and `next`: what the next nightly run would open by itself, which of them first, and what each limit would hold back. |
 | `POST /remediation/pause`, `POST /remediation/resume` | Stop every write to every repository at once, and let it go on. Body of a pause, optional: `{"reason": "…"}`. |
+| `POST /remediation/recipes/{id}/resume` | Let a recipe open pull requests by itself again, after [too many were declined](fixes.md#when-people-keep-saying-no). |
+| `GET /recipes/{id}/fixes` | What became of a recipe's fixes: opened, merged, declined, open, rejected, by state; the merge rate and the mean time to merge; findings fixed by a pull request and otherwise; whether auto mode is suspended; its campaigns. |
+| `GET /campaigns`, `GET /campaigns/{id}` | [Campaigns](fixes.md#campaigns), newest first, each with what became of its pull requests; one with what it covers, what remains, and the same day by day. Filters: `state`, `recipe`. |
+| `POST /campaigns/coverage` | What a campaign would cover, without beginning one: `{"recipeId": "…", "selector": {…}}` gives the repositories covered, those failing now, and those a pull request could be opened for. |
+| `POST /campaigns` | Begin one: `{"recipeId": "…", "rate": 10, "selector": {"attributes": {"tier": "1"}, "exclude": [{"repo": "github:acme/legacy-*"}]}, "name": "…"}`. Answered with `201`, the campaign, and the run in which it opens its first pull requests. |
+| `POST /campaigns/{id}/pause`, `…/resume`, `…/cancel` | Body, optional: `{"reason": "…"}`. `409` when the campaign is not in a state from which that can be done. |
+| `GET /previews`, `GET /previews/{id}` | Previews of a recipe and their reports. Filter: `recipe`. |
+| `POST /previews` | Evaluate one recipe from a ref of the control repo across the estate and record nothing: `{"recipeId": "…", "ref": "branch", "sample": 50, "fixes": 20, "selector": {…}}`; all but the first are optional. Answered with `202`; the report is on the preview once its run has ended. |
+| `GET /previews/{id}/results` | A preview's result per repository, beside the status that is stored: `status`, `storedStatus`, `change` (`newly_failing`, `newly_passing`), and whether the fix held there. Filters: `status`, `change`. |
 | `GET /policies` | The policies of the active catalog version, in the order they are applied. |
 | `GET /exemptions` | Every exemption the server has seen: reason, ticket, end, state, the commit that introduced it, and how many results it covers now. Filters: `state` (`active`, `expiring`, `expired`, `permanent`, `removed`), `recipe`. |
-| `GET /findings` | Periods of failure, across all repositories. Filters: `state` (`open` — the default — `closed`, `all`), `recipe`, `repositoryId`, `severity`, `enforcement`, `regression`, `minAgeDays`, `maxAgeDays`, `attribute=name:value`. |
+| `GET /findings` | Periods of failure, across all repositories — each with whether its recipe has a fix, the fix under way or the latest one, until when nothing is proposed again after a declined pull request, and the pull request that fixed it. Filters: `state` (`open` — the default — `closed`, `all`), `recipe`, `repositoryId`, `severity`, `enforcement`, `regression`, `minAgeDays`, `maxAgeDays`, `fixAvailable`, `declined`, `attribute=name:value`. |
 | `GET /findings/summary` | How many findings the same filters select: in all, by severity, by enforcement, how many are regressions, and the age of the oldest. |
 | `GET /rollups` | The scores of groups on one day: everything (`all`), and per `connection`, `organization`, `visibility` and each attribute in `rollups.dimensions`. Filters: `dimension`, `day`. |
 | `GET /rollups/{dimension}/trend?value=…` | One group's score per day, with its grades and finding figures. `from`, `to`. |
@@ -68,7 +77,7 @@ serves it:
 | `GET /attributes` | The attribute names repositories have, with their most common values — what `attribute=` and a selector can name. |
 | `GET /repositories/{id}/badge` | Whether score badges are switched on, and the address of this repository's badge ([the score badge](ui.md#the-score-badge)). |
 | `GET /catalog-versions`, `GET /catalog-versions/{id}` | What was built from the control repo, and when; per version, its configuration and each recipe's digest. |
-| `GET /runs`, `GET /runs/{id}` | Runs, with their stages and health. Filters: `status`, `kind`. |
+| `GET /runs`, `GET /runs/{id}` | Runs, with their stages and health. Filters: `status`, `kind` — `incremental`, `full`, `rescan`, `recipe`, `fix`, `campaign`, `preview`. |
 | `POST /runs` | Start a run. Body: `{"kind": "incremental"}` or `{"kind": "full"}`. |
 | `GET /evaluations` | Evaluation records — duration, logs, errors — for debugging. Filters: `runId`, `repositoryId`, `recipeId`, `status`, `inconsistent`. A full run leaves no record for a result it found as it was stored ([what is kept](operations.md#storage)). |
 | `GET /audit-log` | Who asked for which action. |
@@ -213,7 +222,9 @@ Only the first four count against a recipe in the circuit breaker.
 | `scan:trigger` | Start a run, rescan a repository, run a recipe |
 | `fixes:read` | Fixes and their diffs — a diff is content of a repository — and whether one can be proposed |
 | `fix:propose` | Ask for a fix, or for its change only |
-| `remediation:control` | Pause and resume everything that writes. Reading the state of remediation is `status:read` |
+| `remediation:control` | Pause and resume everything that writes, and resume a recipe's auto mode. Reading the state of remediation is `status:read` |
+| `campaigns:manage` | Begin, pause, resume and cancel campaigns. Reading them, and asking what one would cover, is `fixes:read` |
+| `preview:run` | Start a preview. Reading previews is `results:read` |
 | `audit:read` | The audit log |
 | `tokens:manage` | Listing, making and revoking API tokens. No managed token can have it. |
 
@@ -243,6 +254,6 @@ A caller is a token or a person who signed in; without an access policy of the i
 own, a person can read everything, start runs and make tokens, and a token can do what it was
 made for. Policies and exemptions are read from the control
 repo and cannot be created through the API. `owners` of a repository is an empty list until an
-installation supplies a way to resolve them. Of [fixes](fixes.md), one can be asked for by a
-person; opening them by policy, campaigns and previews of a recipe arrive with the rest of
-that milestone ([what is not built yet](fixes.md#what-is-not-built-yet)).
+installation supplies a way to resolve them. The figures of the pull requests of a day are
+in `metrics.fixes` of every trend and roll-up: `opened`, `merged`, `declined`, `open`,
+`mergeSeconds` and `fixedByPullRequest`.

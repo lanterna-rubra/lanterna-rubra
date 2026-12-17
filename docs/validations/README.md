@@ -18,13 +18,14 @@ tried, what was observed, and the decision. V1–V4 come from SPEC §11.3, V5–
 | [V10](v10-browser-tests.md) | Browser tests from `bun test` | **Passed** | `Bun.WebView`: the system's WebKit on macOS, an installed Chrome elsewhere — which is what CI runs them on, on Linux. No dependency. |
 | [V11](m2-scale.md#v11-how-the-derivation-is-done) | Deriving statuses, findings, scores and snapshots for two million pairs | **Passed, by another way** | Not set-based in PostgreSQL: derived in the server's process for the repositories whose inputs changed, and written in batches. 8 seconds for 1.9 million pairs; 0.4 on a quiet night. |
 | [V12](v12-writing-to-github.md) | A commit by the App that GitHub shows as verified | **Passed** | A tree, a commit without an author and a ref, through the Git Data API: three requests, one commit of any number of files, shown as Verified and made by the App's bot. |
-| [V13](v12-writing-to-github.md) | GitHub's limits for requests that create content | **Read, and stayed under** | Deliveries are paced per connection well under the documented secondary limits. Not measured at the scale of W13. |
+| [V13](v12-writing-to-github.md) | GitHub's limits for requests that create content | **Read, and stayed under** | Deliveries are paced per connection under the documented secondary limits: 60 a minute and 400 an hour, against 80 and 500. [Measured against the fake provider](m3-scale.md): a run that opens 50 pull requests makes 200 such requests, 56 in its busiest minute. GitHub's own answer at that pace has not been tried. |
 | [V14](v12-writing-to-github.md) | What a token narrowed to one repository can and cannot do | **Passed** | A read token is refused every write; a write token is refused in another repository; labels that exist can be put on with `pull_requests: write`. |
 | [V15](v12-writing-to-github.md) | Reading the state of many pull requests at once | **Passed** | One GraphQL request for 100 pull requests costs one point. Who closed one, and whether it can be merged, come with it. |
+| V16 | A second catalog version, built from a ref and not activated | **Passed, in the tests** | Stored as a catalog version marked as a preview's: never the active or the newest one, in no list, and its recipes not added to the catalog's history. Evaluating with it leaves results, findings, scores, snapshots and the cache of fingerprints as they were — held by the test of M3's W10, not by a record of its own. |
 
 [The M1 scale measurement](m1-scale.md) is the record that exit conditions Y4, Y5 and Y11 and
 task ST5 refer to; [the M2 scale measurement](m2-scale.md) the one for Z11, RSV4, SNP5 and
-UPG2.
+UPG2; [the M3 scale measurement](m3-scale.md) the one for W13.
 
 Still open: V1 from inside a container, and the parts of V6 that need a GitHub App on a large
 organization. V9 (OIDC on Bun) is deferred with OIDC itself.

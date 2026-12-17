@@ -147,7 +147,13 @@ export class Scheduler {
 
   /** The configuration of the newest catalog version, which is where the schedule lives. */
   private async configuration(): Promise<Configuration | undefined> {
-    const row = await this.deps.db.selectFrom("catalog_version").select("config").orderBy("id", "desc").limit(1).executeTakeFirst();
+    const row = await this.deps.db
+      .selectFrom("catalog_version")
+      .select("config")
+      .where("preview", "=", false)
+      .orderBy("id", "desc")
+      .limit(1)
+      .executeTakeFirst();
     return row ? configurationDocument.parse(row.config) : undefined;
   }
 

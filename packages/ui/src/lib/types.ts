@@ -45,11 +45,11 @@ export interface SignInMethod {
 
 export interface Run {
   id: number;
-  kind: "incremental" | "full" | "rescan" | "recipe" | "fix";
+  kind: "incremental" | "full" | "rescan" | "recipe" | "fix" | "campaign" | "preview";
   status: "pending" | "running" | "completed" | "failed" | "skipped";
   trigger: "schedule" | "api" | "startup";
   requestedBy: string | null;
-  params: { repositoryId?: number; recipeId?: string; fixAttemptId?: number };
+  params: { repositoryId?: number; recipeId?: string; fixAttemptId?: number; campaignId?: number; previewId?: number };
   catalogVersionId: number | null;
   stage: string | null;
   stages: Record<string, { startedAt: string; finishedAt?: string; detail?: Record<string, unknown> }>;
@@ -69,6 +69,8 @@ export interface InstallationStatus {
   repositories: { total: number; inScope: number; excluded: Record<string, number> };
   currentRun: Run | null;
   lastFinishedRun: Run | null;
+  /** Remediation in short: whether anything can be written, and whether something stops it. */
+  remediation: { writable: boolean; paused: boolean; dryRun: boolean };
 }
 
 export interface Score {
@@ -161,6 +163,19 @@ export interface FindingMetrics {
   ages: number[];
   exempt: number;
   exemptDays: number;
+  fixes: FixFigures;
+}
+
+/** What became of the engine's pull requests on a day, for one repository or a group of them. */
+export interface FixFigures {
+  opened: number;
+  merged: number;
+  declined: number;
+  /** Open at the end of the day. */
+  open: number;
+  mergeSeconds: number;
+  /** Findings that closed as fixed after a pull request of the engine's was merged. */
+  fixedByPullRequest: number;
 }
 
 export interface RepositoryDay {
@@ -344,4 +359,113 @@ export interface Fixability {
   declinedUntil: string | null;
   live: Fix | null;
   last: Fix | null;
+}
+
+/** Whether the installation may write, where, what stops it, and what the next night would open. */
+export interface RemediationStatus {
+  remediator: { leader: string | null };
+  paused: boolean;
+  pausedByConfiguration: boolean;
+  pausedByOperator: { by: string; at: string; reason: string | null } | null;
+  dryRun: boolean;
+  connections: Array<{
+    id: string;
+    declared: "read-only" | "read-write";
+    mode: "read-only" | "read-write";
+    code: string | null;
+    reason: string | null;
+    missing: string[];
+    workflows: boolean;
+    checkedAt: string | null;
+  }>;
+  limits: {
+    maxOpenPerRepository: number;
+    maxNewPerRun: number;
+    maxNewPerRecipePerRun: number;
+    declineCooldownDays: number;
+    declineThreshold: number;
+    declineMinSample: number;
+  };
+  fixes: Partial<Record<FixState, number>>;
+  suspended: SuspendedRecipe[];
+  next: {
+    candidates: number;
+    wouldOpen: number;
+    held: { run: number; recipe: number; repository: number; campaignRate: number; stopped: number };
+    not: Record<string, number>;
+    first: Array<{ repositoryId: number; repository: string; recipeId: string; origin: "auto" | "campaign"; campaignId?: number }>;
+  };
+  campaigns: { active: number; paused: number };
+}
+
+export interface SuspendedRecipe {
+  recipeId: string;
+  by: string;
+  at: string;
+  reason: string | null;
+  declined?: number;
+  decided?: number;
+}
+
+export type CampaignState = "active" | "paused" | "completed" | "cancelled";
+
+/** A fix rolled out to many repositories, a number of pull requests per run. */
+export interface Campaign {
+  id: number;
+  recipeId: string;
+  name: string | null;
+  selector: Selector;
+  rate: number;
+  state: CampaignState;
+  createdBy: string;
+  createdAt: string;
+  changedBy: string | null;
+  changedAt: string | null;
+  reason: string | null;
+  endedAt: string | null;
+  counts: {
+    opened: number;
+    merged: number;
+    declined: number;
+    open: number;
+    rejected: number;
+    other: number;
+    underWay: number;
+    dryRun: number;
+  };
+}
+
+export interface CampaignDetail extends Campaign {
+  covered: number;
+  failing: number;
+  remaining: number;
+  days: Array<{ day: string; opened: number; merged: number; declined: number; rejected: number }>;
+  runId: number | null;
+}
+
+/** What a campaign would cover, asked before it begins. */
+export interface Coverage {
+  recipeId: string;
+  covered: number;
+  failing: number;
+  candidates: number;
+}
+
+/** What became of every fix of one recipe. */
+export interface RecipeFixes {
+  recipeId: string;
+  hasFix: boolean;
+  byState: Partial<Record<FixState, number>>;
+  opened: number;
+  merged: number;
+  declined: number;
+  open: number;
+  rejected: number;
+  mergeRate: number | null;
+  meanSecondsToMerge: number | null;
+  fixedByPullRequest: number;
+  fixedOtherwise: number;
+  lastThirtyDays: { merged: number; declined: number };
+  suspended: { by: string; at: string; reason: string | null } | null;
+  campaigns: Array<{ id: number; name: string | null; state: CampaignState; rate: number }>;
 }

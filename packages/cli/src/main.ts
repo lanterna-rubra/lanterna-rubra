@@ -7,6 +7,8 @@ import { policyNewCommand } from "./commands/policy.ts";
 import { recipeNewCommand } from "./commands/recipe.ts";
 import { runCommand } from "./commands/run.ts";
 import {
+  previewCommand,
+  serverCampaignCommand,
   serverFixCommand,
   serverFixesCommand,
   serverRemediationCommand,
@@ -241,18 +243,100 @@ ${SERVER_HELP}`,
   },
   "server remediation": {
     summary: "Show what a server may write, and pause or resume it",
-    usage: "lr server remediation [status|pause|resume] [--reason <text>] [--server <url>]",
+    usage: "lr server remediation [status|pause|resume] [--recipe <id>] [--reason <text>] [--server <url>]",
     help: `status (the default) prints whether writing is paused, which connections can be written to and
-why the others cannot, and the fixes by state.
+why the others cannot, the fixes by state, the recipes whose auto mode is suspended, and what the
+next nightly run would open by itself.
 
 pause stops every write to every repository at once, also for work under way; resume lets it go
 on, completing what was begun. Both are recorded in the audit log. A pause that the control
 repo declares (remediation.paused) cannot be resumed from here.
 
-      --reason <text>        With pause: why, for the audit log and for whoever asks.
+resume --recipe <id> is another thing: it lets one recipe open pull requests by itself again,
+after too many of them were declined and its auto mode was suspended.
+
+      --reason <text>        With pause, or with resume --recipe: why, for the audit log and
+                             for whoever asks.
+      --recipe <id>          With resume: resume this recipe's auto mode, not the pause.
 ${SERVER_HELP}`,
-    options: { ...SERVER_OPTIONS, reason: { type: "string" } },
+    options: { ...SERVER_OPTIONS, reason: { type: "string" }, recipe: { type: "string" } },
     run: (values, positionals, _rest, io) => serverRemediationCommand(values, positionals, io),
+  },
+  preview: {
+    summary: "Try a recipe from a branch of the control repo across the estate, recording nothing",
+    usage: "lr preview --recipe <id> [--ref <branch>] [--sample <n>] [--fixes <n>] [--server <url>]",
+    help: `Asks the server to build the catalog from a ref of the control repo — a branch that was pushed,
+a tag or a commit — and to evaluate one recipe of it on every repository its policies, those of
+the ref, apply it to. It prints the split by status and which repositories would newly fail or
+newly pass, against what is stored now.
+
+Nothing is recorded: no result, no finding, no score and no snapshot changes, and the catalog
+the server runs with stays what it was. A preview costs what running one recipe everywhere costs.
+
+      --recipe <id>          The recipe to try.
+      --ref <ref>            The branch, tag or commit of the control repo. Default: the control
+                             repo as the server tracks it.
+      --sample <n>           Evaluate on n of the repositories, spread over the estate.
+      --attribute <n>=<v>    Only repositories with this attribute, as in the selector of a
+                             policy. Repeatable; all must hold.
+      --exclude <repo>       Leave this repository out. Repeatable.
+      --fixes <n>            For a recipe with a fix: try the fix on up to n of the failures
+                             (at most 50) and say on how many it holds. Nothing is delivered.
+      --no-wait              Start it and return; do not wait for the report.
+${SERVER_HELP}
+
+What exists only on your machine is tried with \`lr run\`; this needs the ref at the control repo.
+
+Exit code: 0; 2 when the preview could not be made — no such ref, no such recipe, a catalog
+that is not valid.`,
+    options: {
+      ...SERVER_OPTIONS,
+      recipe: { type: "string" },
+      ref: { type: "string" },
+      sample: { type: "string" },
+      fixes: { type: "string" },
+      attribute: { type: "string", multiple: true },
+      exclude: { type: "string", multiple: true },
+      "no-wait": { type: "boolean" },
+    },
+    run: (values, _positionals, _rest, io) => previewCommand(values, io),
+  },
+  "server campaign": {
+    summary: "Roll a fix out to many repositories at a rate: start, follow, pause, cancel",
+    usage: "lr server campaign [list|show <id>|start --recipe <id> --rate <n>|pause <id>|resume <id>|cancel <id>] [--server <url>]",
+    help: `A campaign opens pull requests with one recipe's fix for the repositories a selector covers:
+so many in every run, and at once when it begins, within the limits of remediation. It is
+complete when every failing repository it covers has a pull request or has decided otherwise.
+
+list (the default) prints the campaigns, newest first. show prints one with its progress:
+covered, opened, merged, declined, open, rejected, remaining — and the same by day.
+
+start begins one. pause stops it opening more until resume; cancel ends it. None of them closes
+a pull request that is open. Each is recorded in the audit log.
+
+      --recipe <id>          With start: the recipe whose fix is rolled out. With list: only
+                             its campaigns.
+      --rate <n>             With start: new pull requests per run.
+      --attribute <n>=<v>    With start: only repositories with this attribute, as in the
+                             selector of a policy (topics=payments, visibility=public).
+                             Repeatable; all must hold.
+      --exclude <repo>       With start: leave this repository out (github:acme/legacy-*).
+                             Repeatable.
+      --name <text>          With start: what to call it.
+      --dry-run              With start: say what it would cover, and begin nothing.
+      --reason <text>        With pause, resume and cancel: why, for the audit log.
+${SERVER_HELP}`,
+    options: {
+      ...SERVER_OPTIONS,
+      recipe: { type: "string" },
+      rate: { type: "string" },
+      name: { type: "string" },
+      attribute: { type: "string", multiple: true },
+      exclude: { type: "string", multiple: true },
+      reason: { type: "string" },
+      "dry-run": { type: "boolean" },
+    },
+    run: (values, positionals, _rest, io) => serverCampaignCommand(values, positionals, io),
   },
   validate: {
     summary: "Check the whole catalog for problems",
@@ -351,6 +435,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       "server results",
       "server fix",
       "server remediation",
+      "server campaign",
     ].includes(name);
     if (!positionalsAllowed && parsed.positionals.length > 0) {
       throw new UsageError(`Unexpected argument ${JSON.stringify(parsed.positionals[0])}`);

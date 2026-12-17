@@ -73,6 +73,18 @@ export function formatDuration(ms: number | null | undefined): string {
   return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`;
 }
 
+/** A long wait in a few words: `40 min`, `7 hours`, `3 days`. */
+export function formatWait(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return "—";
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
+  if (seconds < 2 * 86_400) return plural(Math.round(seconds / 3600), "hour");
+  return plural(Math.round(seconds / 86_400), "day");
+}
+
+/** Whole days between a moment and now. */
+export const daysSince = (value: string, now: Date = new Date()): number =>
+  Math.max(0, Math.floor((now.getTime() - new Date(value).getTime()) / 86_400_000));
+
 export const STATUS_LABELS: Record<Status, string> = {
   pass: "Passing",
   fail: "Failing",
@@ -169,7 +181,9 @@ const PERMISSIONS: Record<string, string> = {
   "tokens:manage": "Make and revoke API tokens",
   "fixes:read": "See proposed fixes and their diffs",
   "fix:propose": "Ask for a fix: a pull request, or only the change",
-  "remediation:control": "Pause and resume everything that writes to repositories",
+  "remediation:control": "Pause and resume everything that writes to repositories, and resume a suspended recipe",
+  "campaigns:manage": "Begin, pause, resume and cancel campaigns",
+  "preview:run": "Try a recipe from a branch across the estate, recording nothing",
 };
 
 /** What a permission lets its holder do, in words; one this page does not know is named as it is. */

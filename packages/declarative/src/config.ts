@@ -144,6 +144,7 @@ export const configurationDocument = z.strictObject({
         .min(0)
         .default(30)
         .describe("How long the content of a fix is kept after the fix ended. Its hash is kept for good."),
+      previewDays: z.number().int().min(1).default(7).describe("How long a preview and what it found are kept."),
     })
     .prefault({}),
   remediation: remediation.prefault({}),

@@ -10,7 +10,7 @@ import { sql } from "kysely";
 
 import { chunks, type Db, json, type Querier } from "./db.ts";
 import type { GovernedColumns } from "./results.ts";
-import type { FindingCloseReason, FindingMetrics, StatusCountsRecord } from "./schema.ts";
+import type { FindingCloseReason, FindingMetrics, FixFigures, StatusCountsRecord } from "./schema.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Exemptions
@@ -418,7 +418,10 @@ export async function addAnnotations(db: Querier, annotations: readonly NewAnnot
 // Daily snapshots
 // ---------------------------------------------------------------------------------------------
 
-export const NO_METRICS: FindingMetrics = {
+export const NO_FIX_FIGURES: FixFigures = { opened: 0, merged: 0, declined: 0, open: 0, mergeSeconds: 0, fixedByPullRequest: 0 };
+
+/** What a snapshot written before fixes existed lacks is filled in from here: nothing had been opened. */
+export const NO_METRICS: FindingMetrics & { fixes: FixFigures } = {
   open: 0,
   opened: 0,
   fixed: 0,
@@ -427,7 +430,15 @@ export const NO_METRICS: FindingMetrics = {
   ages: [0, 0, 0, 0],
   exempt: 0,
   exemptDays: 0,
+  fixes: NO_FIX_FIGURES,
 };
+
+/** The metrics of a stored snapshot with everything a reader expects, whenever it was written. */
+export const fullMetrics = (stored: Partial<FindingMetrics> | null | undefined): FindingMetrics & { fixes: FixFigures } => ({
+  ...NO_METRICS,
+  ...stored,
+  fixes: { ...NO_FIX_FIGURES, ...stored?.fixes },
+});
 
 export function addMetrics(into: FindingMetrics, other: Partial<FindingMetrics>): FindingMetrics {
   into.open += other.open ?? 0;
@@ -440,10 +451,18 @@ export function addMetrics(into: FindingMetrics, other: Partial<FindingMetrics>)
   (other.ages ?? []).forEach((count, index) => {
     into.ages[index] = (into.ages[index] ?? 0) + count;
   });
+  if (other.fixes) {
+    const fixes = (into.fixes ??= { ...NO_FIX_FIGURES });
+    for (const key of Object.keys(NO_FIX_FIGURES) as Array<keyof FixFigures>) fixes[key] += other.fixes[key] ?? 0;
+  }
   return into;
 }
 
-export const emptyMetrics = (): FindingMetrics => ({ ...NO_METRICS, ages: [0, 0, 0, 0] });
+/** Without `fixes`: a snapshot says nothing of pull requests where there were none, as before there could be any. */
+export const emptyMetrics = (): FindingMetrics => {
+  const { fixes: _none, ...rest } = NO_METRICS;
+  return { ...rest, ages: [0, 0, 0, 0] };
+};
 
 export interface SnapshotInput {
   /** `YYYY-MM-DD`: the day the snapshot belongs to. */
@@ -472,6 +491,7 @@ type MetricsRow = {
   a30: number;
   a90: number;
   older: number;
+  by_pull_request: number;
 };
 
 /** What happened to enforced findings on the day, and how old the open ones are, grouped by a column of `finding`. */
@@ -492,7 +512,8 @@ async function findingMetrics(
       count(*) filter (where closed_at is null and ${input.at} - opened_at <= interval '7 days')::int as a7,
       count(*) filter (where closed_at is null and ${input.at} - opened_at > interval '7 days' and ${input.at} - opened_at <= interval '30 days')::int as a30,
       count(*) filter (where closed_at is null and ${input.at} - opened_at > interval '30 days' and ${input.at} - opened_at <= interval '90 days')::int as a90,
-      count(*) filter (where closed_at is null and ${input.at} - opened_at > interval '90 days')::int as older
+      count(*) filter (where closed_at is null and ${input.at} - opened_at > interval '90 days')::int as older,
+      count(*) filter (where close_reason = 'fixed' and fixed_by_attempt_id is not null and closed_at >= ${start} and closed_at < ${end})::int as by_pull_request
     from finding
     where finding.enforcement = 'enforced' and (finding.closed_at is null or finding.closed_at >= ${start})
     group by 1`.execute(tx);
@@ -514,12 +535,40 @@ async function findingMetrics(
       ages: [row.a7, row.a30, row.a90, row.older],
       exempt: 0,
       exemptDays: 0,
+      ...(row.by_pull_request > 0 ? { fixes: { ...NO_FIX_FIGURES, fixedByPullRequest: row.by_pull_request } } : {}),
     });
   }
   for (const row of exempt.rows) {
     const metrics = out.get(row.key) ?? emptyMetrics();
     metrics.exempt = row.exempt;
     metrics.exemptDays = Math.round(row.days * 10) / 10;
+    out.set(row.key, metrics);
+  }
+  // The pull requests of the engine: what was opened, merged and declined on the day, and what is open.
+  // A pull request is merged or declined by a person at any hour, and a day's snapshot is written
+  // once, by the run of that day: both are counted on the day the engine learned of them — the day
+  // the fix ended here — or a merge after the night's run would be on no day at all.
+  const fixes = await sql<{ key: string | number; opened: number; merged: number; declined: number; open: number; merge_seconds: number }>`
+    select ${sql.ref(`fix_attempt.${column}`)} as key,
+      count(*) filter (where opened_at >= ${start} and opened_at < ${end})::int as opened,
+      count(*) filter (where state = 'merged' and ended_at >= ${start} and ended_at < ${end})::int as merged,
+      count(*) filter (where state = 'declined' and ended_at >= ${start} and ended_at < ${end})::int as declined,
+      count(*) filter (where state = 'open')::int as open,
+      coalesce(sum(extract(epoch from merged_at - opened_at)) filter (where state = 'merged' and ended_at >= ${start} and ended_at < ${end}), 0)::float8 as merge_seconds
+    from fix_attempt
+    where opened_at is not null and (ended_at is null or ended_at >= ${start})
+    group by 1`.execute(tx);
+  for (const row of fixes.rows) {
+    if (row.opened + row.merged + row.declined + row.open === 0) continue;
+    const metrics = out.get(row.key) ?? emptyMetrics();
+    metrics.fixes = {
+      opened: row.opened,
+      merged: row.merged,
+      declined: row.declined,
+      open: row.open,
+      mergeSeconds: Math.round(row.merge_seconds),
+      fixedByPullRequest: metrics.fixes?.fixedByPullRequest ?? 0,
+    };
     out.set(row.key, metrics);
   }
   return out;
@@ -579,7 +628,7 @@ export function rollUp(
       group.scored++;
     }
     if (row.grade !== null) group.grades[row.grade] = (group.grades[row.grade] ?? 0) + 1;
-    addMetrics(group.metrics, metricsOf(row.id) ?? NO_METRICS);
+    addMetrics(group.metrics, metricsOf(row.id) ?? emptyMetrics());
   };
   for (const row of rows) {
     count("all", "all", row);
@@ -690,7 +739,7 @@ export async function writeSnapshots(db: Db, input: SnapshotInput): Promise<Snap
             failed_weight: row.failed_weight,
             failing: row.enforced.fail ?? 0,
             advisory_failing: row.advisory.fail ?? 0,
-            metrics: json(byRepository.get(row.id) ?? NO_METRICS),
+            metrics: json(byRepository.get(row.id) ?? emptyMetrics()),
           })),
         )
         .execute();
@@ -737,7 +786,7 @@ export async function writeSnapshots(db: Db, input: SnapshotInput): Promise<Snap
               enforced: json(entry.enforced),
               advisory: json(entry.advisory),
               compliance: passing + failing > 0 ? passing / (passing + failing) : null,
-              metrics: json(byRecipe.get(recipeId) ?? NO_METRICS),
+              metrics: json(byRecipe.get(recipeId) ?? emptyMetrics()),
             };
           }),
         )

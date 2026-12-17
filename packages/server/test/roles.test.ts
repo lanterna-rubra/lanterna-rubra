@@ -113,7 +113,7 @@ describe("roles as separate processes", () => {
     const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
     expect(code).toBe(0);
     expect(text.length).toBeGreaterThan(100_000);
-    expect(Object.keys(JSON.parse(text).paths).length).toBe(45);
+    expect(Object.keys(JSON.parse(text).paths).length).toBe(56);
   }, 60_000);
 
   test("migrate, then a scheduler, two workers and an API server complete the first run together", async () => {

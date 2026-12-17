@@ -1,4 +1,4 @@
-import { canCarryForward } from "@lanterna-rubra/core";
+import { canCarryForward, type Selector, selectorMatches, sha256Hex } from "@lanterna-rubra/core";
 import { type Db, enqueueJobs, loadStates, type NewJob, type Querier, type RunKind } from "@lanterna-rubra/store";
 
 import { dependentsOf, fingerprints, type PlanCatalog, repoInfoFromRow } from "./plan.ts";
@@ -9,6 +9,8 @@ export interface PlanInput {
   params: { repositoryId?: number; recipeId?: string };
   clock: Date;
   catalog: PlanCatalog;
+  /** For a run of kind `preview`: which recipe, and on which of the repositories it is applied to. */
+  preview?: { id: number; recipeId: string; sample?: number; selector?: Selector };
 }
 
 export interface PlanResult {
@@ -38,6 +40,9 @@ const PAGE = 2000;
 export async function planRun(db: Querier, input: PlanInput): Promise<PlanResult> {
   const { catalog } = input;
   const result: PlanResult = { repositories: 0, pairs: 0, stale: 0, carriedForward: 0, jobs: 0, downloads: 0 };
+  // A campaign that begins evaluates nothing: it acts on the results that are stored.
+  if (input.kind === "campaign") return result;
+  if (input.kind === "preview") return planPreview(db, input, result);
   const connections = new Map(
     (await db.selectFrom("connection").select(["id", "provider", "directory_hash"]).execute()).map((row) => [row.id, row]),
   );
@@ -124,6 +129,61 @@ export async function planRun(db: Querier, input: PlanInput): Promise<PlanResult
     result.jobs += await enqueueJobs(db, jobs);
     if (repositories.length < PAGE) break;
   }
+  return result;
+}
+
+/**
+ * The plan of a preview: one job for each repository the policies of the previewed catalog
+ * apply the recipe to — or for a sample of them. Nothing stored is consulted: every one of them
+ * is evaluated, as a run of one recipe would.
+ */
+async function planPreview(db: Querier, input: PlanInput, result: PlanResult): Promise<PlanResult> {
+  const { catalog, preview } = input;
+  if (!preview || !catalog.byId.has(preview.recipeId)) return result;
+  const connections = new Map((await db.selectFrom("connection").select(["id", "provider"]).execute()).map((row) => [row.id, row]));
+  const applied: Array<{ id: number; connection_id: string; head_sha: string | null }> = [];
+  for (let after = 0; ;) {
+    const repositories = await db
+      .selectFrom("repository")
+      .select(["id", "connection_id", "head_sha", "name", "full_name", "visibility", "default_branch", "topics", "languages", "attributes"])
+      .where("in_scope", "=", true)
+      .where("id", ">", after)
+      .orderBy("id")
+      .limit(PAGE)
+      .execute();
+    if (repositories.length === 0) break;
+    after = (repositories.at(-1) as { id: number }).id;
+    for (const repository of repositories) {
+      result.repositories++;
+      const info = repoInfoFromRow(connections.get(repository.connection_id)?.provider ?? "", repository, repository.head_sha);
+      if (preview.selector && !selectorMatches(preview.selector, info)) continue;
+      if (!catalog.resolve(info).resolution.applied.has(preview.recipeId)) continue;
+      applied.push(repository);
+    }
+    if (repositories.length < PAGE) break;
+  }
+  result.pairs = applied.length;
+  // A sample is the same for the same preview, and spread over the estate rather than its first repositories.
+  const chosen =
+    preview.sample !== undefined && preview.sample < applied.length
+      ? applied
+          .map((repository) => ({ repository, order: sha256Hex(`${preview.id}:${repository.id}`) }))
+          .sort((a, b) => (a.order < b.order ? -1 : 1))
+          .slice(0, preview.sample)
+          .map((item) => item.repository)
+      : applied;
+  const needsContent = catalog.needsContent.has(preview.recipeId);
+  const jobs: NewJob[] = chosen.map((repository) => ({
+    runId: input.runId,
+    repositoryId: repository.id,
+    connectionId: repository.connection_id,
+    needsContent,
+    payload: { headSha: repository.head_sha, recipes: [preview.recipeId] },
+  }));
+  result.stale = jobs.length;
+  result.carriedForward = applied.length - jobs.length;
+  result.downloads = needsContent ? jobs.length : 0;
+  result.jobs = await enqueueJobs(db, jobs);
   return result;
 }
 

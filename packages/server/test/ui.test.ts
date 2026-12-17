@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 
 import { MemoryProvider } from "@lanterna-rubra/core";
+import { recipeSwitch, setSwitch } from "@lanterna-rubra/store";
 import { OPERATIONS } from "@lanterna-rubra/ui/lib/api";
 
 import { createApp } from "../src/api/app.ts";
@@ -18,6 +19,7 @@ import { openApiDocument } from "../src/api/openapi.ts";
 import { CONTENT_SECURITY_POLICY } from "../src/api/ui.ts";
 import { configYaml, providerKit, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
 import { type UiEstate, uiEstate } from "./ui-estate.ts";
+import { cleanup, config as writingConfig, ready } from "./world.ts";
 
 let estate: UiEstate;
 beforeAll(async () => {
@@ -499,6 +501,55 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     ]);
   }, 60_000);
 
+  test("VW7: an installation that only reads shows no control, and says once where they would be that fixes need write access", async () => {
+    await view.click(`nav a[href="/remediation"]`);
+    await heading("Remediation");
+    await until(`document.querySelector("main tbody tr") !== null`, "the connections");
+    expect(await text("main .notice-info")).toStartWith(
+      "Fixes need write access. No connection of this installation is read-write, so no pull request is opened and there is nothing to control here.",
+    );
+    expect(await count(".page-actions button")).toBe(0);
+    expect(await count("main form")).toBe(0);
+    expect(await text('[aria-label="Connections and what may be written to them"] tbody tr')).toStartWith(
+      'main read-only read-only The connection is not declared read-write in lanterna-rubra.yml (mode: "read-write"). Never changed',
+    );
+    // Nothing is paused and nothing runs dry: no line about remediation above the page.
+    expect((await texts(".standing .notice")).filter((line) => line.includes("Remediation"))).toEqual([]);
+    expect(await text('main a[href="/fixes?state=dry_run"]')).toBe("Change only: 1");
+    await accessible("remediation, read-only");
+
+    // The recipe that has a fix says what became of it, and — where the form to start a campaign would be — why there is none.
+    await open("/recipes/has-codeowners");
+    await heading("Names its owners");
+    await until(`[...document.querySelectorAll("main h2")].some((title) => title.textContent === "Its fix")`, "the fix of the recipe");
+    await until(`document.querySelector("main h3") !== null`, "its campaigns");
+    expect(await texts("main h3")).toEqual(["Campaigns"]);
+    expect((await texts("main .section p.muted")).filter((line) => line.startsWith("Fixes need write access"))).toEqual([
+      "Fixes need write access: no connection of this installation is read-write, so there is no campaign to start. The Remediation page says why.",
+    ]);
+    expect(await count("main form")).toBe(0);
+    await accessible("a recipe with a fix, read-only");
+    // A recipe without a fix has no such section.
+    await open("/recipes/has-license");
+    await heading("Has a license");
+    await until(`document.querySelector("main .stats") !== null`, "the recipe");
+    expect(await texts("main h2")).not.toContain("Its fix");
+
+    // Every fix that was asked for is listed, and the list is narrowed in the address.
+    await view.click(`nav a[href="/fixes"]`);
+    await heading("Fixes");
+    await until(`document.querySelectorAll("main tbody tr").length === 1`, "the one fix");
+    expect(await text("main tbody tr")).toMatch(/^acme\/observability has-codeowners Change only — admin a person (?:just now|.* ago)$/);
+    await accessible("fixes");
+    await choose(0, "open");
+    await until(`document.querySelector(".empty-title")?.textContent === "No fix matches these filters"`, "no open pull request");
+    expect(await address()).toBe("/fixes?state=open");
+    await follow("a.chip");
+    await until(`document.querySelector("button.chip") !== null`, "the longest open");
+    expect(await address()).toBe("/fixes?state=open&order=oldest");
+    await accessible("fixes, none");
+  }, 60_000);
+
   test("UI5: recipes are listed with their compliance, and a recipe says where it fails and how it has run", async () => {
     await view.click(`nav a[href="/recipes"]`);
     await heading("Recipes");
@@ -691,7 +742,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       await Bun.sleep(400);
       await accessible("the overview, dark");
       // A reload is a new page: the choice was kept by the browser, not by the page.
-      for (const path of ["/findings", "/repositories", "/exemptions", "/runs"]) {
+      for (const path of ["/findings", "/repositories", "/exemptions", "/remediation", "/fixes", "/runs"]) {
         await open(path);
         await until(`${settled} && document.querySelector("main tbody tr") !== null`, `the page ${path}`);
         expect([path, await page<string>(`document.documentElement.dataset.theme`)]).toEqual([path, "dark"]);
@@ -714,14 +765,14 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
   test("UI8: an address that is no page says so, inside the frame", async () => {
     await open("/no/such/page");
     await until(`document.querySelector(".empty-title")?.textContent === "There is no such page"`, "the not-found page");
-    expect(await count("nav a")).toBe(7);
+    expect(await count("nav a")).toBe(9);
     expect(await count('nav a[aria-current="page"]')).toBe(0);
   }, 60_000);
 
   test("UI9: on a narrow screen nothing runs off the side; wide tables scroll inside their own frame", async () => {
     await view.resize(375, 800);
     try {
-      for (const path of ["/", "/repositories", `/runs/${rescanned}`, "/findings"]) {
+      for (const path of ["/", "/repositories", `/runs/${rescanned}`, "/findings", "/fixes", "/remediation", "/recipes/has-codeowners"]) {
         await open(path);
         await until(`document.querySelector("main h1") !== null && document.querySelector(".loading") === null`, `the page ${path}`);
         expect([path, await page<boolean>("document.documentElement.scrollWidth <= document.documentElement.clientWidth")]).toEqual([
@@ -789,6 +840,8 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       "fixes:read",
       "fix:propose",
       "remediation:control",
+      "campaigns:manage",
+      "preview:run",
     ]);
     expect(await page<string[]>(`[...document.querySelectorAll("input[name=permission]:checked")].map((box) => box.value)`)).toEqual([
       "status:read",
@@ -929,4 +982,310 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       await rm(control, { recursive: true, force: true });
     }
   }, 120_000);
+
+  test("VW3–VW6: what the next run would open, the fixes it opened, a campaign from its coverage to its end, and the switches — asked twice", async () => {
+    const names = ["r1", "r2", "r3", "r4", "r5", "r6"];
+    const w = await ready({
+      config: writingConfig({ mode: "read-write", remediation: "  maxNewPerRun: 2\n" }),
+      repositories: names.map((name) => ({ name, files: { "README.md": "# r\n", ".gitignore": "dist\n" } })),
+    });
+    const token = randomUUID();
+    const viewer = randomUUID();
+    const app = createApp({
+      db: w.installation.db,
+      log: w.installation.log,
+      api: {
+        tokens: [
+          { name: "admin", token },
+          { name: "viewer", token: viewer, permissions: ["status:read", "catalog:read", "results:read", "scores:read", "fixes:read"] },
+        ],
+      },
+      ui: estate.ui,
+    });
+    const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    const at = async (path: string) => {
+      await view.navigate(`http://127.0.0.1:${http.port}${path}`);
+      await until(`document.querySelector("main") !== null`, `the page ${path}`);
+    };
+    const stats = async () =>
+      Object.fromEntries((await texts("main .stat")).map((line) => [line.replace(/^[\d,.%—]+ (?:days? |hours? |min )?/, ""), line]));
+    const number = (repository: string, recipe: string) =>
+      w.fake.git.pulls(repository).find((pull) => pull.head === `lanterna-rubra/${recipe}`)?.number as number;
+    try {
+      // One policy: the license is fixed by itself, the other recipe's fix is left to people.
+      await updateControlRepo(w.control, {
+        "policies/all.yml":
+          "apiVersion: lanterna-rubra/v1\nkind: Policy\nmetadata:\n  name: all\nspec:\n  recipes:\n    - id: has-license\n      enforcement: enforced\n      fix:\n        mode: auto\n    - id: ignores-env\n      enforcement: enforced\n      fix:\n        mode: manual\n",
+      });
+      // A night with writing stopped takes the policy in and opens nothing.
+      await w.api("/remediation/pause", { body: { reason: "Reading the forecast first." } });
+      await w.night();
+      expect(w.writes()).toEqual({});
+
+      // --- VW6: paused, said above every page; what the next run would open, said before it does.
+      await at("/remediation");
+      await signIn(token);
+      await heading("Remediation");
+      await until(`document.querySelector('[aria-label="The first pull requests the next run would open"]') !== null`, "the forecast");
+      expect(await text(".standing .notice-warning")).toBe(
+        "Remediation is paused. No pull request is opened, updated or closed by the engine until it is resumed. See why",
+      );
+      expect(await text("main .notice-warning")).toMatch(
+        /^Paused by omar (?:just now|.* ago): Reading the forecast first\. Nothing is opened, updated or closed until it is resumed\.$/,
+      );
+      expect(await text('[aria-label="Connections and what may be written to them"] tbody tr')).toMatch(
+        /^main read-write read-write — Never changed /,
+      );
+      const limits = await stats();
+      expect(limits["Would be opened by itself of 6 failures a policy or a campaign would fix"]).toStartWith("2 ");
+      expect(limits["New pull requests per run at most"]).toStartWith("2 ");
+      expect(limits["Auto mode is suspended above declined, of at least 10 decided in 30 days"]).toStartWith("30% ");
+      expect(await texts("main .section > p")).toContain("Held back for later runs: 4 by the limit per run.");
+      expect(await texts("main .section > p")).toContain(
+        "Failures with a fix that are not opened by themselves: 6 because the policy leaves the fix to a person.",
+      );
+      expect(await texts('[aria-label="The first pull requests the next run would open"] tbody tr')).toEqual([
+        "acme/r1 has-license A policy",
+        "acme/r2 has-license A policy",
+      ]);
+      expect(await texts(".page-actions button")).toEqual(["Resume"]);
+      await accessible("remediation, paused");
+      // The line is above every page, not this one alone.
+      await view.click(`nav a[href="/recipes"]`);
+      await heading("Recipes");
+      expect(await text(".standing .notice-warning")).toStartWith("Remediation is paused.");
+      await follow(".standing .notice-warning a");
+      await heading("Remediation");
+
+      // Resumed, by the button.
+      await until(`document.querySelector(".page-actions button") !== null`, "the way to resume");
+      await view.click(".page-actions button");
+      await until(`document.querySelector(".page-actions button")?.textContent === "Pause everything"`, "remediation, resumed");
+      expect(await count("main .notice-warning")).toBe(0);
+      // The line above the page goes with it, at once: it does not wait to ask again.
+      await until(`document.querySelector(".standing .notice-warning") === null`, "the line, gone", 2_000);
+
+      // Two nights: two pull requests each, as was said. One is merged and one declined between them.
+      await w.night();
+      w.fake.git.merge("r1", number("r1", "has-license"));
+      w.fake.git.close("r2", number("r2", "has-license"), "alice");
+      await w.night();
+      expect(w.writes().pull).toBe(4);
+
+      // --- VW4: every fix, by state and age; the pull requests open longest.
+      await view.click(`nav a[href="/fixes"]`);
+      await heading("Fixes");
+      await until(`document.querySelectorAll("main tbody tr").length === 4`, "the four fixes");
+      expect((await texts("main tbody tr")).map((line) => line.replace(/ (?:open \d+ days?|\S+ \S+ ago|just now)$/, ""))).toEqual([
+        "acme/r4 has-license Pull request open #1 policy:all a policy, by itself",
+        "acme/r3 has-license Pull request open #1 policy:all a policy, by itself",
+        "acme/r2 has-license Declined #1 policy:all a policy, by itself",
+        "acme/r1 has-license Merged #1 policy:all a policy, by itself",
+      ]);
+      expect(await page<string>(`document.querySelector("main tbody td a[rel]").href`)).toContain("/acme/r4/pull/1");
+      await accessible("fixes, of a policy");
+      await follow("a.chip");
+      await until(`document.querySelectorAll("main tbody tr").length === 2`, "the open pull requests");
+      expect(await address()).toBe("/fixes?state=open&order=oldest");
+      expect((await texts("main tbody tr th")).join(" ")).toBe("acme/r3 acme/r4");
+      expect((await texts("main tbody tr td:last-child")).every((line) => line === "open 0 days")).toBe(true);
+      await choose(1, "ignores-env");
+      await until(`document.querySelector(".empty-title")?.textContent === "No fix matches these filters"`, "no fix of the other recipe");
+
+      // --- VW5: the overview says what became of the pull requests, and how much of what was fixed they fixed.
+      await view.click(`nav a[href="/"]`);
+      await heading("Overview");
+      await until(
+        `[...document.querySelectorAll("main h2")].some((title) => title.textContent === "Pull requests of ours")`,
+        "the pull requests",
+      );
+      const overview = await stats();
+      expect(overview.Opened).toBe("4 Opened");
+      expect(overview["Merged 50% of those decided"]).toStartWith("1 ");
+      expect(overview.Declined).toBe("1 Declined");
+      expect(overview["Open now"]).toBe("2 Open now");
+      expect(overview["Fixed by a pull request of ours 1 of 1 finding fixed"]).toStartWith("100% ");
+      await accessible("the overview, with pull requests");
+
+      // --- VW3: a recipe's fix: its figures, and a campaign — with what it covers shown before it can begin.
+      await at("/recipes/has-license");
+      await heading("Repository has a license");
+      await until(`[...document.querySelectorAll("main h2")].some((title) => title.textContent === "Its fix")`, "the fix of the recipe");
+      await until(`document.querySelector("main form") !== null`, "the way to start a campaign");
+      const fix = await stats();
+      expect(fix["Pull requests opened"]).toBe("4 Pull requests opened");
+      expect(fix["Merged 50% of the 2 decided"]).toStartWith("1 ");
+      expect(fix["Declined 1 in the last 30 days"]).toStartWith("1 ");
+      expect(fix["Fixed by a pull request 1 of 1 finding fixed"]).toStartWith("100% ");
+      expect(await texts("main .section p.muted")).toContain("No campaign has rolled this fix out.");
+      await accessible("a recipe with a fix");
+
+      await at("/recipes/ignores-env");
+      await heading("Local environment files are ignored");
+      await until(`document.querySelector("main form") !== null`, "the way to start a campaign");
+      expect(await texts("main form button")).toEqual(["See what it covers"]);
+      // Half a filter is no filter: nothing can be asked until it is whole or empty.
+      await view.scrollTo("input[name=attribute]");
+      await view.click("input[name=attribute]");
+      await view.type("team");
+      expect(await page<boolean>(`document.querySelector("main form button").disabled`)).toBe(true);
+      await page(
+        `(() => { const input = document.querySelector("input[name=attribute]"); input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      );
+      await page(
+        `(() => { const input = document.querySelector("input[name=rate]"); input.value = "1"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      );
+      await view.scrollTo("main form button");
+      await view.click("main form button");
+      await until(`document.querySelector("main form .summary") !== null`, "what it covers");
+      expect(await text("main form .summary")).toBe(
+        "It covers 6 repositories. 6 of them fail the recipe now, and a pull request could be opened for 6 — 1 in the first run.",
+      );
+      expect(await texts("main form button")).toEqual(["Start the campaign"]);
+      expect(w.writes().pull).toBe(4);
+      await accessible("a campaign, before it begins");
+      await view.click("main form button");
+      await heading("Campaign 1");
+      expect(await address()).toBe("/campaigns/1");
+      expect(await text(".lead")).toBe("Rolls the fix of ignores-env out to every repository, 1 pull request per run at most.");
+      await until(`document.querySelector(".empty-title")?.textContent === "Nothing has happened yet"`, "a campaign that has just begun");
+      expect(await texts(".page-actions button")).toEqual(["Pause", "Cancel the campaign"]);
+      await accessible("a campaign, begun");
+
+      // Its run opens one pull request, as its rate says.
+      await w.settle();
+      expect(w.writes().pull).toBe(5);
+      await at("/campaigns/1");
+      await heading("Campaign 1");
+      await until(`document.querySelectorAll("main tbody tr").length === 1`, "its first day");
+      const campaign = await stats();
+      expect(campaign["Repositories it covers where the recipe is applied"]).toStartWith("6 ");
+      expect(campaign["Still to get a pull request"]).toBe("5 Still to get a pull request");
+      expect(campaign["Pull requests opened"]).toBe("1 Pull requests opened");
+      expect(campaign["Open now"]).toBe("1 Open now");
+      expect((await text("main tbody tr")).replace(/^.*? (\d+ \d+ \d+ \d+)$/, "$1")).toBe("1 0 0 0");
+      await accessible("a campaign, under way");
+
+      // Paused and resumed by one click each; cancelled only after being asked twice.
+      await view.click(".page-actions button");
+      await until(`document.querySelector("main .tag")?.textContent === "Paused"`, "the campaign, paused");
+      expect(await texts(".page-actions button")).toEqual(["Resume", "Cancel the campaign"]);
+      await view.click(".page-actions button");
+      await until(`document.querySelector("main .tag")?.textContent === "Active"`, "the campaign, resumed");
+      await w.settle();
+      await view.click(".page-actions button:last-child");
+      await until(`document.querySelectorAll(".page-actions button").length === 3`, "the question");
+      expect(await texts(".page-actions button")).toEqual(["Pause", "Cancel it now", "Keep it"]);
+      expect(await text("main > p.muted")).toBe(
+        "A cancelled campaign opens nothing more and cannot be resumed. The pull requests it opened stay open.",
+      );
+      await view.click(".page-actions button:last-child");
+      await until(`document.querySelectorAll(".page-actions button").length === 2`, "the question, withdrawn");
+      expect((await w.api("/campaigns/1")).body.state).toBe("active");
+      await view.click(".page-actions button:last-child");
+      await until(`document.querySelectorAll(".page-actions button").length === 3`, "the question");
+      await view.click(".page-actions button:nth-of-type(2)");
+      await until(`document.querySelector("main .tag")?.textContent === "Cancelled"`, "the campaign, cancelled");
+      expect(await count(".page-actions button")).toBe(0);
+      await accessible("a campaign, cancelled");
+      // The recipe and the remediation page list it.
+      await view.click(".back");
+      await heading("Remediation");
+      await until(`document.querySelector('[aria-label="Campaigns"] tbody tr') !== null`, "the campaigns");
+      expect(await text('[aria-label="Campaigns"] tbody tr')).toMatch(/^Campaign 1 ignores-env · Every repository Cancelled 1 \d 0 0 \d$/);
+
+      // --- VW3, VW6: a recipe whose auto mode is suspended says so, and is resumed where it says so.
+      await setSwitch(w.installation.db, recipeSwitch("has-license"), "breaker", "4 of 10 pull requests were declined in 30 days.");
+      await at("/remediation");
+      await heading("Remediation");
+      await until(
+        `document.querySelector('[aria-label="Recipes whose auto mode is suspended"] tbody tr') !== null`,
+        "the suspended recipe",
+      );
+      expect(await text('[aria-label="Recipes whose auto mode is suspended"] tbody tr')).toMatch(
+        /^has-license .* by the engine 4 of 10 pull requests were declined in 30 days\. Resume auto mode of has-license$/,
+      );
+      await accessible("remediation, with a suspended recipe");
+      await follow('[aria-label="Recipes whose auto mode is suspended"] tbody th a');
+      await heading("Repository has a license");
+      await until(`document.querySelector("main .notice-warning button") !== null`, "the suspension, on the recipe");
+      expect(await text("main .notice-warning p")).toMatch(
+        /^Its auto mode is suspended since .*, by the engine: 4 of 10 pull requests were declined in 30 days\. None of its pull requests is opened by a policy or a campaign until its fix changes or somebody resumes it\. A person can still ask for one\.$/,
+      );
+      await accessible("a recipe whose auto mode is suspended");
+      await follow("main .notice-warning button");
+      await until(`document.querySelector("main .notice-warning") === null`, "auto mode, resumed");
+      expect((await w.api("/remediation")).body.suspended).toEqual([]);
+
+      // --- VW6: pausing everything asks twice, and can be backed out of.
+      await at("/remediation");
+      await heading("Remediation");
+      await until(`document.querySelector(".page-actions button")?.textContent === "Pause everything"`, "the switch");
+      await view.click(".page-actions button");
+      await until(`document.querySelector("form.confirm") !== null`, "the question");
+      expect(await text("form.confirm p")).toStartWith("Pause everything? No pull request will be opened, updated or closed by the engine");
+      expect(await texts("form.confirm button")).toEqual(["Pause it now", "Keep it running"]);
+      await accessible("remediation, asking");
+      await view.click("form.confirm button:last-child");
+      await until(`document.querySelector("form.confirm") === null`, "the question, withdrawn");
+      expect((await w.api("/remediation")).body.paused).toBe(false);
+      await view.click(".page-actions button");
+      await until(`document.querySelector("form.confirm") !== null`, "the question");
+      await view.click("form.confirm input[name=reason]");
+      await view.type("A release is going out.");
+      await view.click("form.confirm button");
+      await until(`document.querySelector("main .notice-warning") !== null`, "remediation, paused");
+      expect(await text("main .notice-warning")).toMatch(/^Paused by admin (?:just now|.* ago): A release is going out\. /);
+      await until(`document.querySelector(".standing .notice-warning") !== null`, "the line above the page", 2_000);
+      expect((await w.api("/remediation")).body.pausedByOperator).toMatchObject({ by: "admin", reason: "A release is going out." });
+      await view.click(".page-actions button");
+      await until(`document.querySelector(".page-actions button")?.textContent === "Pause everything"`, "remediation, resumed");
+
+      // --- FX5: a fix that the checks refuse says why, where every fix is listed.
+      await updateControlRepo(w.control, {
+        "lanterna-rubra.yml": writingConfig({ mode: "read-write", remediation: "  forbiddenPaths: ['LICENSE*', '.gitignore']\n" }),
+      });
+      await w.night();
+      await at("/fixes?state=rejected");
+      await heading("Fixes");
+      await until(`document.querySelector("main tbody tr") !== null`, "the fixes that were refused");
+      for (const line of await texts("main tbody tr")) {
+        expect(line).toMatch(/^acme\/r\d \S+ Rejected The fix touches \S+: remediation\.forbiddenPaths forbids it \(.*\)\.? — /);
+      }
+      await accessible("fixes, refused");
+
+      // --- Dry-run mode is said above every page too.
+      await updateControlRepo(w.control, { "lanterna-rubra.yml": writingConfig({ mode: "read-write", remediation: "  dryRun: true\n" }) });
+      await w.night();
+      await at("/fixes");
+      await heading("Fixes");
+      await until(`document.querySelector(".standing .notice-info") !== null`, "the line about dry-run mode");
+      expect(await text(".standing .notice-info")).toBe(
+        "Remediation is in dry-run mode. Fixes are generated and checked, and nothing is delivered. See the settings",
+      );
+      await accessible("fixes, in dry-run mode");
+
+      // --- Whoever may only read sees all of it and is offered none of the controls.
+      await view.click(".who button");
+      await signIn(viewer);
+      await at("/remediation");
+      await heading("Remediation");
+      await until(`document.querySelector('[aria-label="Campaigns"] tbody tr') !== null`, "the campaigns");
+      expect(await count(".page-actions button")).toBe(0);
+      await at("/campaigns/1");
+      await heading("Campaign 1");
+      expect(await count(".page-actions button")).toBe(0);
+      await at("/recipes/ignores-env");
+      await heading("Local environment files are ignored");
+      await until(`[...document.querySelectorAll("main h3")].some((title) => title.textContent === "Campaigns")`, "the fix of the recipe");
+      expect(await count("main form")).toBe(0);
+      const refused = await page<number>(
+        `fetch("/api/v1/remediation/pause", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((response) => response.status)`,
+      );
+      expect(refused).toBe(403);
+    } finally {
+      await http.stop(true);
+      await cleanup();
+    }
+  }, 240_000);
 });

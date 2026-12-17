@@ -75,6 +75,11 @@ export interface ControlSnapshot {
 export interface ControlSource {
   describe(): string;
   resolve(): Promise<ControlSnapshot>;
+  /**
+   * The same control repo at another ref — a branch, a tag or a commit — for `lr preview`.
+   * Absent where there is no such thing: a directory that is not under version control.
+   */
+  at?(ref: string): ControlSource;
 }
 
 export interface CoreDeps {

@@ -17,9 +17,9 @@ value — the way container platforms mount secrets.
 | `LR_DATABASE_URL` *(secret)* | all | **Required.** The PostgreSQL database: `postgres://user:password@host:5432/database`. |
 | `LR_CONTROL_REPO` | `all`, `scheduler` | **Required.** The control repo: the URL of a repository in a connected organization, or a directory. |
 | `LR_CONTROL_REF` | `all`, `scheduler` | Branch, tag or commit of the control repo to follow. Default: its default branch. |
-| `LR_GITHUB_APP_ID` | `all`, `scheduler` | The GitHub App's ID. See [GitHub App](github-app.md). |
-| `LR_GITHUB_PRIVATE_KEY` *(secret)* | `all`, `scheduler` | The App's private key, in PEM. |
-| `LR_GITHUB_INSTALLATION_ID` | `all`, `scheduler` | Optional. Skips looking the installation up. |
+| `LR_GITHUB_APP_ID` | `all`, `scheduler`, `remediator` | The GitHub App's ID. See [GitHub App](github-app.md). |
+| `LR_GITHUB_PRIVATE_KEY` *(secret)* | `all`, `scheduler`, `remediator` | The App's private key, in PEM. |
+| `LR_GITHUB_INSTALLATION_ID` | `all`, `scheduler`, `remediator` | Optional. Skips looking the installation up. |
 | `LR_GITHUB_TOKEN` *(secret)* | `all`, `scheduler` | A token to use instead of an App. For trials. |
 | `LR_GITHUB_WRITE_APP_ID` | `all`, `remediator` | Optional. A second GitHub App, used for writing alone: with it, the key that can open pull requests is on the remediator's machine and nowhere else. Without it the remediator writes as the App above. |
 | `LR_GITHUB_WRITE_PRIVATE_KEY` *(secret)* | `all`, `remediator` | The private key of that App, in PEM. |
@@ -40,12 +40,15 @@ value — the way container platforms mount secrets.
 | `LR_PORT` | any | Port to listen on. Default `8080`. |
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by this process. Default `4`. |
 | `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace at which repositories are fetched from the provider, per connection, in the provider's rate-limit points per minute. Default `700`; `0` turns pacing off. See [the provider's rate limits](operations.md#the-providers-rate-limits). |
+| `LR_WRITE_REQUESTS_PER_MINUTE` | `all`, `remediator` | The most requests that create content — a commit, a branch, a pull request, a comment — the remediator makes on one connection in a minute. Default `60`: GitHub refuses more than 80. See [Remediation](operations.md#remediation). |
+| `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The same, in an hour. Default `400`: GitHub refuses more than 500. |
 | `LR_ISOLATION` | `all`, `worker` | How recipe code is confined: `sandbox` (default) or `process`. See [isolation levels](operations.md#isolation-levels). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. Default: a directory under the system's temporary directory. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn` or `error`. |
 
 A `worker` or `api` process that is given GitHub credentials refuses to start. They belong to
-the scheduler alone. The client id and secret of sign-in are another matter: they open no
+the scheduler and the remediator alone, and the credentials for writing (`LR_GITHUB_WRITE_*`)
+to the remediator. The client id and secret of sign-in are another matter: they open no
 repository, and the `api` role is where they belong.
 
 A process checks all of its settings at start-up and, when any is wrong, lists every problem
@@ -99,6 +102,7 @@ retention:
   evaluationDays: 90               # how long evaluation records (durations, logs) are kept
   changeSetDays: 30                # how long the content of a fix is kept after the fix
                                    # ended; its hash is kept for good
+  previewDays: 7                   # how long the report and the results of a preview are kept
 
 # Fixes: pull requests the engine opens. Nothing here matters on a read-only connection.
 remediation:
@@ -166,8 +170,10 @@ Notes:
   connection, which mode is in effect and what is missing. A personal token in place of an App
   never writes. See [Fixes](fixes.md).
 - **`remediation.maxNewPerRun`, `maxNewPerRecipePerRun`, `declineThreshold` and
-  `declineMinSample`** limit what the engine opens by itself. This version opens a pull request
-  only when a person asks for one, so they have nothing to limit yet.
+  `declineMinSample`** limit what the engine opens by itself — for recipes a policy sets to
+  `fix.mode: auto`, and for campaigns. A fix a person asks for is not counted against the
+  limits of a run; `maxOpenPerRepository` holds for everybody. See
+  [Auto mode](fixes.md#auto-mode).
 - **A change to `schedule`** is read when a run builds the catalog version that contains it, so
   it applies from the run after the one that picks it up.
 - **A repository that is excluded** stays in the inventory, marked with the reason. It is not

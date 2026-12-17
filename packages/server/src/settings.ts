@@ -43,6 +43,9 @@ export interface ServerSettings {
   workerConcurrency: number;
   /** Provider rate-limit points the installation may spend per minute and connection on repository content. 0: no pacing. */
   providerPointsPerMinute: number;
+  /** Requests that create content the remediator makes on one connection, at most: in a minute and in an hour. */
+  writeRequestsPerMinute: number;
+  writeRequestsPerHour: number;
   isolation: IsolationLevel;
   workDir: string;
   logLevel: LogLevel;
@@ -119,6 +122,9 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     port: integer("LR_PORT", 8080, 0, 65_535),
     workerConcurrency: integer("LR_WORKER_CONCURRENCY", 4, 1, 256),
     providerPointsPerMinute: integer("LR_PROVIDER_POINTS_PER_MINUTE", 700, 0, 100_000),
+    // GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; the defaults stay under both.
+    writeRequestsPerMinute: integer("LR_WRITE_REQUESTS_PER_MINUTE", 60, 5, 1_000_000),
+    writeRequestsPerHour: integer("LR_WRITE_REQUESTS_PER_HOUR", 400, 5, 1_000_000),
     isolation: oneOf("LR_ISOLATION", ["process", "sandbox"] as const, "sandbox"),
     workDir: plain("LR_WORK_DIR") ?? join(tmpdir(), "lanterna-rubra"),
     logLevel: oneOf("LR_LOG_LEVEL", ["debug", "info", "warn", "error"] as const, "info"),

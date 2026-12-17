@@ -133,19 +133,48 @@ marks every recipe that is advisory; on a server, `GET /repositories/{id}/polici
 A new recipe that is enforced on its first night turns scores red for something nobody was
 told about. The enforcement levels are there so that it does not have to:
 
-1. **Advisory.** Add the recipe to a policy as `advisory`. It is evaluated everywhere the
-   policy applies, its failures are listed with evidence, and no score moves.
+1. **Preview.** Before the recipe is in the catalog at all: push it, and the policy entry
+   that applies it, to a branch of the control repo and ask the server what it would find.
+
+   ```console
+   $ lr preview --recipe nvmrc-exists --ref add-nvmrc --fixes 20
+   preview 7  nvmrc-exists at add-nvmrc (4c1d9e2): completed
+     Node projects pin their Node version — severity medium, version 1.0.0 — new: the catalog does not have it yet
+     applied to 412 of 980 repositories in scope; evaluated on 412
+     pass 268, fail 131, not applicable 13
+     would newly fail: 131   would newly pass: 0
+       fail  your-organization/billing-api  No .nvmrc found.
+       …
+     fix: held on 20 of the 20 failures it was tried on
+   Nothing was recorded.
+   ```
+
+   The server builds the catalog from that branch, evaluates the one recipe wherever the
+   branch's policies apply it, and reports the split and which repositories would newly fail
+   or newly pass against what is stored. No result, finding, score or snapshot changes, and
+   the catalog the server runs with stays what it was. `--sample 50` tries it on fifty
+   repositories spread over the estate; `--fixes` tries the recipe's fix on that many of the
+   failures and says on how many it holds — nothing is delivered. A preview costs what
+   evaluating one recipe everywhere costs. The same works for a recipe that changed: the
+   report then says who would newly fail under the new version.
+2. **Advisory.** Merge the branch with the recipe as `advisory`. It is evaluated everywhere
+   the policy applies, its failures are listed with evidence, and no score moves.
    `GET /recipes/{id}/results?status=fail` is the list of repositories to talk to.
-2. **Enforced, for some.** Give a policy of higher priority, with a selector, an `enforced`
+3. **A campaign,** where the recipe comes with a [fix](fixes.md): the repositories that fail
+   get a pull request each, so many per run, instead of a request to do something
+   ([Campaigns](fixes.md#campaigns)). What is merged passes from the next run on.
+4. **Enforced, for some.** Give a policy of higher priority, with a selector, an `enforced`
    entry — for one team, or for the repositories that matter most.
-3. **Enforced.** Change the entry in the wide policy. From the next run the recipe counts.
-4. **Off, where it does not belong.** A policy of higher priority with `enforcement: off` for
+5. **Enforced.** Change the entry in the wide policy. From the next run the recipe counts.
+   With `fix: { mode: auto }` on the entry, a repository that fails it later gets the pull
+   request without anybody asking ([Auto mode](fixes.md#auto-mode)).
+6. **Off, where it does not belong.** A policy of higher priority with `enforcement: off` for
    the repositories the standard is not for. For a single repository with a reason and an end
    date, use an [exemption](#exemptions) instead: `off` is silent, an exemption is on record.
 
-Each step is one commit in the control repo. On the day it takes effect, the trend of every
-score carries an annotation saying which policy changed and how, so that a drop caused by a
-promotion can be told from a drop caused by repositories getting worse.
+Each step after the first is one commit in the control repo. On the day it takes effect, the
+trend of every score carries an annotation saying which policy changed and how, so that a drop
+caused by a promotion can be told from a drop caused by repositories getting worse.
 
 ## A control repo without policies
 

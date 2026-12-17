@@ -26,6 +26,9 @@ services:
     image: ${LR_IMAGE:-ghcr.io/lanterna-rubra/lanterna-rubra:latest}
     build:
       context: ../..
+    # Every role in one process — the remediator, which opens the pull requests of fixes,
+    # included. It writes only to connections the control repo declares `mode: read-write`
+    # (docs/fixes.md); until one is, the installation reads and nothing else.
     command: ["all"]
     restart: unless-stopped
     depends_on:

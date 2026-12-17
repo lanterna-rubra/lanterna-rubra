@@ -8,6 +8,7 @@ import {
   loadCatalogVersion,
   pruneChangeSets,
   pruneEvaluations,
+  prunePreviews,
   type Querier,
   recordStage,
   type RunRow,
@@ -23,6 +24,7 @@ import type { ConnectionRef, ControlSource, CoreDeps, ProviderKit } from "./deps
 import { type InventoryResult, syncConnection, syncRepository } from "./inventory.ts";
 import { planCatalog } from "./plan.ts";
 import { type PlanResult, planRun } from "./planner.ts";
+import { executePreview, failPreview } from "./preview.ts";
 import { type RemediateResult, remediateRun } from "./remediate.ts";
 import { type ResolveResult, resolveRun } from "./resolve.ts";
 
@@ -101,6 +103,16 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
   }
 
   try {
+    // A preview is a run of its own shape: a catalog that is not activated, no inventory, and
+    // nothing derived or recorded at the end.
+    if (run.kind === "preview") {
+      await executePreview({ deps, run, stage, checkpoint, now, log, pollMs: options.pollMs ?? 1_000 });
+      await updateRun(db, run.id, { status: "completed", stage: null, finished_at: now(), error: null });
+      await reload();
+      log.info("run completed", { health: run.health });
+      return run;
+    }
+
     // Stage 1 — configuration and catalog.
     const catalogStage = await stage("catalog", async () => {
       const built = await buildCatalog(deps, deps.control, { ...deps.catalogOptions, now });
@@ -124,6 +136,8 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
     // Stage 2 — inventory.
     await stage("inventory", async () => {
       const connections: InventoryResult[] = [];
+      // A campaign that begins acts on what is stored: nothing is listed, nothing is evaluated.
+      if (run.kind === "campaign") return { skipped: "a campaign acts on the results that are stored" };
       if (run.kind === "rescan" || run.kind === "fix") {
         const target = await db
           .selectFrom("repository")
@@ -217,7 +231,7 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
     // Stage 6 — remediation: what became of the open pull requests, and the fixes this run was
     // asked for. On an installation that only reads it finds that out and does nothing.
     const remediated = await stage<RemediateResult>("remediate", () =>
-      remediateRun(db, run, config, { checkpoint, pollMs: options.pollMs ?? 1_000, now, log }),
+      remediateRun(db, run, config, { checkpoint, pollMs: options.pollMs ?? 1_000, now, log, plan: planCatalog(version) }),
     );
     if (remediated.left !== undefined) log.warn("remediation left work under way", { reason: remediated.left });
 
@@ -237,7 +251,8 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
       });
       const pruned = await pruneEvaluations(db, new Date(now().getTime() - config.retention.evaluationDays * 86_400_000));
       const changeSets = await pruneChangeSets(db, new Date(now().getTime() - config.retention.changeSetDays * 86_400_000));
-      return { evaluationsPruned: pruned, changeSetsPruned: changeSets, snapshot: { day: today, ...snapshot } };
+      const previews = await prunePreviews(db, new Date(now().getTime() - config.retention.previewDays * 86_400_000));
+      return { evaluationsPruned: pruned, changeSetsPruned: changeSets, previewsPruned: previews, snapshot: { day: today, ...snapshot } };
     });
 
     await updateRun(db, run.id, { status: "completed", stage: null, finished_at: now(), error: null });
@@ -249,6 +264,7 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
     if (error instanceof CatalogBuildError) {
       // Nothing was changed: the previous catalog stays active and the previous results stand.
       await updateRun(db, run.id, { status: "failed", finished_at: now(), error: error.message });
+      if (run.kind === "preview") await failPreview(db, run, error.message, now());
       await reload();
       log.error("run failed", { stage: run.stage, error: error.message });
       return run;
@@ -263,6 +279,7 @@ async function previousCatalogVersion(db: Db, runId: number): Promise<CatalogVer
     .selectFrom("run")
     .select("catalog_version_id")
     .where("status", "=", "completed")
+    .where("kind", "<>", "preview")
     .where("id", "<", runId)
     .where("catalog_version_id", "is not", null)
     .orderBy("id", "desc")

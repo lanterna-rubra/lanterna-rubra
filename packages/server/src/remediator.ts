@@ -19,6 +19,7 @@ import {
   type FixAttemptRow,
   isSwitched,
   loadCatalogVersion,
+  newestCatalogVersionId,
   nextRemediationTask,
   noteFix,
   PAUSE_SWITCH,
@@ -31,7 +32,7 @@ import {
 import type { Selectable } from "kysely";
 
 import type { ConnectionRef, CoreDeps, ProviderKit } from "./deps.ts";
-import { branchFor, commitHash, commitMessage, pullRequestText, readFooter, whyNotFixable, WORKFLOWS } from "./fixes.ts";
+import { branchFor, commitHash, commitMessage, fixBasis, pullRequestText, readFooter, whyNotFixable, WORKFLOWS } from "./fixes.ts";
 import { type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
 
 export interface RemediatorDeps extends CoreDeps {
@@ -218,8 +219,8 @@ export class Remediator {
 
   /** The newest catalog version: what the control repo says now. */
   private async newest(): Promise<(Loaded & { id: number }) | undefined> {
-    const row = await this.deps.db.selectFrom("catalog_version").select("id").orderBy("id", "desc").limit(1).executeTakeFirst();
-    return row ? { id: row.id, ...(await this.catalog(row.id)) } : undefined;
+    const id = await newestCatalogVersionId(this.deps.db);
+    return id === undefined ? undefined : { id, ...(await this.catalog(id)) };
   }
 
   /** Whether writing is stopped: by the control repo, or by an operator. */
@@ -361,8 +362,11 @@ export class Remediator {
       if (this.lost) throw new Paused("another remediator leads now");
       if (await this.paused()) throw new Paused("remediation is paused");
     };
-    const after = async (step: string) => {
-      this.written.get(connection.id)?.push(Date.now()) ?? this.written.set(connection.id, [Date.now()]);
+    // `requests`: how many requests that create content the step made. A commit is three: a tree, a commit, a ref.
+    const after = async (step: string, requests = 1) => {
+      const times = this.written.get(connection.id) ?? [];
+      for (let made = 0; made < requests; made++) times.push(Date.now());
+      this.written.set(connection.id, times);
       await this.options.onStep?.(step, attempt.id);
       if (this.killed) throw new Killed();
     };
@@ -383,7 +387,7 @@ export class Remediator {
           await before();
           sha = (await writer.commit({ branch: candidate, base: attempt.base_sha, message, changes: files })).sha;
           created = { branch: candidate, sha };
-          await after("commit");
+          await after("commit", 3);
           break;
         }
         if (commitHash(head.message) === attempt.change_set_hash && head.parents.length === 1 && head.parents[0] === attempt.base_sha) {
@@ -403,7 +407,7 @@ export class Remediator {
         if (ours) {
           await before();
           sha = (await writer.commit({ branch: candidate, base: attempt.base_sha, message, changes: files, replace: head.sha })).sha;
-          await after("commit");
+          await after("commit", 3);
           break;
         }
       }
@@ -660,13 +664,8 @@ export class Remediator {
         .where("repository_id", "=", repository.id)
         .where("recipe_id", "=", attempt.recipe_id)
         .executeTakeFirst();
-      const refusal = current
-        ? whyNotFixable(
-            current.plan,
-            current.plan.resolve(repoInfoFromRow(connection.provider, repository, repository.head_sha)),
-            attempt.recipe_id,
-          )
-        : undefined;
+      const resolved = current?.plan.resolve(repoInfoFromRow(connection.provider, repository, repository.head_sha));
+      const refusal = current && resolved ? whyNotFixable(current.plan, resolved, attempt.recipe_id) : undefined;
       const why =
         refusal?.code === "fix_disabled" ||
         refusal?.code === "no_fix" ||
@@ -709,12 +708,16 @@ export class Remediator {
 
       // Would the fix be another one now, or can this one no longer be merged?
       const digest = current?.plan.byId.get(attempt.recipe_id)?.digest;
+      const basis = current && resolved ? fixBasis(current.plan, resolved, attempt.recipe_id) : undefined;
       const cause =
         digest !== undefined && attempt.recipe_digest !== null && digest !== attempt.recipe_digest
           ? "the recipe changed"
-          : pull.mergeable === false
-            ? "it could no longer be merged"
-            : undefined;
+          : // A fix made before the basis was recorded is compared by its recipe alone.
+            basis !== undefined && attempt.fix_basis !== null && basis !== attempt.fix_basis
+            ? "the recipe's parameters changed"
+            : pull.mergeable === false
+              ? "it could no longer be merged"
+              : undefined;
       if (cause !== undefined && !takenOver && state?.effective_status === "fail") {
         // In dry-run mode nothing is delivered, so nothing is generated to be delivered either.
         if (paused || current?.config.remediation.dryRun) {

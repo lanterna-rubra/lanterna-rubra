@@ -11,7 +11,7 @@
  * when the roles are started without waiting for `migrate` — and the history is derived after
  * it. The usual order, and the derivation itself, are held by `backfill.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
 import { calendarDay, MemoryProvider } from "@lanterna-rubra/core";
@@ -19,7 +19,9 @@ import { sql } from "kysely";
 
 import { backfillHistory } from "../src/backfill.ts";
 import { silentLogger } from "../src/log.ts";
-import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
+import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
+import { until } from "./support.ts";
+import { cleanup, config as worldConfig, world } from "./world.ts";
 
 const recipe = (id: string, severity: string, file: string, extra = "") => `apiVersion: lanterna-rubra/v1
 kind: Recipe
@@ -256,4 +258,106 @@ describe("an M1 installation, upgraded", () => {
     expect(Math.round((trend[0]?.score ?? 0) * 10) / 10).toBe(Math.round(((2 + 1) / 18) * 1000) / 10);
     expect(Math.round((trend.at(-1)?.score ?? 0) * 10) / 10).toBe(44.4);
   });
+});
+
+/**
+ * An installation of M2, upgraded (M3 W1, W16, DEP4).
+ *
+ * The migration to M3 adds tables and columns and changes no row. What an M2 database is after
+ * it is therefore known: no fix, no switch, no campaign, every connection read-only, and
+ * catalog versions built by an engine that stored no templates. Its control repo may say
+ * `fix.mode: auto` — M2 accepted that and did nothing with it.
+ */
+describe("an M2 installation, upgraded", () => {
+  afterEach(cleanup);
+
+  const policy = `apiVersion: lanterna-rubra/v1
+kind: Policy
+metadata:
+  name: all
+spec:
+  recipes:
+    - id: has-license
+      enforcement: enforced
+      fix:
+        mode: auto
+    - id: ignores-env
+      enforcement: enforced
+      fix:
+        mode: auto
+`;
+  const names = ["r1", "r2", "r3", "r4"];
+
+  test("W1, W16: policies that say auto since M2 open nothing until a connection is made read-write — and what they will open is said before", async () => {
+    // As M2 had it: no `mode` on the connection, and nothing about remediation.
+    const w = await world({
+      config: worldConfig(),
+      files: { "policies/all.yml": policy },
+      repositories: names.map((name) => ({ name, files: { "README.md": "# r\n", ".gitignore": "dist\n" } })),
+    });
+    const db = w.installation.db;
+    await w.night("full");
+    // What the migration leaves: the versions of the catalog are those of the old engine.
+    await sql`update catalog_version set templates = null, source_key = 'm2:' || source_key`.execute(db);
+    const empty = async () => {
+      const counts: Record<string, number> = {};
+      for (const table of ["fix_attempt", "fix_event", "remediation_switch", "campaign", "preview", "preview_result"] as const)
+        counts[table] = Number((await db.selectFrom(table).select(db.fn.countAll().as("n")).executeTakeFirstOrThrow()).n);
+      return counts;
+    };
+    const nothing = { fix_attempt: 0, fix_event: 0, remediation_switch: 0, campaign: 0, preview: 0, preview_result: 0 };
+    expect(await empty()).toEqual(nothing);
+    const results = () =>
+      db
+        .selectFrom("result_state")
+        .select(["repository_id", "recipe_id", "raw_status", "effective_status", "fingerprint", "since"])
+        .orderBy("repository_id")
+        .orderBy("recipe_id")
+        .execute();
+    const before = await results();
+
+    // The first nights of the new version: a catalog built anew, nothing evaluated because of it,
+    // and not one request that could change anything.
+    const first = await w.night();
+    expect(first.stages.catalog.detail).toMatchObject({ built: true });
+    expect(first.stages.plan.detail).toMatchObject({ jobs: 0 });
+    expect(first.health.remediation).toMatchObject({ mode: "read-only", byItself: { asked: { auto: 0, campaign: 0 } } });
+    await w.night("full");
+    expect(w.fake.git.writes).toEqual([]);
+    expect(await empty()).toEqual(nothing);
+    expect(await results()).toEqual(before);
+
+    // Every operation that would write says the connection is read-only, and names the setting.
+    const refused = await w.propose("r1", "has-license");
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatchObject({ code: "read_only" });
+    expect(refused.body.error.message).toContain('mode: "read-write"');
+    const campaign = await w.api("/campaigns", { body: { recipeId: "has-license", rate: 2 } });
+    expect(campaign.status).toBe(201);
+    await w.settle();
+    expect(w.fake.git.writes).toEqual([]);
+    expect((await w.api(`/campaigns/${campaign.body.id}/cancel`, { body: {} })).status).toBe(200);
+
+    // What the policies will open once it is: said by the server before anybody turns it on.
+    const said = (await w.api("/remediation")).body;
+    expect(said.connections).toMatchObject([{ id: "main", declared: "read-only", mode: "read-only", code: "not_declared" }]);
+    expect(said.next).toMatchObject({ candidates: 0, wouldOpen: 0, not: { readOnly: 8 } });
+    const status = await w.lr(["server", "remediation", "status"]);
+    expect(status.stdout).toContain("connection main: read-only");
+    expect(status.stdout).toContain(
+      "8 pull requests would be opened by themselves — for auto in a policy, or a campaign — were the connection read-write",
+    );
+
+    // The step itself: the control repo declares the connection read-write, with a limit.
+    await updateControlRepo(w.control, { "lanterna-rubra.yml": worldConfig({ mode: "read-write", remediation: "  maxNewPerRun: 3\n" }) });
+    await w.api("/remediation/pause", { body: { reason: "Reading what would be opened." } });
+    await w.night();
+    await until(async () => (await w.api("/remediation")).body.connections[0].mode === "read-write");
+    expect((await w.api("/remediation")).body.next).toMatchObject({ candidates: 8, wouldOpen: 3, not: { readOnly: 0 } });
+    expect(w.fake.git.writes).toEqual([]);
+    await w.api("/remediation/resume", { body: {} });
+    const night = await w.night();
+    expect(night.health.remediation).toMatchObject({ mode: "read-write", byItself: { candidates: 8, asked: { auto: 3 } } });
+    expect(w.writes().pull).toBe(3);
+  }, 240_000);
 });

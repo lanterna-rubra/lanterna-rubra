@@ -41,6 +41,15 @@ export function whyNotFixable(
   return undefined;
 }
 
+/**
+ * What a fix is generated from, apart from the repository's content: the recipe and its
+ * parameters here. When it differs from what an open pull request was generated from, the fix
+ * would be another one now.
+ */
+export function fixBasis(plan: PlanCatalog, resolved: ResolvedPlan, recipeId: string): string {
+  return resolved.bases.get(recipeId) ?? plan.bases.get(recipeId) ?? plan.byId.get(recipeId)?.digest ?? "";
+}
+
 export const WORKFLOWS = ".github/workflows/";
 
 /** What a change set may not be, as the control repo says and as the connection allows. */

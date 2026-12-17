@@ -6,13 +6,14 @@ import { usePolling, useTitle } from "./components/hooks.ts";
 import { Icon, type IconName } from "./components/icons.tsx";
 import { formatDateTime, relativeTime } from "./lib/format.ts";
 import { hrefOf, returnPath, sectionOf } from "./lib/routes.ts";
-import { api, can, loadSession, navigate, pathname, queryValue, route, session, signOut } from "./state.ts";
+import { api, can, installationChanges, loadSession, navigate, pathname, queryValue, route, session, signOut } from "./state.ts";
 import { setTheme, type Theme, theme } from "./theme.ts";
 import { Exemptions } from "./views/exemptions.tsx";
 import { Findings } from "./views/findings.tsx";
-import { FixPage } from "./views/fixes.tsx";
+import { Fixes, FixPage } from "./views/fixes.tsx";
 import { Overview } from "./views/overview.tsx";
 import { RecipePage, Recipes } from "./views/recipes.tsx";
+import { CampaignPage, RemediationPage } from "./views/remediation.tsx";
 import { Repositories, RepositoryPage } from "./views/repositories.tsx";
 import { RunPage, Runs } from "./views/runs.tsx";
 import { SignIn } from "./views/signin.tsx";
@@ -31,6 +32,8 @@ const NAVIGATION: { section: IconName; href: string; label: string; needs?: stri
   { section: "recipes", href: "/recipes", label: "Recipes" },
   { section: "findings", href: "/findings", label: "Findings" },
   { section: "exemptions", href: "/exemptions", label: "Exemptions" },
+  { section: "fixes", href: "/fixes", label: "Fixes", needs: "fixes:read" },
+  { section: "remediation", href: "/remediation", label: "Remediation", needs: "status:read" },
   { section: "runs", href: "/runs", label: "Runs" },
   { section: "tokens", href: "/tokens", label: "API tokens", needs: "tokens:manage" },
 ];
@@ -105,6 +108,10 @@ function Shell() {
   const group = () => {
     const current = page();
     return current.name === "group" ? current : undefined;
+  };
+  const campaignId = () => {
+    const current = page();
+    return current.name === "campaign" && can("fixes:read") ? current.id : undefined;
   };
   const name = () => session()?.subject.name ?? session()?.subject.login ?? "";
   const initials = () => {
@@ -202,6 +209,13 @@ function Shell() {
                 <Match when={page().name === "exemptions"}>
                   <Exemptions />
                 </Match>
+                <Match when={page().name === "fixes" && can("fixes:read")}>
+                  <Fixes />
+                </Match>
+                <Match when={page().name === "remediation" && can("status:read")}>
+                  <RemediationPage />
+                </Match>
+                <Match when={campaignId()}>{(id) => <CampaignPage id={id()} />}</Match>
                 <Match when={page().name === "runs"}>
                   <Runs />
                 </Match>
@@ -224,6 +238,7 @@ function Shell() {
 /** What the installation is doing, where every page can see it: a run under way, a run that failed, nothing yet. */
 function Standing() {
   const status = createMemo(async () => {
+    installationChanges();
     try {
       return await api.call("status");
     } catch {
@@ -278,6 +293,18 @@ function Standing() {
                   ""
                 )}
                 .
+              </p>
+            </Show>
+            <Show when={now().remediation?.paused}>
+              <p class="notice notice-warning" role="status">
+                <strong>Remediation is paused.</strong> No pull request is opened, updated or closed by the engine until it is resumed.{" "}
+                <A href="/remediation">See why</A>
+              </p>
+            </Show>
+            <Show when={now().remediation?.dryRun && !now().remediation?.paused}>
+              <p class="notice notice-info" role="status">
+                <strong>Remediation is in dry-run mode.</strong> Fixes are generated and checked, and nothing is delivered.{" "}
+                <A href="/remediation">See the settings</A>
               </p>
             </Show>
             <Show when={suspended().length > 0}>

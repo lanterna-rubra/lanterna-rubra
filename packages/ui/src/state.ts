@@ -30,6 +30,18 @@ export async function signOut(): Promise<void> {
 /** Whether whoever is signed in may do something. The server decides again when it is asked. */
 export const can = (permission: string): boolean => session()?.permissions.includes(permission) ?? false;
 
+// --- What changed -----------------------------------------------------------------------------
+
+/**
+ * Something a page did changed what the frame says about the installation — remediation was
+ * paused, or resumed. The strip above every page reads this, and asks again at once.
+ */
+const [installationChanges, setInstallationChanges] = createSignal(0);
+export { installationChanges };
+export const installationChanged = (): void => {
+  setInstallationChanges((count) => count + 1);
+};
+
 // --- Where ------------------------------------------------------------------------------------
 
 const read = () => ({ pathname: window.location.pathname, search: window.location.search });

@@ -55,12 +55,13 @@ import {
   type ResultWrite,
   type StoredChange,
   suspendedRecipes,
+  writePreviewResults,
   writeResults,
 } from "@lanterna-rubra/store";
 
 import { BrokerRefusedError, PACED } from "./broker.ts";
 import type { CoreDeps, ProviderKit, TokenBroker } from "./deps.ts";
-import { changeSetLimits, whyNotFixable } from "./fixes.ts";
+import { changeSetLimits, fixBasis, whyNotFixable } from "./fixes.ts";
 import { type IsolationLevel, type SandboxLauncher, spawnSandbox, verifyIsolation } from "./isolation.ts";
 import { ALL_INPUTS, closureOf, dependentsOf, fingerprints, govern, type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
 import { ENGINE_VERSION } from "./version.ts";
@@ -284,7 +285,11 @@ export class Worker {
       repository.descriptor_hash,
       resolved,
     );
-    const stored = (await loadStates(db, [repository.id])).get(repository.id) ?? new Map<string, { fingerprint: string; status: string }>();
+    // A preview asks nothing of what is stored and leaves it as it is.
+    const previewId = run.kind === "preview" ? run.params.previewId : undefined;
+    const stored =
+      (previewId === undefined ? (await loadStates(db, [repository.id])).get(repository.id) : undefined) ??
+      new Map<string, { fingerprint: string; status: string }>();
 
     // A suspended recipe is left alone for the rest of the run, and so is whatever is built on it.
     const suspended = dependentsOf(plan, await suspendedRecipes(db, run.id));
@@ -509,6 +514,17 @@ export class Worker {
       const suspendedNow = await db.transaction().execute(async (tx) => {
         const held = buried === undefined ? await completeJob(tx, job.id, this.id, summary) : await buryJob(tx, job.id, this.id, buried);
         if (!held) throw new LeaseLostError();
+        if (previewId !== undefined) {
+          // Kept with the preview, and nowhere a status, a finding or a score is computed from.
+          await writePreviewResults(tx, {
+            previewId,
+            repositoryId: repository.id,
+            results: writes
+              .filter((item) => requested.includes(item.recipeId))
+              .map((item) => ({ recipeId: item.recipeId, status: item.status, message: item.message ?? item.error?.message ?? null })),
+          });
+          return [];
+        }
         await writeResults(tx, {
           runId: run.id,
           jobId: job.id,
@@ -551,7 +567,7 @@ export class Worker {
     const end = async (
       state: "rejected" | "not_needed" | "failed",
       reason: string,
-      extra: { catalogVersionId?: number; baseSha?: string | null } = {},
+      extra: { catalogVersionId?: number; baseSha?: string | null; recipeDigest?: string; fixBasis?: string } = {},
     ): Promise<void> => {
       const done = await finishFix(
         db,
@@ -576,7 +592,10 @@ export class Worker {
     if (!repository || !connection || repository.deleted_at !== null)
       return end("failed", "The repository is no longer in the inventory.", { catalogVersionId });
     const headSha = repository.head_sha;
-    const known = { catalogVersionId, baseSha: headSha };
+    const known: { catalogVersionId: number; baseSha: string | null; recipeDigest?: string; fixBasis?: string } = {
+      catalogVersionId,
+      baseSha: headSha,
+    };
     if (headSha === null) return end("failed", "The repository has no commits: there is nothing to open a pull request against.", known);
     if (repository.archived) return end("failed", "The repository is archived: it cannot be written to.", known);
     if (attempt.attempts > limits.maxAttempts)
@@ -592,6 +611,7 @@ export class Worker {
     const resolved = plan.resolve(repo);
     const refusal = whyNotFixable(plan, resolved, recipeId);
     if (refusal) return end("failed", refusal.reason, known);
+    Object.assign(known, { recipeDigest: plan.byId.get(recipeId)?.digest ?? "", fixBasis: fixBasis(plan, resolved, recipeId) });
 
     let leaseLost = false;
     const keeper = setInterval(
@@ -781,6 +801,7 @@ export class Worker {
           fix: {
             catalogVersionId,
             recipeDigest: recipe?.digest ?? "",
+            fixBasis: fixBasis(plan, resolved, recipeId),
             recipeVersion: recipe?.manifest.version ?? "",
             baseSha: headSha,
             hash: changeSetHash(verified.changes),

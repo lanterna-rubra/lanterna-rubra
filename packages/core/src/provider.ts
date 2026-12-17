@@ -358,7 +358,9 @@ export const PERMISSIONS = {
   "tokens:manage": "Create and revoke API tokens.",
   "fixes:read": "See the fixes the engine proposed, their state and their diffs — which are content of the repositories.",
   "fix:propose": "Ask for a fix: have the engine open a pull request, or show the change it would make.",
-  "remediation:control": "Pause and resume everything that writes to repositories.",
+  "remediation:control": "Pause and resume everything that writes to repositories, and resume a recipe whose fixes were suspended.",
+  "campaigns:manage": "Begin, pause, resume and cancel campaigns: a recipe's fix rolled out across repositories.",
+  "preview:run": "Try a recipe from a branch of the control repo across the repositories, without recording anything.",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 

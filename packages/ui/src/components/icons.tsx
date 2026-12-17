@@ -8,6 +8,11 @@ const ICONS = {
   findings: "M12 4.5 3 19.5h18L12 4.5z M12 10v4.5 M12 17.2v.1",
   exemptions: "M12 3.5 19.5 6v5.5c0 4.4-3 7.8-7.5 9-4.5-1.2-7.5-4.6-7.5-9V6L12 3.5z M9 12l2.2 2.2L15.2 10",
   runs: "M3 12h4l3-7.5 4 15 3-7.5h4",
+  // A branch that joins the line again: a pull request.
+  fixes:
+    "M6.5 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M6.5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M17.5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M6.5 8v8 M17.5 16v-5a3 3 0 0 0-3-3H11 M13.5 5.5 11 8l2.5 2.5",
+  // A switch: what may be written, and whether it is on.
+  remediation: "M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7z M16 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z",
   tokens: "M15.5 4a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M12.3 11.7 4.5 19.5 M6.5 17.5l2 2 M9.5 14.5l2 2",
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2.5v2 M12 19.5v2 M2.5 12h2 M19.5 12h2 M5.3 5.3l1.4 1.4 M17.3 17.3l1.4 1.4 M5.3 18.7l1.4-1.4 M17.3 6.7l1.4-1.4",
   moon: "M20 14.2A8 8 0 1 1 9.8 4a6.4 6.4 0 0 0 10.2 10.2z",

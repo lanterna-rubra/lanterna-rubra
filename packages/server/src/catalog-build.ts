@@ -33,6 +33,11 @@ export interface CatalogBuildOptions {
   installTimeoutMs?: number;
   /** The moment exemptions are checked against. The clock of the run that builds. */
   now?: () => Date;
+  /**
+   * Build for a preview: a version of its own, even of a source the catalog was built from
+   * already, that is never the active one and changes nothing the installation knows of its recipes.
+   */
+  preview?: boolean;
 }
 
 export function manifestOf(entry: CatalogEntry): RecipeManifestRecord {
@@ -156,10 +161,13 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
   const standardKey = hashOf(standardRecipes.map((recipe) => recipe.id));
   // `format` changes when a build starts storing something it did not before: policies, in 2;
   // the templates fixes render, in 3.
-  const sourceKey = hashOf({ engine: ENGINE_VERSION, control: snapshot.key, standard: standardKey, format: 3 });
-  const existing = await findCatalogVersion(deps.db, sourceKey);
+  const key = { engine: ENGINE_VERSION, control: snapshot.key, standard: standardKey, format: 3 };
+  const sourceKey = hashOf(options.preview ? { ...key, preview: true } : key);
   const result = (id: number, built: boolean): CatalogBuildResult =>
     snapshot.commit === undefined ? { id, built } : { id, built, commit: snapshot.commit };
+  // A preview of what the catalog was built from already needs no build: it reads that version.
+  const known = options.preview ? await findCatalogVersion(deps.db, hashOf(key)) : undefined;
+  const existing = known ?? (await findCatalogVersion(deps.db, sourceKey));
   if (existing !== undefined) return result(existing, false);
 
   await mkdir(deps.workDir, { recursive: true });
@@ -232,6 +240,7 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
       config: config as unknown as Record<string, unknown>,
       issues: [...catalog.issues, ...governance.issues],
       engineVersion: ENGINE_VERSION,
+      ...(options.preview ? { preview: true } : {}),
       recipes,
       governance: { implicit: !governance.hasPolicies, policies: governance.policies, exemptions: governance.exemptions },
       templates,

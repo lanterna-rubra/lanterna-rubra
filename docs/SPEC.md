@@ -2182,6 +2182,10 @@ this version, not a defect.
   the other stages and is not exercised by a test of its own.
 - Auto mode, campaigns and a pull request closed by a person have run against the stand-in for
   GitHub only; against GitHub itself, one fix was delivered, updated and closed.
+- The deployment by roles has run against GitHub with connections that only read: full runs
+  shared between workers, a worker killed and the scheduler stopped in the middle of a run,
+  an orderly stop and a restart on the same database. Its remediator has delivered nothing
+  there.
 
 **History**
 

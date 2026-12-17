@@ -9,3 +9,7 @@ docs
 deploy
 **/.lanterna-rubra
 **/*.tsbuildinfo
+# Never part of an image or of its build cache: local secrets and scratch files.
+tmp
+**/.env
+**/*.pem

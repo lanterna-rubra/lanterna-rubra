@@ -1,6 +1,6 @@
 # V1 — OS-level sandbox from an unprivileged container
 
-**Status: answered for a Linux machine, open for a container (2026-12-16).** M1 built the
+**Status: answered for a Linux machine, tried and still open for a container (2026-12-17).** M1 built the
 `sandbox` level without waiting for this: bubblewrap on Linux, `sandbox-exec` on macOS
 (`packages/server/src/isolation.ts`), with a suite of hostile recipes that tries each escape
 (`packages/server/test/hostile.test.ts`).
@@ -13,12 +13,23 @@
   a program all fail there, and the well-behaved recipes of the same job complete. Its first
   run found one leak: bubblewrap sets `PWD` after clearing the environment. The sandbox
   process now clears its own environment before any recipe is loaded.
-- **Linux, from inside a container: not tried.** This is the original question. Docker's
-  default seccomp profile is likely to refuse the user namespaces bubblewrap needs.
+- **Linux, from inside a container: tried, not working yet (2026-12-17).** This is the original
+  question. A worker of the server's image, told to use `sandbox`, on Docker in an
+  Ubuntu 24.04 virtual machine (kernel 6.8, which restricts unprivileged user namespaces
+  through AppArmor):
+  - with Docker's default security settings it refuses to start:
+    `bwrap: No permissions to create new namespace`;
+  - with `seccomp=unconfined`: `bwrap: Failed to make / slave: Permission denied`;
+  - with `seccomp=unconfined` and `apparmor=unconfined`:
+    `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`.
+
+  In each case the server said why and exited, and ran nothing with less. Not tried: a host
+  that allows unprivileged user namespaces, and a seccomp profile narrower than none.
 - **Known limit:** bubblewrap does not stop a sandboxed process from starting a copy of itself
   — only the programs it can see are limited; the job's timeout and memory cap still apply.
-- **Consequence:** the Compose files default to `LR_ISOLATION=process`, and the server refuses
-  to start at `sandbox` where the mechanism does not work (R11) rather than run with less.
+- **Consequence:** `process` is the default level, of the server and of the Compose files, and
+  the server refuses to start at `sandbox` where the mechanism does not work (R11) rather than
+  run with less.
 
 The procedure below still stands for the part that is open: which mechanism works from inside
 an unprivileged container.

@@ -88,7 +88,9 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
       });
     }
   }
-  const standard = workspace.catalog.entries.length - local.length;
+  const standard = workspace.catalog.entries.filter((entry) => entry.origin === "standard").length;
+  const fromPackages = workspace.catalog.entries.filter((entry) => entry.origin === "package");
+  const packageNames = [...new Set(fromPackages.map((entry) => `${entry.package?.name}@${entry.package?.version}`))].sort();
   const errors = issues.filter((issue) => issue.severity === "error");
   const warnings = issues.filter((issue) => issue.severity === "warning");
 
@@ -105,6 +107,7 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
             version: entry.recipe.version,
             kind: entry.kind,
             origin: entry.origin,
+            package: entry.package ?? null,
             file: entry.file ?? null,
             digest: entry.digest,
             dependsOn: entry.recipe.dependsOn,
@@ -154,7 +157,11 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
     const governed = hasPolicies
       ? `${plural(policies.length, "policy", "policies")}${exemptions.length > 0 ? `, ${plural(exemptions.length, "exemption")}` : ""}`
       : `no policies (every recipe is enforced everywhere)${exemptions.length > 0 ? `, ${plural(exemptions.length, "exemption")}` : ""}`;
-    const counted = `${local.length} recipe${local.length === 1 ? "" : "s"} in ${root}, ${standard} from the standard catalog; ${governed}`;
+    const packaged =
+      fromPackages.length === 0
+        ? ""
+        : `, ${fromPackages.length} from ${packageNames.length === 1 ? "the package" : "packages"} ${packageNames.join(", ")}`;
+    const counted = `${local.length} recipe${local.length === 1 ? "" : "s"} in ${root}, ${standard} from the standard catalog${packaged}; ${governed}`;
     if (errors.length === 0) {
       io.out(
         `${c.green("Valid.")} ${counted}${warnings.length > 0 ? `, ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : ""}.`,

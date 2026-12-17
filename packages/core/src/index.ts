@@ -3,10 +3,13 @@ export {
   type Catalog,
   type CatalogEntry,
   type CatalogIssue,
+  type CatalogPackage,
   discoverRecipeFiles,
   type LoadCatalogOptions,
   loadCatalog,
+  PACKAGE_NAME,
   type RecipeKind,
+  resolveCatalogPackages,
   validateCatalog,
 } from "./catalog.ts";
 export { type ChangeOperation, type ChangeSet, changeSetHash, gitBlobSha, type ResolvedChanges, resolveChangeSet } from "./changes.ts";

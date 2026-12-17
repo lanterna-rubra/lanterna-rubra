@@ -132,6 +132,9 @@ async function recipeRows(db: Db, id?: string) {
       "recipe_version.file",
       "recipe_version.digest",
       "recipe_version.manifest",
+      "catalog_recipe.origin as catalog_origin",
+      "catalog_recipe.package",
+      "catalog_recipe.package_version",
     ])
     .orderBy("recipe.id");
   if (id !== undefined) query = query.where("recipe.id", "=", id);
@@ -160,7 +163,9 @@ async function recipeRows(db: Db, id?: string) {
       category: row.category,
       active: row.digest !== null,
       kind: row.kind,
-      origin: row.origin,
+      // What the active catalog version says; for a version stored before it said, what the digest was first stored as.
+      origin: row.catalog_origin ?? row.origin,
+      package: row.package !== null && row.package_version !== null ? { name: row.package, version: row.package_version } : null,
       file: row.file,
       digest: row.digest,
       manifest,
@@ -623,6 +628,9 @@ export const routes: Route[] = [
           "recipe_version.version",
           "recipe_version.kind",
           "recipe_version.origin",
+          "catalog_recipe.origin as catalog_origin",
+          "catalog_recipe.package",
+          "catalog_recipe.package_version",
         ])
         .where("catalog_recipe.catalog_version_id", "=", row.id)
         .orderBy("recipe_version.recipe_id")
@@ -642,7 +650,9 @@ export const routes: Route[] = [
           digest: recipe.digest,
           version: recipe.version,
           kind: recipe.kind,
-          origin: recipe.origin,
+          origin: recipe.catalog_origin ?? recipe.origin,
+          package:
+            recipe.package !== null && recipe.package_version !== null ? { name: recipe.package, version: recipe.package_version } : null,
         })),
       };
     },

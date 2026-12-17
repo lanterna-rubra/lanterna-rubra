@@ -1,3 +1,4 @@
+import { PACKAGE_NAME } from "@lanterna-rubra/core";
 import { PROVIDER_IDS } from "@lanterna-rubra/core/model";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
@@ -133,7 +134,16 @@ export const configurationDocument = z.strictObject({
   connections: z.array(connection).default([]),
   schedule: schedule.prefault({}),
   scope: scope.prefault({}),
-  catalog: z.strictObject({ standard: z.boolean().default(true).describe("Whether the standard catalog is evaluated.") }).prefault({}),
+  catalog: z
+    .strictObject({
+      standard: z.boolean().default(true).describe("Whether the standard catalog is evaluated."),
+      packages: z
+        .array(z.string().regex(PACKAGE_NAME, "must be the name of a package, as the control repo's package.json has it"))
+        .default([])
+        .refine((names) => new Set(names).size === names.length, "names a package twice")
+        .describe("Packages of recipes that are part of the catalog. Each is a dependency in the control repo's package.json."),
+    })
+    .prefault({}),
   execution: execution.prefault({}),
   retention: z
     .strictObject({

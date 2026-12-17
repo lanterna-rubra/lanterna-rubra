@@ -181,7 +181,14 @@ export const recipe = z.object({
   category: z.string().nullable(),
   active: z.boolean().describe("Whether the recipe is part of the active catalog version."),
   kind: z.enum(["code", "yaml", "standard"]).nullable(),
-  origin: z.enum(["standard", "local"]).nullable(),
+  origin: z
+    .enum(["standard", "local", "package"])
+    .nullable()
+    .describe("Where the recipe comes from: the standard catalog, the control repo, or a package the control repo names."),
+  package: z
+    .object({ name: z.string(), version: z.string() })
+    .nullable()
+    .describe("The package of a recipe whose origin is `package`, at the version that is installed."),
   file: z.string().nullable(),
   digest: z.string().nullable(),
   manifest: manifest.nullable(),
@@ -217,7 +224,16 @@ export const catalogVersion = z.object({
 
 export const catalogVersionDetail = catalogVersion.extend({
   config: z.record(z.string(), z.unknown()),
-  recipeDigests: z.array(z.object({ id: z.string(), digest: z.string(), version: z.string(), kind: z.string(), origin: z.string() })),
+  recipeDigests: z.array(
+    z.object({
+      id: z.string(),
+      digest: z.string(),
+      version: z.string(),
+      kind: z.string(),
+      origin: z.string(),
+      package: z.object({ name: z.string(), version: z.string() }).nullable(),
+    }),
+  ),
 });
 
 export const FIX_STATE_NAMES = [
@@ -404,7 +420,11 @@ export const policy = z.object({
   priority: z.number().int(),
   description: z.string().nullable(),
   file: z.string().nullable(),
-  implicit: z.boolean().describe("True for the policy that stands in when the control repo has none: every recipe, enforced, everywhere."),
+  implicit: z
+    .boolean()
+    .describe(
+      "True for the policy that stands in when the control repo has none: every recipe of the standard catalog and of the control repo, enforced, everywhere.",
+    ),
   selector,
   recipes: z.array(
     z.object({

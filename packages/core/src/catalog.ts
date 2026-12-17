@@ -11,9 +11,14 @@ export type RecipeKind = "code" | "yaml" | "standard";
 export interface CatalogEntry {
   recipe: Recipe;
   kind: RecipeKind;
-  /** Where the recipe came from: the standard catalog or the organization's control repo. */
-  origin: "standard" | "local";
-  /** Path of the source file, relative to the control repo root. Absent for standard recipes. */
+  /** Where the recipe came from: the standard catalog, the organization's control repo, or a package it names. */
+  origin: "standard" | "local" | "package";
+  /** The package a recipe of origin `package` came from, at the version that is installed. */
+  package?: { name: string; version: string };
+  /**
+   * Path of the source file: relative to the control repo root, or — for a package's recipe —
+   * the package's name followed by the path inside it. Absent for standard recipes.
+   */
   file?: string;
   /** Hash of what will actually run: the bundle for code recipes, the document for YAML ones. */
   digest: string;
@@ -23,7 +28,16 @@ export interface CatalogEntry {
 
 export interface CatalogIssue {
   severity: "error" | "warning";
-  code: "load_failed" | "duplicate_id" | "unknown_dependency" | "dependency_cycle" | "invalid_param_defaults" | "shadows_standard";
+  code:
+    | "load_failed"
+    | "duplicate_id"
+    | "unknown_dependency"
+    | "dependency_cycle"
+    | "invalid_param_defaults"
+    | "shadows_standard"
+    | "shadows_package"
+    | "package_unavailable"
+    | "duplicate_template";
   message: string;
   file?: string;
   recipeId?: string;
@@ -36,11 +50,26 @@ export interface Catalog {
   recipes: Recipe[];
 }
 
+/** A package of recipes a control repo names, as it is installed. */
+export interface CatalogPackage {
+  name: string;
+  version: string;
+  /** The directory the package is installed in. It is laid out like a control repo: `recipes/`, `templates/`. */
+  root: string;
+}
+
 export interface LoadCatalogOptions {
   /** Control repo root. Recipes are discovered under `<root>/recipes`. */
   root?: string;
   /** The built-in catalog. Local recipes with the same id shadow these. */
   standard?: readonly Recipe[];
+  /**
+   * The packages the control repo names (`resolveCatalogPackages`). Their recipes enter the
+   * catalog; a local recipe with the same id shadows one of them.
+   */
+  packages?: readonly CatalogPackage[];
+  /** Names of the built-in templates. A package may not ship a template under one of them. */
+  standardTemplates?: readonly string[];
   /** Compiler for declarative recipes. Injected so that the engine does not depend on it. */
   compileYaml?: (text: string, file: string) => Recipe;
   /** Where bundles are written. Defaults to `<root>/.lanterna-rubra/cache/bundles`. */
@@ -115,42 +144,133 @@ async function loadCodeRecipe(file: string, cacheDir: string): Promise<{ recipe:
   return { recipe: defineRecipe(module.default as never), digest, source: bundle };
 }
 
+/** The recipes under `<root>/recipes`, loaded. `label` is how a file is named in messages and in the entry. */
+async function loadSource(
+  root: string,
+  cacheDir: string,
+  options: LoadCatalogOptions,
+  from: Pick<CatalogEntry, "origin" | "package">,
+  label: (file: string) => string,
+): Promise<{ entries: CatalogEntry[]; issues: CatalogIssue[] }> {
+  const entries: CatalogEntry[] = [];
+  const issues: CatalogIssue[] = [];
+  const files = await discoverRecipeFiles(root);
+  for (const path of files.yaml) {
+    const file = label(path);
+    try {
+      if (!options.compileYaml) throw new Error("declarative recipes are not supported in this context");
+      const text = await Bun.file(join(root, path)).text();
+      entries.push({ recipe: options.compileYaml(text, file), kind: "yaml", ...from, file, digest: sha256(text), source: text });
+    } catch (error) {
+      issues.push(loadFailure(file, error));
+    }
+  }
+  for (const path of files.code) {
+    const file = label(path);
+    try {
+      const loaded = await loadCodeRecipe(join(root, path), cacheDir);
+      entries.push({ ...loaded, kind: "code", ...from, file });
+    } catch (error) {
+      issues.push(loadFailure(file, error));
+    }
+  }
+  return { entries: entries.sort((a, b) => (a.file ?? "").localeCompare(b.file ?? "")), issues };
+}
+
+/** Names of the files under `<directory>`, sorted. Nothing when there is no such directory. */
+async function fileNames(directory: string): Promise<string[]> {
+  try {
+    const names: string[] = [];
+    for await (const path of new Bun.Glob("**/*").scan({ cwd: directory, onlyFiles: true, followSymlinks: false })) {
+      names.push(path.replaceAll("\\", "/"));
+    }
+    return names.sort();
+  } catch {
+    return [];
+  }
+}
+
+/** The names a control repo may give in `catalog.packages`: those of the npm registry. */
+export const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
+
+/**
+ * Find the packages a control repo names, where its dependencies are installed. A package
+ * must be a dependency in the control repo's `package.json`, be installed, and have recipes:
+ * a name that is none of these is a mistake, and is reported as one.
+ */
+export async function resolveCatalogPackages(
+  root: string,
+  names: readonly string[],
+): Promise<{ packages: CatalogPackage[]; issues: CatalogIssue[] }> {
+  const packages: CatalogPackage[] = [];
+  const issues: CatalogIssue[] = [];
+  if (names.length === 0) return { packages, issues };
+  const unavailable = (message: string): void => {
+    issues.push({ severity: "error", code: "package_unavailable", file: "lanterna-rubra.yml", message: `catalog.packages: ${message}` });
+  };
+  const readJson = async (path: string): Promise<Record<string, unknown> | undefined> => {
+    try {
+      const data: unknown = await Bun.file(path).json();
+      return typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const manifest = await readJson(join(root, "package.json"));
+  const declared = new Set<string>();
+  for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
+    const group = manifest?.[field];
+    if (typeof group === "object" && group !== null) for (const name of Object.keys(group)) declared.add(name);
+  }
+  for (const name of [...new Set(names)].sort()) {
+    if (!PACKAGE_NAME.test(name)) {
+      unavailable(`${JSON.stringify(name)} is not the name of a package`);
+      continue;
+    }
+    if (!declared.has(name)) {
+      unavailable(
+        manifest === undefined
+          ? `"${name}" is named, and the control repo has no package.json to depend on it. Run "bun add ${name}" and commit package.json and the lockfile.`
+          : `"${name}" is not a dependency in package.json. Run "bun add ${name}" and commit package.json and the lockfile.`,
+      );
+      continue;
+    }
+    const directory = join(root, "node_modules", ...name.split("/"));
+    const installed = await readJson(join(directory, "package.json"));
+    if (installed === undefined || typeof installed.version !== "string") {
+      unavailable(`"${name}" is not installed. Run "bun install" in the control repo.`);
+      continue;
+    }
+    const found = await discoverRecipeFiles(directory);
+    if (found.code.length + found.yaml.length === 0) {
+      unavailable(`"${name}" has no recipes: a package of recipes keeps them under recipes/, as a control repo does.`);
+      continue;
+    }
+    packages.push({ name, version: installed.version, root: directory });
+  }
+  return { packages, issues };
+}
+
 /**
  * Load the standard catalog and the organization's recipes into one catalog.
  * A recipe that fails to load is reported and does not prevent the others from loading.
  */
 export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Catalog> {
   const issues: CatalogIssue[] = [];
-  const local: CatalogEntry[] = [];
+  let local: CatalogEntry[] = [];
+  const root = options.root === undefined ? undefined : resolve(options.root);
+  const cacheDir = options.cacheDir ?? (root === undefined ? undefined : join(root, ".lanterna-rubra", "cache", "bundles"));
 
-  if (options.root !== undefined) {
-    const root = resolve(options.root);
-    const cacheDir = options.cacheDir ?? join(root, ".lanterna-rubra", "cache", "bundles");
-    const files = await discoverRecipeFiles(root);
-
-    for (const file of files.yaml) {
-      try {
-        if (!options.compileYaml) throw new Error("declarative recipes are not supported in this context");
-        const text = await Bun.file(join(root, file)).text();
-        local.push({ recipe: options.compileYaml(text, file), kind: "yaml", origin: "local", file, digest: sha256(text), source: text });
-      } catch (error) {
-        issues.push(loadFailure(file, error));
-      }
-    }
-    for (const file of files.code) {
-      try {
-        const loaded = await loadCodeRecipe(join(root, file), cacheDir);
-        local.push({ ...loaded, kind: "code", origin: "local", file });
-      } catch (error) {
-        issues.push(loadFailure(file, error));
-      }
-    }
+  if (root !== undefined && cacheDir !== undefined) {
+    const loaded = await loadSource(root, cacheDir, options, { origin: "local" }, (file) => file);
+    local = loaded.entries;
+    issues.push(...loaded.issues);
   }
 
   // Duplicate ids among the organization's own recipes are an error. Neither copy is evaluated:
   // the id is marked broken below, because guessing which one was meant would hide the mistake.
   const byId = new Map<string, CatalogEntry>();
-  for (const entry of local.sort((a, b) => (a.file ?? "").localeCompare(b.file ?? ""))) {
+  for (const entry of local) {
     const existing = byId.get(entry.recipe.id);
     if (existing) {
       issues.push({
@@ -164,9 +284,56 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
     }
     byId.set(entry.recipe.id, entry);
   }
-  // A local recipe may deliberately shadow a standard one.
+
+  // The recipes of the packages the control repo names. A local recipe may deliberately shadow
+  // one of them, as it may a standard recipe; two packages may not define the same id, because
+  // nothing says which of them was meant.
+  const packages = [...(options.packages ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  for (const item of packages) {
+    if (cacheDir === undefined) break;
+    const from = { origin: "package" as const, package: { name: item.name, version: item.version } };
+    const loaded = await loadSource(item.root, cacheDir, options, from, (file) => `${item.name}/${file}`);
+    issues.push(...loaded.issues);
+    for (const entry of loaded.entries) {
+      const existing = byId.get(entry.recipe.id);
+      if (existing?.origin === "local") {
+        issues.push({
+          severity: "warning",
+          code: "shadows_package",
+          recipeId: entry.recipe.id,
+          file: existing.file,
+          message: `${existing.file} replaces the recipe "${entry.recipe.id}" of the package ${item.name}`,
+        });
+        continue;
+      }
+      if (existing) {
+        issues.push({
+          severity: "error",
+          code: "duplicate_id",
+          recipeId: entry.recipe.id,
+          file: entry.file,
+          message: `Recipe id "${entry.recipe.id}" is defined in both ${existing.file} and ${entry.file}`,
+        });
+        continue;
+      }
+      byId.set(entry.recipe.id, entry);
+    }
+  }
+
+  // A local recipe may deliberately shadow a standard one. A package's may not: whoever names a
+  // package did not thereby decide to replace what ships with the product.
   for (const recipe of options.standard ?? []) {
     const shadow = byId.get(recipe.id);
+    if (shadow?.origin === "package") {
+      issues.push({
+        severity: "error",
+        code: "duplicate_id",
+        recipeId: recipe.id,
+        file: shadow.file,
+        message: `Recipe id "${recipe.id}" is defined in ${shadow.file} and is also a standard recipe. A recipe of the control repo's own may replace a standard recipe; a package's may not.`,
+      });
+      continue;
+    }
     if (shadow) {
       issues.push({
         severity: "warning",
@@ -183,6 +350,26 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
       origin: "standard",
       digest: options.standardDigests?.[recipe.id] ?? standardDigest(recipe),
     });
+  }
+
+  // Templates have one set of names, as recipes have one set of ids. The control repo's own
+  // template replaces any other of its name; between packages, and between a package and the
+  // product, nothing says which was meant.
+  const templateOwner = new Map<string, string>((options.standardTemplates ?? []).map((name) => [name, "the standard catalog"]));
+  for (const item of packages) {
+    for (const name of await fileNames(join(item.root, "templates"))) {
+      const owner = templateOwner.get(name);
+      if (owner !== undefined) {
+        issues.push({
+          severity: "error",
+          code: "duplicate_template",
+          file: `${item.name}/templates/${name}`,
+          message: `Template "${name}" of the package ${item.name} is also a template of ${owner}`,
+        });
+        continue;
+      }
+      templateOwner.set(name, `the package ${item.name}`);
+    }
   }
 
   const entries = [...byId.values()].sort((a, b) => a.recipe.id.localeCompare(b.recipe.id));

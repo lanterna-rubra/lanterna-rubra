@@ -143,7 +143,13 @@ export interface RecipeVersionTable {
   recipe_id: string;
   version: string;
   kind: "code" | "yaml" | "standard";
-  origin: "standard" | "local";
+  /**
+   * Where the recipe came from when this digest was first stored. The same content may reach
+   * a later catalog version from elsewhere — a package's recipe copied into the control repo —
+   * so `catalog_recipe.origin` is what a catalog version says, and this is what stands in for
+   * versions stored before it existed.
+   */
+  origin: "standard" | "local" | "package";
   file: string | null;
   manifest: Json<RecipeManifestRecord>;
   /** The bundle of a code recipe or the document of a declarative one. Null for built-in code. */
@@ -155,6 +161,11 @@ export interface CatalogRecipeTable {
   catalog_version_id: number;
   recipe_id: string;
   digest: string;
+  /** Where the recipe came from in this catalog version. Null in versions stored before packages. */
+  origin: "standard" | "local" | "package" | null;
+  /** The package a recipe of origin `package` came from, and the version that was installed. */
+  package: string | null;
+  package_version: string | null;
 }
 
 export type RunKind = "incremental" | "full" | "rescan" | "recipe" | "fix" | "campaign" | "preview";
@@ -1377,6 +1388,16 @@ export const MIGRATIONS: Record<string, Migration> = {
           fix_reason text,
           primary key (preview_id, repository_id, recipe_id)
         )`.execute(db);
+    },
+  },
+
+  /**
+   * Recipes from packages: where a recipe came from is a fact about a catalog version, and a
+   * package's recipe carries the package and the version that was installed.
+   */
+  "0009_recipe_packages": {
+    async up(db: Kysely<unknown>) {
+      await sql`alter table catalog_recipe add column origin text, add column package text, add column package_version text`.execute(db);
     },
   },
 };

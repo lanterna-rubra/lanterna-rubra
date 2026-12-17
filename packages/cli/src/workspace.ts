@@ -7,12 +7,14 @@ import {
   type Catalog,
   chainTemplates,
   directoryTemplates,
+  implicitlyApplied,
   implicitPolicy,
   loadCatalog,
   mapTemplates,
   type NormalizedSettings,
   type OrgDirectory,
   type Policy,
+  resolveCatalogPackages,
   type ScoringRules,
   type TemplateSource,
 } from "@lanterna-rubra/core";
@@ -75,17 +77,30 @@ async function readConfig(root: string | undefined): Promise<Configuration> {
 }
 
 export async function loadWorkspace(root: string | undefined, options: { standard?: boolean; now?: Date } = {}): Promise<Workspace> {
+  const config = await readConfig(root);
+  // The packages of recipes the control repo names, as they are installed beside it — what the
+  // server finds after its own install, so that what passes here is what is accepted there.
+  const named = root === undefined ? { packages: [], issues: [] } : await resolveCatalogPackages(root, config.catalog.packages);
   const catalog = await loadCatalog({
     root,
     standard: options.standard === false ? [] : standardRecipes,
+    packages: named.packages,
+    standardTemplates: Object.keys(standardTemplates),
     compileYaml: compileRecipe,
   });
-  // The organization's templates win over built-in ones of the same name.
-  const templates = chainTemplates(root ? directoryTemplates(join(root, "templates")) : undefined, mapTemplates({ ...standardTemplates }));
-  const config = await readConfig(root);
+  catalog.issues.unshift(...named.issues);
+  // The organization's templates win over those of a package and over built-in ones of the same name.
+  let templates: TemplateSource = mapTemplates({ ...standardTemplates });
+  for (const item of named.packages) templates = chainTemplates(directoryTemplates(join(item.root, "templates")), templates);
+  templates = chainTemplates(root ? directoryTemplates(join(root, "templates")) : undefined, templates);
   const today = calendarDay(options.now ?? new Date(), config.schedule.timezone);
   const governance = await loadGovernance(root, { recipes: catalog.recipes, maxExemptionDays: config.exemptions.maxDays, today });
-  const policies = governance.hasPolicies ? governance.policies : [implicitPolicy(catalog.recipes.map((recipe) => recipe.id))];
+  // Without policies: every recipe that can run, except those of packages.
+  const usable = new Set(catalog.recipes.map((recipe) => recipe.id));
+  const implicit = implicitlyApplied(
+    catalog.entries.filter((entry) => usable.has(entry.recipe.id)).map((entry) => ({ id: entry.recipe.id, origin: entry.origin })),
+  );
+  const policies = governance.hasPolicies ? governance.policies : [implicitPolicy(implicit)];
   return { root, catalog, templates, config, governance, policies, scoring: config.scoring, today };
 }
 

@@ -44,7 +44,9 @@ export async function recipeNewCommand(flags: { yaml?: boolean; "control-repo"?:
     throw new UsageError(
       existing.origin === "standard"
         ? `"${id}" is already a recipe in the standard catalog. Choose another id — or, to replace the standard recipe on purpose, create recipes/${id}/ by hand.`
-        : `Recipe "${id}" already exists (${existing.file})`,
+        : existing.origin === "package"
+          ? `"${id}" is already a recipe of the package ${existing.package?.name}. Choose another id — or, to replace the package's recipe on purpose, create recipes/${id}/ by hand.`
+          : `Recipe "${id}" already exists (${existing.file})`,
     );
   }
   for (const taken of [`recipes/${id}`, `recipes/${id}.yml`, `recipes/${id}.yaml`, `recipes/${id}.ts`]) {

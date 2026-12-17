@@ -144,7 +144,8 @@ export interface Recipe {
   category: string | null;
   active: boolean;
   kind: "code" | "yaml" | "standard" | null;
-  origin: "standard" | "local" | null;
+  origin: "standard" | "local" | "package" | null;
+  package: { name: string; version: string } | null;
   file: string | null;
   manifest: { version: string; description: string; tags: string[]; docsUrl?: string; dependsOn: string[]; hasFix: boolean } | null;
   latest: { day: string; compliance: number | null; enforced: Counts; advisory: Counts } | null;

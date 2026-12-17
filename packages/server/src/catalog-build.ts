@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { calendarDay, type CatalogEntry, hashOf, loadCatalog, sha256Hex } from "@lanterna-rubra/core";
+import { calendarDay, type CatalogEntry, hashOf, loadCatalog, resolveCatalogPackages, sha256Hex } from "@lanterna-rubra/core";
 import { compileRecipe, type Configuration, ConfigurationError, loadGovernance, parseConfiguration } from "@lanterna-rubra/declarative";
-import { standardRecipes } from "@lanterna-rubra/standard-catalog";
+import { standardRecipes, standardTemplates } from "@lanterna-rubra/standard-catalog";
 import { findCatalogVersion, insertCatalogVersion, type RecipeManifestRecord, type StoredRecipe } from "@lanterna-rubra/store";
 
 import type { ControlSource, CoreDeps } from "./deps.ts";
@@ -200,9 +200,16 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
       await install(root, options);
     }
 
+    // The packages of recipes the control repo names, where the install above put them: at the
+    // versions of the lockfile, and nothing that is merely installed.
+    const named = await resolveCatalogPackages(root, config.catalog.packages);
+    if (named.issues.length > 0) throw new CatalogBuildError(named.issues.map((issue) => issue.message));
+
     const catalog = await loadCatalog({
       root,
       standard: config.catalog.standard ? standardRecipes : [],
+      packages: named.packages,
+      standardTemplates: Object.keys(standardTemplates),
       compileYaml: compileRecipe,
       cacheDir: join(scratch, "bundles"),
     });
@@ -228,11 +235,16 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
         origin: entry.origin,
         manifest: manifestOf(entry),
       };
+      if (entry.package !== undefined) stored.package = entry.package;
       if (entry.file !== undefined) stored.file = entry.file;
       if (entry.source !== undefined) stored.source = entry.source;
       return stored;
     });
-    const templates = await readTemplates(join(root, "templates"));
+    // The templates of the named packages, and over them the control repo's own: one of its
+    // name replaces a package's. The loader refused two packages with a template of one name.
+    const templates: Record<string, string> = {};
+    for (const item of named.packages) Object.assign(templates, await readTemplates(join(item.root, "templates")));
+    Object.assign(templates, await readTemplates(join(root, "templates")));
     const id = await insertCatalogVersion(deps.db, {
       sourceKey,
       controlCommit: snapshot.commit,
@@ -249,7 +261,10 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
       catalogVersionId: id,
       commit: snapshot.commit,
       recipes: recipes.length,
-      policies: governance.hasPolicies ? governance.policies.length : "none: every recipe is enforced everywhere",
+      policies: governance.hasPolicies
+        ? governance.policies.length
+        : "none: every recipe of the standard catalog and of the control repo is enforced everywhere",
+      packages: named.packages.map((item) => `${item.name}@${item.version}`),
       exemptions: governance.exemptions.length,
       warnings: catalog.issues.length + governance.issues.length,
     });

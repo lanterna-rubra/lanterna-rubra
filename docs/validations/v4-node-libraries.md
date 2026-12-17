@@ -1,7 +1,7 @@
 # V4 — Node.js libraries on Bun
 
 **Status: superseded in part (2026-12-16, Bun 1.4.5, macOS arm64).** M1 took both fallbacks of
-SPEC §11.3: its own queue on `SELECT … FOR UPDATE SKIP LOCKED` instead of pg-boss, and its own
+§11.3 of the first specification: its own queue on `SELECT … FOR UPDATE SKIP LOCKED` instead of pg-boss, and its own
 client over `fetch` instead of Octokit. The PostgreSQL driver under Kysely is confirmed by the
 server's test suite, which runs against a real PostgreSQL 18. What follows is the record of
 what was tried before that decision; the finding about Octokit's GraphQL spacing is one of the
@@ -41,7 +41,7 @@ What it means for the design:
 
 - Anything done *per repository* over GraphQL costs a second each: 5,000 repositories would be
   83 minutes. Change detection must batch — on the order of 100 repositories per query, which
-  makes it about a minute for 5,000. SPEC §8.3 lists inventory as paged GraphQL; the signals
+  makes it about a minute for 5,000. §8.3 of the first specification lists inventory as paged GraphQL; the signals
   that feed fingerprints (§5.2) must be fetched the same way, in the same queries where possible.
 - Per-repository reads that cannot be batched (file contents) should use REST, which the same
   plugin lets run concurrently.
@@ -62,7 +62,7 @@ Procedure, to be run against PostgreSQL 16 or later:
 2. **pg-boss.** Enqueue 50,000 jobs in batches; consume with 8 worker processes at concurrency
    10; kill one worker mid-run. Every job must complete exactly once or be retried; none lost.
    Record throughput and the behavior of scheduling (`schedule`) and of graceful `stop`.
-3. **Outcome.** Each library is confirmed, or replaced by the fallback named in SPEC §8.7.
+3. **Outcome.** Each library is confirmed, or replaced by the fallback named in §8.7. of the first specification
 
 Decision criteria: no lost or duplicated jobs, no connection leaks after the run (pool back to
 idle), and throughput within 20% of Node.js. A failure on the first two is a blocker; a

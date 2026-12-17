@@ -1,8 +1,12 @@
 # M2 — Policies, scoring and UI: tasks and completion conditions
 
+> **Superseded.** Kept for history. The contract is the [specification](../SPEC.md); what is
+> not built is in the [roadmap](../ROADMAP.md). Section numbers of "SPEC" in this document are
+> those of the [first specification](SPEC.old.md).
+
 | | |
 |---|---|
-| **Milestone** | M2 of [SPEC.md](SPEC.md) §10 |
+| **Milestone** | M2 of [SPEC.md](SPEC.old.md) §10 |
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-16 |
 | **Builds on** | [M1](m1-tasks.md) |
@@ -20,7 +24,7 @@ them, and the authorization seam every operation goes through. Of the half that 
 at*, sign-in through GitHub, sessions, the web UI, managed API tokens and the score badge are
 written. An installation from before M2 gets its history derived when it is upgraded, and the
 whole has been measured at the scale target against the stand-in for GitHub
-([the record](validations/m2-scale.md)). Nothing of M2 has been released. Against GitHub itself it has run once, on the
+([the record](../validations/m2-scale.md)). Nothing of M2 has been released. Against GitHub itself it has run once, on the
 owner's machine with a real App: a full run over two connections, 136 repositories in scope,
 none failed, scored under the implicit policy, and every page of the web UI opened over the
 result without an error. The owner signed in to it through GitHub.
@@ -28,7 +32,7 @@ result without an error. The owner signed in to it through GitHub.
 A checked box below means what it meant in M1: built, and held by a test. The code passes
 type-check, the formatter's check and 647 tests on the machine it was built on (macOS, arm64).
 CI has run it as well: the same 647 tests on Linux, the browser tests among them
-([V10](validations/v10-browser-tests.md)), the executables, the image and the smoke tests. The
+([V10](../validations/v10-browser-tests.md)), the executables, the image and the smoke tests. The
 tests that carry the exit conditions:
 
 | Condition | Held by |
@@ -51,18 +55,18 @@ tests that carry the exit conditions:
 | One selector implementation (POL2, S6) | Policies, exemptions and `appliesTo` share one. The API's `attribute=` filter is SQL, because it selects in the database; `packages/server/test/selectors.test.ts` holds it to the one implementation over 32 filters. Roll-ups group by an attribute's values and select nothing. |
 | The `resolve` stage after an interruption (RSV1) | Written to continue from a checkpoint like the other stages; no test interrupts it. |
 | Daily figures count enforced findings | Open, opened, fixed, regressions, time to resolve and ages are of enforced findings. Advisory findings are recorded and listed, and counted nowhere per day. |
-| History before M2 (FND4, SNP3, UPG2, Z12) | Derived by `migrate` from the log of changes: a finding for every stretch of failure, and a snapshot for every day since the first result. `packages/server/test/backfill.test.ts` holds that what is derived equals what runs on those days wrote, with the derivation interrupted after every second piece and resumed, and started three times at once. The limits are in the nature of the log and stated in [Upgrading](upgrading.md): attributes, severities and scoring rules are today's, and a repository that left scope without being deleted is counted until the upgrade. The tests start from the state the migration leaves of an M1 database, built by the tests — no database written by the released 0.1.0 has been upgraded. |
+| History before M2 (FND4, SNP3, UPG2, Z12) | Derived by `migrate` from the log of changes: a finding for every stretch of failure, and a snapshot for every day since the first result. `packages/server/test/backfill.test.ts` holds that what is derived equals what runs on those days wrote, with the derivation interrupted after every second piece and resumed, and started three times at once. The limits are in the nature of the log and stated in [Upgrading](../upgrading.md): attributes, severities and scoring rules are today's, and a repository that left scope without being deleted is counted until the upgrade. The tests start from the state the migration leaves of an M1 database, built by the tests — no database written by the released 0.1.0 has been upgraded. |
 | What a full run stores (CO6, S16) | Built. A recipe's health in the UI (UI4) is computed from evaluation records, so a full run no longer adds to it for results that did not change. |
 | Sign-in against GitHub itself (AUT9, Z8) | Against github.com with the real App, without a browser: GitHub recognises the client, refuses a wrong secret and a wrong code the way the code expects, and the revocation endpoint authenticates as expected. A whole sign-in by a person was done once, by the owner, on a local server. Membership is decided from the directory the inventory last read, so someone who joined an organization since the last run is refused until the next one. |
 | The UI's states (UI8) | All are shown in a browser test. Two of them — a suspended recipe, an in-scope repository without a score — are set up by writing to the database what the API would report, not reached through a run. |
 | The UI for everyone (UI9) | Held by tests: one heading and one main landmark per page, a name for every control and picture, focus moving with the page, a keyboard path through the charts, no sideways overflow at 375 pixels, and a contrast of at least 4.5:1 for every piece of text in the light appearance on every page. The same contrast is held in the dark appearance on six pages. Not held by a test: any screen reader, and any browser engine but WebKit on macOS. |
-| The UI at scale (UI10) | Lists of repositories, results, findings, exemptions and runs are paged. The recipes list, the groups table and a trend are asked for whole — a catalog, the values of the roll-up dimensions, up to 500 days. At the scale target the requests of the overview and of a repository page were timed during runs ([the record](validations/m2-scale.md)); the measurement found the findings summary slow, and it was reshaped. No browser was pointed at an estate of that size. |
+| The UI at scale (UI10) | Lists of repositories, results, findings, exemptions and runs are paged. The recipes list, the groups table and a trend are asked for whole — a catalog, the values of the roll-up dimensions, up to 500 days. At the scale target the requests of the overview and of a repository page were timed during runs ([the record](../validations/m2-scale.md)); the measurement found the findings summary slow, and it was reshaped. No browser was pointed at an estate of that size. |
 | A recipe's health (UI4) | From the most recent 200 evaluation records, not all of them. |
 | A group that is an organization read through several connections (UI2) | Its figures are shown; its list of repositories is not. |
 | What a policy hides (Z9, AUT5) | A repository denied to a subject is absent from every list and "not found" by id. It is still counted: in `/status`, in a recipe's results by status, in roll-ups and trends. An exemption that names it in `repos` still shows the name. "User" in the test is a token: no user exists until sign-in does. |
 | The derivation is not set-based SQL (RSV4, V11) | It runs in the server's process, over the repositories whose inputs changed, and writes in batches — so that the rules exist once, in the code `lr` shares. Measured at the scale target: 8 seconds for everything, 0.4 on a quiet night. |
 | Audit (Z13) | Held by tests in three places rather than one: changes of policies, exemptions and scoring attributed to the commit (`governance.test.ts`); sign-in, refused sign-in and sign-out attributed to the person (`signin.test.ts`); tokens made and revoked, and actions asked for, attributed to the person or the token (`tokens.test.ts`, `server.test.ts`). |
-| The guides (GD) | [Policies, exemptions and scores](policies.md) is written and its samples are executed by the documentation tests. The `bash` samples of the [API guide](api.md) are not executed by anything. |
+| The guides (GD) | [Policies, exemptions and scores](../policies.md) is written and its samples are executed by the documentation tests. The `bash` samples of the [API guide](../api.md) are not executed by anything. |
 
 **Open, and why:** Z14 and CO8 are walkthroughs by a person who has not seen the project. CO3
 and CO4 need a Docker daemon, which the machine this was built on does not have; CO5 is a
@@ -183,7 +187,7 @@ stand-in for the GitHub API; "live" means a real GitHub organization.
       under 5 minutes; the overview and a repository page are answered in under 500 ms at the
       95th percentile while a full run is in progress. Storage per year of snapshots is
       measured and stated.
-  - *[Measured](validations/m2-scale.md) against the stand-in for GitHub, on one laptop that ran everything: planning 2.8 s at most; deriving and snapshotting a whole first run 9.1 s; during a full run the overview's requests 105 ms and a repository page's 22 ms at the 95th percentile; snapshots 1.3 GB a year. Not against a real organization of that size — there is none (§6).*
+  - *[Measured](../validations/m2-scale.md) against the stand-in for GitHub, on one laptop that ran everything: planning 2.8 s at most; deriving and snapshotting a whole first run 9.1 s; during a full run the overview's requests 105 ms and a repository page's 22 ms at the 95th percentile; snapshots 1.3 GB a year. Not against a real organization of that size — there is none (§6).*
 - [x] **Z12 — Upgrade.** A database of an M1 installation migrates in place. Its results and
       their history are intact, scores and snapshots exist for the days before the upgrade,
       and a control repo without a `policies/` directory is evaluated exactly as before.
@@ -213,11 +217,11 @@ gate M2: a product meant to be looked at by people needs real data behind it.
     per repository at volume meets a limit GitHub does not document (the open half of V6).
   - *Done in part on 2026-12-16: a complete run with a GitHub App on 209 repositories, which
     closed M1 Y12 and found two defects, both fixed
-    ([V6](validations/v6-inventory-cost.md#what-a-github-app-showed)). Left: a large
+    ([V6](../validations/v6-inventory-cost.md#what-a-github-app-showed)). Left: a large
     organization, and a way to point the conformance suite at a real one.*
 - [ ] **CO2 — The packages are on npm.** The first version of the six published packages by
       hand, `npm trust` for each, then one release from a tag that publishes by itself
-      ([CONTRIBUTING.md](../CONTRIBUTING.md#releasing)). Closes M1 PRE3.
+      ([CONTRIBUTING.md](../../CONTRIBUTING.md#releasing)). Closes M1 PRE3.
   - After it, the example control repo runs on a server (the open part of M1 Y3).
   - *Done in part on 2026-12-16: version 0.1.0 of the six packages is on npm and npm trusts
     the release workflow. Left: a release from a tag, and the example control repo on a
@@ -357,12 +361,12 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       demoted, weights changed, exemptions begun and ended.
 - [x] **SNP3 — Back-fill.** The migration computes snapshots for the days before M2 from
       `result_transition` (M1 R3, S10).
-  - *For every day since the installation's first result, quiet days included. With today's attributes, severities and scoring rules, which is all there is to go by ([Upgrading](upgrading.md)).*
+  - *For every day since the installation's first result, quiet days included. With today's attributes, severities and scoring rules, which is all there is to go by ([Upgrading](../upgrading.md)).*
 - [x] **SNP4 — Movers.** The repositories whose score rose and fell most over a period, from
       snapshots.
 - [x] **SNP5 — Size.** Storage after 30 simulated nights at the scale target is measured, and a
       year extrapolated and stated in the operations guide.
-  - *3.5 MB a day at 10,000 repositories, 1.3 GB a year ([Storage](operations.md#storage)). The thirty days are one day's snapshot written thirty-one times: the simulated nights fall on one calendar day.*
+  - *3.5 MB a day at 10,000 repositories, 1.3 GB a year ([Storage](../operations.md#storage)). The thirty days are one day's snapshot written thirty-one times: the simulated nights fall on one calendar day.*
 
 ### OWN. Ownership
 
@@ -384,7 +388,7 @@ gate M2: a product meant to be looked at by people needs real data behind it.
       own GitHub App, with PKCE and `state`; the user's token is used once, to ask who it is,
       and revoked. Who may sign in: members of the connected organizations and the logins named
       in `LR_SIGNIN_USERS`; a member's teams become the subject's groups.
-  - *Held against a stand-in for GitHub. Live, see §0.* [Signing in](sign-in.md).
+  - *Held against a stand-in for GitHub. Live, see §0.* [Signing in](../sign-in.md).
 - [x] **AUT2 — Sessions.** A server-side session per sign-in, stored in PostgreSQL, referred to
       by a cookie that scripts cannot read and other sites cannot send. An idle and an
       absolute lifetime. Sign-out. The identity token itself is not kept.
@@ -434,7 +438,7 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
 - [x] **UI1 — Skeleton.** A single-page application in SolidJS (S20), bundled by Bun, embedded in the
       server executable and served by the `api` role (V8). No separate front-end server, no
       request to any other host.
-  - [The web UI](ui.md). `bun run ui:demo` shows it over a made-up estate.
+  - [The web UI](../ui.md). `bun run ui:demo` shows it over a made-up estate.
 - [x] **UI2 — Organization overview.** Score and trend with annotations, grade distribution,
       top failing recipes, biggest movers, open findings by severity.
   - The same view scoped to one value of any roll-up dimension is the group page, with the
@@ -482,7 +486,7 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
   - *`0002_governance`, `0003_sessions`, `0004_tokens`, `0005_badges` (a key per repository) and `0006_backfill` (where the derivation of history keeps its place).*
 - [x] **UPG2 — Back-fill at upgrade.** FND4 and SNP3 run as part of `migrate`, are resumable,
       and report progress; at the scale target they finish in minutes.
-  - *18 seconds for 34 days of history at the scale target; a year is three to four minutes by that rate, which is an extrapolation ([the record](validations/m2-scale.md#deriving-the-history-at-upgrade-upg2)). Processes started together derive one after the other.*
+  - *18 seconds for 34 days of history at the scale target; a year is three to four minutes by that rate, which is an extrapolation ([the record](../validations/m2-scale.md#deriving-the-history-at-upgrade-upg2)). Processes started together derive one after the other.*
 - [ ] **UPG3 — Settings.** The environment variables of AUT1, with files for secrets, checked
       at start-up like the others. The redirect URL is derived from one public base URL.
 - [ ] **UPG4 — Compose.** The Compose files carry the new settings; the `api` role is the only
@@ -499,13 +503,13 @@ The UI is a client of this API and has no private endpoints (SPEC §7.5).
       example repository; how to change weights and bands.
 - [ ] **GD3 — Signing in.** Setting up OIDC, with the exact steps for Microsoft Entra ID and
       for Okta; tokens for automation.
-  - *In part: [Signing in](sign-in.md) covers GitHub, sessions and tokens for automation. OIDC is deferred with AUT1.*
+  - *In part: [Signing in](../sign-in.md) covers GitHub, sessions and tokens for automation. OIDC is deferred with AUT1.*
 - [x] **GD4 — The UI,** by question: how are we doing, what is wrong with my repository, who
       still fails this recipe.
-  - *[The web UI](ui.md#finding-an-answer). Nothing executes it: the labels it names were checked against the pages by hand.*
+  - *[The web UI](../ui.md#finding-an-answer). Nothing executes it: the labels it names were checked against the pages by hand.*
 - [x] **GD5 — Upgrading from M1.** What `migrate` does, how long it takes, what changes for a
       control repo without policies.
-  - *[Upgrading](upgrading.md).*
+  - *[Upgrading](../upgrading.md).*
 - [x] **GD6 — Reference and API.** The `Policy` and `Exemption` kinds, `scoring`, the new
       `lr` output and the new operations. Samples are executed by the documentation tests.
   - *The `bash` samples of the API guide are not executed (§0).*
@@ -518,7 +522,7 @@ Written up under `docs/validations/` like V1–V7.
       result in `bun build --compile`, serving it with the right caching — on both Linux
       targets.
   - Outcome: the build step, the size it adds, and whether anything beyond Bun is needed.
-  - *[Passed](validations/v8-ui-in-executable.md): Bun and Solid's compiler as a plugin; about 150 KB on a 100 MB executable. The Linux executables are built on macOS and first run in CI.*
+  - *[Passed](../validations/v8-ui-in-executable.md): Bun and Solid's compiler as a plugin; about 150 KB on a 100 MB executable. The Linux executables are built on macOS and first run in CI.*
 - [ ] **V9 — OIDC on Bun.** A library for discovery and token validation that runs on Bun
       without a Node-specific HTTP stack, against Microsoft Entra ID and Okta.
   - Outcome: the library, or the decision to write the flow on `fetch` with a JOSE library
@@ -526,12 +530,12 @@ Written up under `docs/validations/` like V1–V7.
 - [x] **V10 — Browser tests.** Driving a real browser from `bun test` in CI, without a second
       test runner.
   - Outcome: the tool, and what a view's test costs in CI time.
-  - *[`Bun.WebView`](validations/v10-browser-tests.md): WebKit on macOS, Chrome in CI on Linux, where the whole suite with the browser tests takes about two and a half minutes.*
+  - *[`Bun.WebView`](../validations/v10-browser-tests.md): WebKit on macOS, Chrome in CI on Linux, where the whole suite with the browser tests takes about two and a half minutes.*
 - [x] **V11 — Derivation at scale.** Deriving effective statuses, findings, scores and three
       kinds of snapshots for two million pairs in PostgreSQL, set-based.
   - Outcome: the statements and indexes RSV1 and SNP1 use, or a change to the plan before it
     is built on.
-  - *[A change to the plan](validations/m2-scale.md#v11-how-the-derivation-is-done), found sufficient after the fact: derived in the process, not in SQL.*
+  - *[A change to the plan](../validations/m2-scale.md#v11-how-the-derivation-is-done), found sufficient after the fact: derived in the process, not in SQL.*
 
 ## 4. Suggested order
 

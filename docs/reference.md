@@ -68,7 +68,7 @@ export default defineRecipe({
 | `dependsOn` | no | Recipe ids that must pass first. See [Dependencies](#dependencies). |
 | `inputs` | no | What the result depends on: `content`, `settings`, `org`, `external`, `clock`. Default `["content"]`. See [What a result depends on](#what-a-result-depends-on). |
 | `ttl` | with `external` | How long a result that depends on the outside world stays valid: `"30m"`, `"12h"`, `"7d"`, `"2w"`. |
-| `providers` | no | Restrict to `github` and/or `azure-devops`. A local checkout is never excluded. |
+| `providers` | no | Restrict to named providers, for example `github`. A local checkout is never excluded. |
 | `params` | no | A schema for parameters. See [Parameters](#parameters). |
 | `network` | no | Hosts the recipe may call through `ctx.http`. Default: none. |
 | `check` | yes | The rule. |
@@ -839,9 +839,9 @@ that is not committed, or not on the default branch.
   recipes on your own machine; it is not a security boundary, and the 60-second timeout cannot
   interrupt a recipe stuck in a synchronous loop. On the server every repository is evaluated
   in a separate process ([isolation levels](operations.md#isolation-levels)).
-- **GitHub only.** Azure DevOps arrives in a later milestone.
+- **GitHub only.**
 - **Policies and exemptions are files in the control repo.** They cannot be created through
-  the API, and there is no web UI yet; see the
+  the API or the [web UI](ui.md); see the
   [limits of policies](policies.md#limits-of-this-version).
-- **No pull requests.** A fix can be shown and applied to a working tree; delivery as a pull
-  request arrives in M3. The server never writes to a repository.
+- **`lr` opens no pull requests.** Locally a fix can be shown and applied to a working tree.
+  Delivery as a pull request is the server's ([Fixes](fixes.md)).

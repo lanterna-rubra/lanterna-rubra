@@ -25,7 +25,7 @@ an unprivileged container.
 
 ## Question
 
-Bun has no permission model, so recipe code is confined by the operating system (SPEC §8.5).
+Bun has no permission model, so recipe code is confined by the operating system (§8.5 of the first specification).
 The `sandbox` isolation level assumes a worker can start a child process that has no network, a
 read-only view of one directory and cannot create processes — from inside a container running
 with default Docker and default Kubernetes security settings, where the worker itself is
@@ -56,4 +56,4 @@ Measure start-up overhead per job (median and p95 over 200 runs) against a plain
 - Whether `sandbox` or `container` is the production default. If no mechanism works under
   default Kubernetes settings, `container` (one short-lived pod or container per job) is the
   default and `sandbox` is documented as requiring a relaxed seccomp profile.
-- The measured overhead, which feeds the worker sizing in SPEC §8.8.
+- The measured overhead, which feeds the worker sizing in §8.8. of the first specification

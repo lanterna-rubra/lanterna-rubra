@@ -202,7 +202,7 @@ export async function writeResults(tx: Querier, input: WriteResultsInput): Promi
 
 /**
  * Add a job's evaluations to the run's per-recipe counters and suspend any recipe that now
- * errors on more than `errorRatio` of at least `minSample` evaluations (SPEC §5.5).
+ * errors on more than `errorRatio` of at least `minSample` evaluations (SPEC §6.7).
  * Returns the recipes suspended by this call.
  */
 export async function recordRecipeStats(

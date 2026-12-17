@@ -53,7 +53,7 @@ export type StageName = (typeof STAGES)[number];
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Drive one run through the stages of SPEC §5.1.
+ * Drive one run through the stages of SPEC §6.1.
  *
  * Every stage is idempotent and its completion is recorded, so a run can be picked up at any
  * point: by the same scheduler after a restart, or by a standby after the leader disappeared.
@@ -288,7 +288,7 @@ async function previousCatalogVersion(db: Db, runId: number): Promise<CatalogVer
   return row?.catalog_version_id ? loadCatalogVersion(db, row.catalog_version_id) : undefined;
 }
 
-/** What a run did, for whoever has to judge whether it went well (SPEC §5.5). */
+/** What a run did, for whoever has to judge whether it went well (SPEC §6.9). */
 async function runHealth(
   db: Querier,
   run: RunRow,

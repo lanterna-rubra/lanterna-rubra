@@ -4,7 +4,7 @@
 [the measurement of M1](m1-scale.md), which this repeats with policies, exemptions, scores and
 the web UI's requests added, the numbers describe what the engine itself costs. No real
 network, no real repository sizes, no pace of GitHub's — and no organization of this size
-exists to measure against ([M2 tasks](../m2-tasks.md), §6).
+exists to measure against ([M2 tasks](../old/m2-tasks.md), §6).
 
 The raw measurements are [next to this file](m2-scale/10000x200.json). They are reproduced
 with

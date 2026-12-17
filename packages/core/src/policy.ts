@@ -1,6 +1,6 @@
 /**
  * Policies and exemptions: which recipes apply to a repository, how much each counts, and which
- * failures are excused (SPEC §4.2, §4.3).
+ * failures are excused (SPEC §7.2, §7.3).
  *
  * Everything here is a pure function of what the inventory knows about a repository. Nothing
  * reads repository content, and nothing here enters a fingerprint except the resolved

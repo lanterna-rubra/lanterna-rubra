@@ -1,5 +1,5 @@
 /**
- * The repository score (SPEC §7.1).
+ * The repository score (SPEC §7.5).
  *
  * One function, used by `lr run` and by the server alike, so that a score seen locally is the
  * score production stores.

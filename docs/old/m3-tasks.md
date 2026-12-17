@@ -1,8 +1,12 @@
 # M3 — Remediation: tasks and completion conditions
 
+> **Superseded.** Kept for history. The contract is the [specification](../SPEC.md); what is
+> not built is in the [roadmap](../ROADMAP.md). Section numbers of "SPEC" in this document are
+> those of the [first specification](SPEC.old.md).
+
 | | |
 |---|---|
-| **Milestone** | M3 of [SPEC.md](SPEC.md) §10 |
+| **Milestone** | M3 of [SPEC.md](SPEC.old.md) §10 |
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-17 |
 | **Builds on** | [M2](m2-tasks.md) |
@@ -40,14 +44,14 @@ the next release.
 - **W12, live.** Against GitHub itself the first half ran once, with the real App, on the
   repository the owner named: a pull request opened by the engine with a verified commit,
   updated in place, and closed by the engine — and the write side of the conformance suite
-  passed there too ([the record](validations/v12-writing-to-github.md#the-engine-itself-live-m3-w12)).
+  passed there too ([the record](../validations/v12-writing-to-github.md#the-engine-itself-live-m3-w12)).
   Not tried live: a pull request closed by a person, a person's commit on a branch, a night of
   auto mode, a campaign.
 - **W17, documentation.** The guides are written (GU1–GU6) and their samples are held by the
   documentation tests. Nobody who had not seen the project has followed them (CF6).
 
 **Measured:** W13, on one machine and against the fake provider
-([the record](validations/m3-scale.md)). With 2,000 pull requests open at 10,000 repositories
+([the record](../validations/m3-scale.md)). With 2,000 pull requests open at 10,000 repositories
 × 200 recipes, a night on which nothing happened to any of them spends 1.5 seconds and 23
 requests on remediation; a paced run that opens the 50 of the default limit takes about three
 minutes and makes 200 requests that create content, 56 in its busiest minute. GitHub's own

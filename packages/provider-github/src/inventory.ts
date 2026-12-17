@@ -2,7 +2,7 @@ import type { AttributeValue, BranchSettings, NormalizedSettings, ProviderReposi
 
 /**
  * Everything inventory needs about a repository, in one fragment, so that a page of a hundred
- * repositories costs one request (SPEC §8.3: GraphQL is a batch interface).
+ * repositories costs one request (SPEC §6.8: the inventory is read in pages).
  */
 export const REPOSITORY_FIELDS = `
 fragment RepositoryFields on Repository {

@@ -1,8 +1,12 @@
 # M0 — Recipe SDK and CLI: tasks and completion conditions
 
+> **Superseded.** Kept for history. The contract is the [specification](../SPEC.md); what is
+> not built is in the [roadmap](../ROADMAP.md). Section numbers of "SPEC" in this document are
+> those of the [first specification](SPEC.old.md).
+
 | | |
 |---|---|
-| **Milestone** | M0 of [SPEC.md](SPEC.md) §10 |
+| **Milestone** | M0 of [SPEC.md](SPEC.old.md) §10 |
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-16 |
 | **Status** | Implemented, with the open items listed in §0 |
@@ -28,7 +32,7 @@ first tasks:
 | Open | What is missing | Carried as |
 |---|---|---|
 | **X2** one-hour goal | The getting-started guide has not been walked through and timed by a person. | M1 PRE5 |
-| **X10** validations | V2 and V3 passed. V4: Octokit confirmed; pg-boss and the PostgreSQL driver not run. V1 not run. Both need a container runtime or a PostgreSQL server; CI has both. See [validations/](validations/README.md). | M1 PRE1, PRE2 |
+| **X10** validations | V2 and V3 passed. V4: Octokit confirmed; pg-boss and the PostgreSQL driver not run. V1 not run. Both need a container runtime or a PostgreSQL server; CI has both. See [validations/](../validations/README.md). | M1 PRE1, PRE2 |
 
 And these tasks: **V1** and **V4** (see X10).
 

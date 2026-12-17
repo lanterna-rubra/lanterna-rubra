@@ -128,7 +128,7 @@ Everything the measurements of M1 and M2 do not show, and:
   opened one pull request at a time ([the record](v12-writing-to-github.md)).
 - **A real month.** The 2,000 pull requests were opened within minutes and are all of one
   recipe, one small file each. Pull requests of thirty nights, of many recipes, with people
-  answering all along, are what [the simulation of thirty nights](../m3-tasks.md) holds for
+  answering all along, are what [the simulation of thirty nights](../old/m3-tasks.md) holds for
   correctness — at thirty repositories, not ten thousand.
 - **Pull requests that need work.** None of the 2,000 had a conflict or a new version of its
   recipe. An update in place costs a download, a fix and a delivery — as opening one does.

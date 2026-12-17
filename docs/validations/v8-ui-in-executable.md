@@ -5,7 +5,7 @@ exercised by CI, not on the machine this was written on.
 
 ## Question
 
-The server is one executable (SPEC §6). Can a SolidJS application be bundled with Bun alone,
+The server is one executable (§6 of the first specification). Can a SolidJS application be bundled with Bun alone,
 carried inside `bun build --compile`, and served from memory with the right caching — and
 what does it add?
 

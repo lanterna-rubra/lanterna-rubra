@@ -81,7 +81,7 @@ export interface MaterializeOptions {
 }
 
 /**
- * Everything the engine needs from a source-control provider (SPEC §8.2).
+ * Everything the engine needs from a source-control provider (SPEC §15).
  * The engine and the server are written against this interface and import no provider.
  */
 export interface ScmProvider {
@@ -103,7 +103,7 @@ export interface ScmProvider {
   /** Whether these credentials may deliver fixes in the connection's organization, and what is missing if not. One request. */
   writeAccess(): Promise<WriteAccess>;
   /**
-   * Everything one delivery needs in one repository (SPEC §6), behind a credential that can write
+   * Everything one delivery needs in one repository (SPEC §8.6), behind a credential that can write
    * there and nowhere else. The credential is obtained by this call and lives no longer than
    * the object.
    */
@@ -232,7 +232,7 @@ export class RateLimitedError extends EngineError {
 // Attributes, scope, descriptors
 // ---------------------------------------------------------------------------------------------
 
-/** Where repository attributes come from (SPEC §4.4, §8.11). */
+/** Where repository attributes come from (SPEC §5.4, §15). */
 export interface AttributeSource {
   resolve(repository: ProviderRepository, connection: { id: string; organization?: string }): Record<string, AttributeValue>;
 }
@@ -264,7 +264,7 @@ export interface Owner {
 }
 
 /**
- * Who owns a repository (SPEC §8.11). Asked during inventory sync; the answer is stored with
+ * Who owns a repository (SPEC §15). Asked during inventory sync; the answer is stored with
  * the repository and returned by the API. A resolver may read a CODEOWNERS file, a custom
  * property or a service catalog; the engine does not care which.
  */
@@ -299,7 +299,7 @@ export interface ScopeExclusions {
 
 export const DEFAULT_SCOPE_EXCLUSIONS: ScopeExclusions = { archived: true, disabled: true, empty: true, forks: true };
 
-/** Why a repository is not evaluated, or null when it is in scope (SPEC §4.5). */
+/** Why a repository is not evaluated, or null when it is in scope (SPEC §5.5). */
 export function exclusionReason(repository: ProviderRepository, exclusions: ScopeExclusions = DEFAULT_SCOPE_EXCLUSIONS): string | null {
   if (exclusions.archived && repository.archived) return "archived";
   if (exclusions.disabled && repository.disabled) return "disabled";
@@ -372,7 +372,7 @@ export interface AccessResource {
 
 /**
  * Every API operation asks this before acting, and again for every item of a list it returns
- * (SPEC §8.9). `action` is a {@link Permission}. An answer about a resource without an `id` is
+ * (SPEC §10.4). `action` is a {@link Permission}. An answer about a resource without an `id` is
  * about the kind as a whole: "may this subject list repositories at all".
  */
 export interface AccessPolicy {

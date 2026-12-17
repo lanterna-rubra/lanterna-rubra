@@ -138,7 +138,7 @@ export interface PullRequestText {
   body: string;
 }
 
-/** The title and body of a fix's pull request (SPEC §6.3). */
+/** The title and body of a fix's pull request (SPEC §8.6). */
 export function pullRequestText(input: {
   attempt: Pick<
     FixAttemptRow,

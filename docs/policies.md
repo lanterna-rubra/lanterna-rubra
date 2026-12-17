@@ -83,7 +83,7 @@ spec:
 | `spec.recipes[].enforcement` | `enforced`: counts in the score. `advisory`: evaluated and shown, outside the score. `off`: not evaluated here. |
 | `spec.recipes[].params` | Parameter values for the recipe, checked against the recipe's own schema. Parameters left out keep their defaults. |
 | `spec.recipes[].weight` | What the recipe weighs in the score, instead of the weight of its severity. |
-| `spec.recipes[].fix.mode` | `disabled`, `manual` (the default) or `auto`. `disabled`: no [fix](fixes.md) can be asked for there, and an open pull request of ours is closed. `manual`: a person may ask. `auto` is treated as `manual` until fixes are opened by policy. |
+| `spec.recipes[].fix.mode` | `disabled`, `manual` (the default) or `auto`. `disabled`: no [fix](fixes.md) can be asked for there, and an open pull request of ours is closed. `manual`: a person may ask. `auto`: every nightly run opens pull requests for repositories that fail the recipe, within limits ([Auto mode](fixes.md#auto-mode)). |
 
 The attributes a selector can name are the ones a recipe's `appliesTo` can: `provider`, `name`,
 `full_name`, `default_branch`, `visibility`, `topics`, `languages`, and every custom property the
@@ -342,7 +342,6 @@ whole estate — by age, severity, recipe or attribute — and as CSV with `?for
   UI; an exemption is requested with a pull request to the control repo.
 - **Who approved an exemption is not recorded** beyond the commit that introduced it. The
   commit is recorded; its author and reviewers are to be read at the Git host.
-- **`fix.mode: auto` opens nothing yet.** A person can ask for a [fix](fixes.md); `disabled`
-  forbids that. Fixes opened by policy come later.
-- **History starts with the first run of this version.** Results from before it are scored as
-  they stand; no trend is reconstructed for the days before.
+- **History from before policies existed is derived.** An installation upgraded from a version
+  without them gets its findings and trends derived from the record of status changes, with
+  today's attributes and scoring rules ([Upgrading](upgrading.md)).

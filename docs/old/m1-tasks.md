@@ -1,8 +1,12 @@
 # M1 — Engine on GitHub: tasks and completion conditions
 
+> **Superseded.** Kept for history. The contract is the [specification](../SPEC.md); what is
+> not built is in the [roadmap](../ROADMAP.md). Section numbers of "SPEC" in this document are
+> those of the [first specification](SPEC.old.md).
+
 | | |
 |---|---|
-| **Milestone** | M1 of [SPEC.md](SPEC.md) §10 |
+| **Milestone** | M1 of [SPEC.md](SPEC.old.md) §10 |
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-16 |
 | **Builds on** | [M0](m0-tasks.md) |
@@ -27,7 +31,7 @@ query for 100 repositories within its own 10 seconds, so more than half of the q
 and were repeated; and a repository that has `README.md` next to `readme.md` could not be
 extracted on macOS. After the fixes: 136 of 136 repositories evaluated, no errors, and a
 second run that carried all 1,904 results forward without a single download
-([V6](validations/v6-inventory-cost.md#what-a-github-app-showed)).
+([V6](../validations/v6-inventory-cost.md#what-a-github-app-showed)).
 
 **What nothing here has ever touched** — and so what stands between this and calling M1 done:
 
@@ -52,8 +56,8 @@ should be confirmed:
 - **A full run writes an evaluation record per pair,** about 700 MB at 10,000 × 200. With
   weekly full runs and 90 days of retention that is some 9 GB (R27).
 
-Measured: [scale](validations/m1-scale.md), [archive extraction](validations/v5-archive.md),
-[API cost](validations/v6-inventory-cost.md), [the planner](validations/v7-planner-scale.md).
+Measured: [scale](../validations/m1-scale.md), [archive extraction](../validations/v5-archive.md),
+[API cost](../validations/v6-inventory-cost.md), [the planner](../validations/v7-planner-scale.md).
 
 Task and condition IDs in this document do not collide with M0's: exit conditions are **Y**,
 decisions are **R**, task groups have two- or three-letter prefixes.
@@ -125,7 +129,7 @@ double of the GitHub API (task GH9); "live" means a real GitHub organization.
       and the API calls consumed per connection are recorded per run. A full run of 10,000
       repositories fits in the budget of one GitHub App installation, with the arithmetic
       written down.
-  - *Open in part: calls are recorded per run and connection, hourly budgets are obeyed, the arithmetic is in [V6](validations/v6-inventory-cost.md), and requests are paced to the per-minute limit — which is tested at small scale, while the 10,000-repository measurement ran unpaced. Confirmed with a real App on 136 repositories: the pace held the run to GitHub's per-minute limit and GitHub refused nothing. Not confirmed at 10,000.*
+  - *Open in part: calls are recorded per run and connection, hourly budgets are obeyed, the arithmetic is in [V6](../validations/v6-inventory-cost.md), and requests are paced to the per-minute limit — which is tested at small scale, while the 10,000-repository measurement ran unpaced. Confirmed with a real App on 136 repositories: the pace held the run to GitHub's per-minute limit and GitHub refused nothing. Not confirmed at 10,000.*
 - [x] **Y6 — Resilience.** Killing a worker, the scheduler, or the database connection in the
       middle of a run loses no result and repeats no completed repository; the run finishes.
       One repository that cannot be fetched and one recipe that always throws do not fail the
@@ -160,13 +164,13 @@ double of the GitHub API (task GH9); "live" means a real GitHub organization.
 M1 starts by closing what M0 left open. PRE1–PRE4 gate everything after them.
 
 - [ ] **PRE1 — V1, OS-level sandbox.** Run the procedure in
-      [validations/v1-os-sandbox.md](validations/v1-os-sandbox.md) in CI, where a Linux
+      [validations/v1-os-sandbox.md](../validations/v1-os-sandbox.md) in CI, where a Linux
       container runtime exists, and record the outcome.
   - Decides the mechanism behind the `sandbox` level, or that `container` becomes the
     production default and moves from M4 into M1's successor planning.
-  - *Open in part: see [V1](validations/v1-os-sandbox.md). bubblewrap is the mechanism and passes in CI on a hosted runner; from inside an unprivileged container it has not been tried.*
+  - *Open in part: see [V1](../validations/v1-os-sandbox.md). bubblewrap is the mechanism and passes in CI on a hosted runner; from inside an unprivileged container it has not been tried.*
 - [x] **PRE2 — V4, pg-boss and the PostgreSQL driver on Bun.** Run the procedure in
-      [validations/v4-node-libraries.md](validations/v4-node-libraries.md) against a PostgreSQL
+      [validations/v4-node-libraries.md](../validations/v4-node-libraries.md) against a PostgreSQL
       service container in CI.
   - Each library is confirmed, or replaced by the fallback in SPEC §11.3, before ST and Q
     tasks start.
@@ -177,7 +181,7 @@ M1 starts by closing what M0 left open. PRE1–PRE4 gate everything after them.
     dependencies from its lockfile, and a `file:` reference to a tarball cannot be resolved
     there.
   - `lr init` without `--sdk` produces a control repo that installs.
-  - *Open: everything is in place — `bun run pack`, `bun run publish:npm`, and a job in the release workflow that publishes through npm's trusted publishing, without a token. Nothing is on the registry yet: the first version of each package has to be published by hand by the scope's owner, as [CONTRIBUTING.md](../CONTRIBUTING.md#releasing) describes.*
+  - *Open: everything is in place — `bun run pack`, `bun run publish:npm`, and a job in the release workflow that publishes through npm's trusted publishing, without a token. Nothing is on the registry yet: the first version of each package has to be published by hand by the scope's owner, as [CONTRIBUTING.md](../../CONTRIBUTING.md#releasing) describes.*
 - [ ] **PRE4 — CI is the gate.** Type-check, lint, tests, the end-to-end script and the
       executable smoke tests are required checks on `main`.
   - A PostgreSQL service container is available to tests that need one.
@@ -225,7 +229,7 @@ Changes to what M0 built. They come first because the planner and the sandbox de
 - [x] **RC8 — Standard recipes that needed a provider:** `default-branch-protected`,
       `default-branch-requires-review`, `default-branch-name`, `repo-has-description`,
       `recently-active` (the `clock` input). Each meets the checklist in
-      [contributing-recipes.md](contributing-recipes.md).
+      [contributing-recipes.md](../contributing-recipes.md).
 - [x] **RC9 — Evidence redaction.** Before evidence, messages and logs are stored, common secret
       patterns are masked (SPEC §8.9).
   - Tested against a corpus of token formats; the redactor never throws and is bounded in time.
@@ -554,7 +558,7 @@ Made while building M1:
 | Item | Blocks |
 |---|---|
 | ~~A GitHub App with the read-only permissions of SPEC §8.3, installed on an organization that can be used for testing~~ — done. Its credentials are not CI secrets, so live verification stays a thing done by hand. | GH10, V6, Y1, Y12 |
-| ~~The first publish of the six packages by hand, and `npm trust` for each~~ — done. A tag, to see CI publish by itself ([CONTRIBUTING.md](../CONTRIBUTING.md#releasing)). | PRE3 |
+| ~~The first publish of the six packages by hand, and `npm trust` for each~~ — done. A tag, to see CI publish by itself ([CONTRIBUTING.md](../../CONTRIBUTING.md#releasing)). | PRE3 |
 | Where the container image is published (GitHub Container Registry under the organization is assumed) | SRV4 |
 | Branch protection on `main` with the CI checks required | PRE4 |
 | Confirmation of the scale target for Y4 (10,000 repositories × 200 recipes, from SPEC §9) and a machine or budget to run it on | Y4, Y5, V7 |

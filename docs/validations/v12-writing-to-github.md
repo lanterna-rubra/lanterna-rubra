@@ -1,7 +1,7 @@
 # V12–V15 — Writing to GitHub as an App
 
 **Status: passed, on github.com, 2026-12-17.** One experiment answered four questions of the
-[M3 task list](../m3-tasks.md), so they are recorded together.
+[M3 task list](../old/m3-tasks.md), so they are recorded together.
 
 It ran against a public repository of the project owner's, named by them for the purpose, with
 the project's own GitHub App after the owner had added *Contents: write* and *Pull requests:

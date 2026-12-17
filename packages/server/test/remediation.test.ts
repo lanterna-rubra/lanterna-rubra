@@ -109,7 +109,7 @@ describe("W2: from a failing recipe to a merged pull request", () => {
     // What was executable still is: a tree made from a base tree keeps the modes of what it does not touch.
     expect(w.fake.git.executablesAt("api", pull?.headSha as string)).toEqual(["scripts/run.sh"]);
 
-    // The title, the body and the footer of SPEC §6.3.
+    // The title, the body and the footer of SPEC §8.6.
     expect(pull).toMatchObject({ title: "[lanterna-rubra] Add a LICENSE", base: "main", createdBy: "lanterna-rubra[bot]" });
     const body = pull?.body as string;
     for (const part of [

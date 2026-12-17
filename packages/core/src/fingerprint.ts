@@ -3,7 +3,7 @@ import { type InputKind, parseDuration, type RepoInfo } from "./model/index.ts";
 
 /**
  * The versions of everything a result can depend on, for one repository at one moment
- * (SPEC §5.2). A recipe's fingerprint covers only the inputs it declares.
+ * (SPEC §6.3). A recipe's fingerprint covers only the inputs it declares.
  */
 export interface InputVersions {
   /** Head commit of the default branch. */

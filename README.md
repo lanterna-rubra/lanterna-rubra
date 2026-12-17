@@ -117,10 +117,10 @@ Start with [Getting started](docs/getting-started.md) to write a first recipe, o
 
 | Document | What it covers |
 |---|---|
-| [Specification and architecture](docs/SPEC.md) | The whole product as designed, including what is not built yet. |
+| [Specification](docs/SPEC.md) | The contract: what the product does, its architecture, its data model and what it guarantees — as built. |
+| [Roadmap](docs/ROADMAP.md) | What is planned, deferred or considered, and not built. |
 | [Technical validations](docs/validations/README.md) | The questions that were answered by trying rather than by reasoning, and their outcomes. |
 | [Contributing](CONTRIBUTING.md) | Setting up, how the code is organized, and how a release is made. |
-| Milestones | [M0 — recipes and `lr`](docs/m0-tasks.md) · [M1 — the engine on GitHub](docs/m1-tasks.md) · [M2 — policies, scores and UI](docs/m2-tasks.md) · [M3 — remediation](docs/m3-tasks.md) |
 
 ## Status
 

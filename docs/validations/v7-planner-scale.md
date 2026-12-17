@@ -5,7 +5,7 @@
 ## Question
 
 Every run decides, for every (repository, recipe) pair, whether the stored result still stands
-(SPEC §5.2). At the scale target that is two million decisions a night. Can they be made in
+(§5.2 of the first specification). At the scale target that is two million decisions a night. Can they be made in
 minutes, in a PostgreSQL that nobody tuned, and can the results of a full run be written fast
 enough not to be what bounds it?
 
@@ -44,7 +44,7 @@ Exit condition Y4 asks for planning under 5 minutes; it takes under 3 seconds.
 
 ## Decision
 
-The design of SPEC §5.2 stands as it is. Nothing needs partitioning, caching or a second
+The design of §5.2 of the first specification stands as it is. Nothing needs partitioning, caching or a second
 store at this scale.
 
 What the measurement did show is on the storage side, not the planning side: a full run writes

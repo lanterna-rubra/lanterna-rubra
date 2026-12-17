@@ -1,5 +1,5 @@
 /**
- * The `Policy` and `Exemption` kinds of a control repo (SPEC §4.2, §4.3): their schemas, reading
+ * The `Policy` and `Exemption` kinds of a control repo (SPEC §7.1, §7.3): their schemas, reading
  * them from `policies/` and `exemptions/`, and every check that can be made before a run.
  *
  * `lr validate` and the server's catalog build call the same functions, so what one accepts the

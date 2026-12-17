@@ -54,7 +54,7 @@ export interface Redactable {
   logs?: Array<{ level: string; message: string; fields?: Record<string, unknown> }>;
 }
 
-/** What is stored about an evaluation, with credentials masked (SPEC §8.9). */
+/** What is stored about an evaluation, with credentials masked (SPEC §12.1). */
 export function redactOutcome<T extends Redactable>(outcome: T): T {
   const out: T = { ...outcome, evidence: outcome.evidence.map((item) => ({ ...item, detail: redactText(item.detail) })) };
   if (outcome.message !== undefined) out.message = redactText(outcome.message);

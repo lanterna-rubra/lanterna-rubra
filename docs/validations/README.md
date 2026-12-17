@@ -1,9 +1,9 @@
-# Technical validations (SPEC §11.3)
+# Technical validations
 
 Questions that had to be answered by trying, not by reasoning. Each file records what was
-tried, what was observed, and the decision. V1–V4 come from SPEC §11.3, V5–V7 from the
-[M1 task list](../m1-tasks.md), V8–V11 from the [M2 task list](../m2-tasks.md), V12–V15 from the
-[M3 task list](../m3-tasks.md). Status as of 2026-12-17:
+tried, what was observed, and the decision. V1–V4 come from §11.3 of the [first specification](../old/SPEC.old.md), V5–V7 from the
+[M1 task list](../old/m1-tasks.md), V8–V11 from the [M2 task list](../old/m2-tasks.md), V12–V15 from the
+[M3 task list](../old/m3-tasks.md). Status as of 2026-12-17:
 
 | # | Question | Status | Outcome |
 |---|---|---|---|

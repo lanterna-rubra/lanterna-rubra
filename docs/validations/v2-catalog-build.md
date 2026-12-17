@@ -1,11 +1,11 @@
 # V2 — Catalog build inside the compiled executable
 
 **Status: passed (2026-12-16, Bun 1.4.5, macOS arm64).** Works as designed; neither fallback in
-SPEC §8.4 is needed.
+§8.4 of the first specification is needed.
 
 ## Question
 
-SPEC §8.4 has the server build a catalog version by installing the control repo's dependencies
+§8.4 of the first specification has the server build a catalog version by installing the control repo's dependencies
 with lifecycle scripts disabled and bundling each recipe. The server ships as one compiled
 executable. Can that executable do both, on a machine with no `bun` installed?
 

@@ -91,7 +91,7 @@ async function runAndReport(call: ReturnType<typeof client>, created: Run, flags
   let run = created;
   if (flags.wait) {
     while (run.status === "pending" || run.status === "running") {
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await Bun.sleep(1_000);
       run = await call<Run>(`/runs/${run.id}`);
     }
   }
@@ -409,7 +409,7 @@ export function serverFixCommand(flags: FixFlags, positionals: string[], io: Io)
     // Only the change: there is nothing to show before it was made.
     if (flags.wait || flags.preview) {
       while (ON_ITS_WAY.includes(fix.state)) {
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        await Bun.sleep(1_000);
         fix = await call<Fix>(`/fixes/${fix.id}`);
       }
     }
@@ -862,7 +862,7 @@ export function previewCommand(flags: PreviewFlags, io: Io): Promise<number> {
     });
     if (!flags["no-wait"]) {
       while (preview.status === "pending" || preview.status === "running") {
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        await Bun.sleep(1_000);
         preview = await call<Preview>(`/previews/${preview.id}`);
       }
     }

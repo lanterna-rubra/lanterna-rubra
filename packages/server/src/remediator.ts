@@ -83,7 +83,6 @@ type RepositoryRow = Selectable<import("@lanterna-rubra/store").Database["reposi
 class Killed extends Error {}
 class Paused extends Error {}
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const refOf = (connection: ConnectionRow): ConnectionRef => ({
   id: connection.id,
   provider: connection.provider,
@@ -133,7 +132,7 @@ export class Remediator {
           if (!(error instanceof Killed))
             this.deps.log.error("remediator tick failed", { remediator: this.id, error: (error as Error).message });
         }
-        for (let waited = 0; waited < this.tickMs && !this.stopping; waited += 100) await sleep(Math.min(100, this.tickMs));
+        for (let waited = 0; waited < this.tickMs && !this.stopping; waited += 100) await Bun.sleep(Math.min(100, this.tickMs));
       }
     })();
     this.deps.log.info("remediator started", { remediator: this.id });

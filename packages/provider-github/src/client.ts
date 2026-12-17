@@ -47,7 +47,7 @@ export class GitHubClient {
   constructor(private readonly options: GitHubClientOptions) {
     this.apiUrl = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/+$/, "");
     this.fetchImpl = options.fetch ?? fetch;
-    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.sleep = options.sleep ?? Bun.sleep;
   }
 
   get graphqlUrl(): string {

@@ -6,7 +6,7 @@
  * that names a row in the `session` table by a value only the browser holds; the table itself
  * keeps a hash. Nothing of the provider's credentials is kept.
  */
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { type AccessPolicy, PERMISSIONS, SignInError, type SignInProvider, type Subject } from "@lanterna-rubra/core";
 import {
@@ -27,6 +27,7 @@ import { z } from "zod";
 import type { Logger } from "../log.ts";
 import type { ApiToken } from "./app.ts";
 import { actorOf, ApiError } from "./route.ts";
+import { hashSecret, sameSecret } from "./secrets.ts";
 
 export interface SignInSettings {
   /** The ways in besides an API token. */
@@ -48,9 +49,6 @@ export const DEFAULT_IDLE_MS = 12 * 3_600_000;
 export const DEFAULT_MAX_MS = 7 * 24 * 3_600_000;
 /** How long a person has between leaving for the provider and coming back. */
 const SIGN_IN_MS = 10 * 60_000;
-
-const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
-const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 
 /** A place inside this site to go back to: a path, and nothing that a browser could read as another site. */
 export function localPath(value: string | undefined): string {
@@ -195,12 +193,14 @@ export function registerAuth(
   const session = async (c: Context): Promise<Session | undefined> => {
     const value = getCookie(c, SESSION);
     if (value === undefined || value === "") return undefined;
-    const row = await findSession(db, sha256(value), now(), idleMs);
+    const row = await findSession(db, hashSecret(value), now(), idleMs);
     if (!row) return undefined;
     if (row.provider === "token") {
       // The token it was opened with must still be configured, under the same name — or, for
       // one that was made here, still be good: not revoked, not run out.
-      const configured = tokens.some((candidate) => candidate.name === row.subject_id && sha256(candidate.token) === row.credential_hash);
+      const configured = tokens.some(
+        (candidate) => candidate.name === row.subject_id && hashSecret(candidate.token) === row.credential_hash,
+      );
       const made = configured || row.credential_hash === null ? undefined : await findApiToken(db, row.credential_hash, now());
       if (!configured && (!made || `token:${made.id}` !== row.subject_id)) {
         await endSession(db, row.id_hash);
@@ -214,7 +214,7 @@ export function registerAuth(
     const at = now();
     const value = randomBytes(32).toString("base64url");
     await deleteExpiredSessions(db, at, idleMs);
-    await createSession(db, { ...values, idHash: sha256(value), at, expiresAt: new Date(at.getTime() + maxMs) });
+    await createSession(db, { ...values, idHash: hashSecret(value), at, expiresAt: new Date(at.getTime() + maxMs) });
     setCookie(c, SESSION, value, { ...cookie, maxAge: Math.floor(maxMs / 1000) });
   };
 
@@ -243,7 +243,7 @@ export function registerAuth(
       provider.authorizeUrl({
         redirectUri: `${originOf(c)}/auth/${provider.id}/callback`,
         state,
-        challenge: createHash("sha256").update(verifier).digest("base64url"),
+        challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
       }),
       302,
     );
@@ -270,7 +270,7 @@ export function registerAuth(
       typeof pending.verifier !== "string" ||
       pending.provider !== provider.id ||
       state === undefined ||
-      !same(state, pending.state)
+      !sameSecret(state, pending.state)
     ) {
       return back("expired");
     }
@@ -321,10 +321,10 @@ export function registerAuth(
     if (!body.success) return fail(c, new ApiError(400, "invalid_request", 'Expected {"token": "…"}'));
     // Every configured token is compared, so that timing says nothing about which one matched.
     let match: ApiToken | undefined;
-    for (const candidate of tokens) if (same(body.data.token, candidate.token)) match = candidate;
+    for (const candidate of tokens) if (sameSecret(body.data.token, candidate.token)) match = candidate;
     if (!match) {
       // Not one of the deployment's: perhaps one that was made here.
-      const made = await findApiToken(db, sha256(body.data.token), now());
+      const made = await findApiToken(db, hashSecret(body.data.token), now());
       if (!made) return fail(c, new ApiError(401, "unauthorized", "This is not a token the installation knows"));
       const subjectId = `token:${made.id}`;
       await open(c, {
@@ -344,7 +344,7 @@ export function registerAuth(
       subjectKind: "token",
       subjectId: match.name,
       login: match.name,
-      credentialHash: sha256(match.token),
+      credentialHash: hashSecret(match.token),
       ...(match.permissions ? { permissions: match.permissions } : {}),
     });
     await audit(db, { actor: match.name, action: "signin", detail: { provider: "token" } });
@@ -356,7 +356,7 @@ export function registerAuth(
     const value = getCookie(c, SESSION);
     deleteCookie(c, SESSION, cookie);
     if (value !== undefined && value !== "") {
-      const ended = await endSession(db, sha256(value));
+      const ended = await endSession(db, hashSecret(value));
       if (ended) await audit(db, { actor: actorOf(subjectOf(ended)), action: "signout", detail: { provider: ended.provider } });
     }
     return c.body(null, 204);

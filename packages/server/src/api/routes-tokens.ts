@@ -2,18 +2,17 @@
  * API tokens that people make (S14): a name, a set of permissions and an end. The server keeps
  * a hash; the token is shown once, in the answer that creates it.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { type Permission, PERMISSIONS } from "@lanterna-rubra/core";
 import { type ApiTokenRow, audit, createApiToken, listApiTokens, revokeApiToken } from "@lanterna-rubra/store";
 
 import { actorOf, ApiError, type Route, route } from "./route.ts";
 import * as s from "./schemas.ts";
+import { hashSecret } from "./secrets.ts";
 
 /** How a token made here begins: what tells it from one configured at deployment, and lets a scanner recognise a leaked one. */
 export const MANAGED_TOKEN_PREFIX = "lr_";
-
-export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 const toToken = (row: ApiTokenRow, now: Date) => ({
   id: row.id,
@@ -74,7 +73,7 @@ export const tokenRoutes: Route[] = [
       return db.transaction().execute(async (tx) => {
         const row = await createApiToken(tx, {
           name: body.name,
-          tokenHash: hashToken(token),
+          tokenHash: hashSecret(token),
           hint: token.slice(-4),
           permissions,
           createdBy: actorOf(subject),

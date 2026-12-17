@@ -1,3 +1,5 @@
+import { styleText } from "node:util";
+
 /** Where a command writes. Injected so that commands can be tested in-process. */
 export interface Io {
   out(text: string): void;
@@ -19,14 +21,13 @@ export function processIo(): Io {
   };
 }
 
-const CODES = { red: 31, green: 32, yellow: 33, blue: 34, magenta: 35, cyan: 36, gray: 90, bold: 1, dim: 2 } as const;
+const STYLES = ["red", "green", "yellow", "blue", "magenta", "cyan", "gray", "bold", "dim"] as const;
+type Style = (typeof STYLES)[number];
 
+/** Colors for the terminal. Whether they are on is decided once, by the caller, and not per stream. */
 export function painter(enabled: boolean) {
-  const paint = (code: number) => (text: string) => (enabled ? `\u001b[${code}m${text}\u001b[0m` : text);
-  return Object.fromEntries(Object.entries(CODES).map(([name, code]) => [name, paint(code)])) as Record<
-    keyof typeof CODES,
-    (text: string) => string
-  >;
+  const paint = (style: Style) => (text: string) => (enabled ? styleText(style, text, { validateStream: false }) : text);
+  return Object.fromEntries(STYLES.map((style) => [style, paint(style)])) as Record<Style, (text: string) => string>;
 }
 
 /** A problem with how the command was invoked. Exit code 3. */

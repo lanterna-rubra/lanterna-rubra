@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { sha256Hex } from "./canonical.ts";
 import { errorMessage } from "./errors.ts";
 import { findCycle } from "./graph.ts";
 import { defineRecipe, type Recipe } from "./model/index.ts";
@@ -84,13 +85,9 @@ function loadFailure(file: string, error: unknown): CatalogIssue {
   return { severity: "error", code: "load_failed", file, message: text.startsWith(file) ? text : `${file}: ${text}` };
 }
 
-function sha256(text: string): string {
-  return new Bun.CryptoHasher("sha256").update(text).digest("hex");
-}
-
 function standardDigest(recipe: Recipe): string {
   const { check, fix, appliesTo, params, ...manifest } = recipe;
-  return sha256(JSON.stringify(manifest) + String(check) + String(fix ?? "") + String(appliesTo ?? "") + String(!!params));
+  return sha256Hex(JSON.stringify(manifest) + String(check) + String(fix ?? "") + String(appliesTo ?? "") + String(!!params));
 }
 
 /** Source files of recipes under `<root>/recipes`, relative to the root, sorted. */
@@ -131,7 +128,7 @@ async function loadCodeRecipe(file: string, cacheDir: string): Promise<{ recipe:
   } catch (error) {
     throw new Error(`could not bundle: ${errorMessage(error)}`);
   }
-  const digest = sha256(bundle);
+  const digest = sha256Hex(bundle);
   await mkdir(cacheDir, { recursive: true });
   const bundlePath = join(cacheDir, `${digest}.mjs`);
   if (!(await Bun.file(bundlePath).exists())) await Bun.write(bundlePath, bundle);
@@ -160,7 +157,7 @@ async function loadSource(
     try {
       if (!options.compileYaml) throw new Error("declarative recipes are not supported in this context");
       const text = await Bun.file(join(root, path)).text();
-      entries.push({ recipe: options.compileYaml(text, file), kind: "yaml", ...from, file, digest: sha256(text), source: text });
+      entries.push({ recipe: options.compileYaml(text, file), kind: "yaml", ...from, file, digest: sha256Hex(text), source: text });
     } catch (error) {
       issues.push(loadFailure(file, error));
     }

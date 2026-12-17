@@ -103,8 +103,6 @@ const MB = 1024 * 1024;
 
 class LeaseLostError extends Error {}
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /**
  * The `worker` role: claim scan jobs, fetch the repository once per job, run the recipes in a
  * sandbox process, and store the results. A worker holds no long-lived credentials and no state
@@ -213,7 +211,7 @@ export class Worker {
         continue;
       }
       if (!job) {
-        await sleep(this.pollMs * (0.75 + Math.random() * 0.5));
+        await Bun.sleep(this.pollMs * (0.75 + Math.random() * 0.5));
         continue;
       }
       this.active++;

@@ -8,6 +8,7 @@ import { backfillHistory } from "./backfill.ts";
 import { httpBroker, localBroker, Pacer } from "./broker.ts";
 import type { ProviderKit } from "./deps.ts";
 import { createLogger, type Logger } from "./log.ts";
+import { Remediator, type RemediatorOptions } from "./remediator.ts";
 import { Scheduler, type SchedulerOptions } from "./scheduler.ts";
 import { readSettings, type Role, ROLES, type ServerSettings, SettingsError } from "./settings.ts";
 import { ENGINE_VERSION } from "./version.ts";
@@ -19,6 +20,7 @@ export interface RunningServer {
   url: string;
   scheduler?: Scheduler;
   worker?: Worker;
+  remediator?: Remediator;
   /** Finish what is in flight and release everything. */
   stop(): Promise<void>;
 }
@@ -27,6 +29,7 @@ export interface StartOptions {
   log?: Logger;
   scheduler?: SchedulerOptions;
   worker?: Partial<WorkerOptions>;
+  remediator?: RemediatorOptions;
 }
 
 /** Start the components of a role in this process. */
@@ -35,10 +38,11 @@ export async function startServer(settings: ServerSettings, options: StartOption
   const schedules = settings.role === "scheduler" || settings.role === "all";
   const works = settings.role === "worker" || settings.role === "all";
   const serves = settings.role === "api" || settings.role === "all";
+  const remediates = settings.role === "remediator" || settings.role === "all";
   // A pool sized for what the role does: a worker slot holds one connection at a time.
   const db = openDatabase({
     url: settings.databaseUrl,
-    poolSize: (works ? settings.workerConcurrency + 2 : 0) + (schedules ? 4 : 0) + (serves ? 8 : 0),
+    poolSize: (works ? settings.workerConcurrency + 2 : 0) + (schedules ? 4 : 0) + (serves ? 8 : 0) + (remediates ? 3 : 0),
     applicationName: `lanterna-rubra-${settings.role}`,
   });
   const closers: Array<() => Promise<void>> = [() => db.destroy()];
@@ -78,6 +82,21 @@ export async function startServer(settings: ServerSettings, options: StartOption
       closers.push(() => started.stop());
     }
 
+    // The one component that writes to the provider, with credentials nothing else is handed:
+    // its own kit, so that a scheduler in the same process cannot reach for them by mistake.
+    let remediator: Remediator | undefined;
+    if (remediates) {
+      const credentials = settings.githubWrite ?? settings.github;
+      const writeKit = githubKit({
+        ...(credentials ? { credentials } : {}),
+        ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }),
+        onRateLimit: rateLimitReporter(db),
+      });
+      remediator = new Remediator({ ...core, kit: writeKit }, options.remediator);
+      const started = remediator;
+      closers.push(() => started.stop());
+    }
+
     let worker: Worker | undefined;
     if (works) {
       const broker =
@@ -113,12 +132,19 @@ export async function startServer(settings: ServerSettings, options: StartOption
     closers.push(async () => void (await http.stop(true)));
 
     scheduler?.start();
+    remediator?.start();
     const url = `http://${settings.host === "0.0.0.0" ? "127.0.0.1" : settings.host}:${http.port}`;
     if (serves && embeddedUi["index.html"] === undefined) {
       log.warn("this build carries no web UI; the API is served without it (bun run build:ui, then start again)");
     }
     log.info("server started", { version: ENGINE_VERSION, url, isolation: works ? settings.isolation : undefined });
-    return { url, ...(scheduler ? { scheduler } : {}), ...(worker ? { worker } : {}), stop: close };
+    return {
+      url,
+      ...(scheduler ? { scheduler } : {}),
+      ...(worker ? { worker } : {}),
+      ...(remediator ? { remediator } : {}),
+      stop: close,
+    };
   } catch (error) {
     await close();
     throw error;
@@ -130,10 +156,11 @@ const USAGE = `lanterna-rubra ${ENGINE_VERSION}
 Usage: lanterna-rubra <role>
 
 Roles:
-  all         API, scheduler and worker in one process; migrates the database at start-up
+  all         API, scheduler, worker and remediator in one process; migrates the database at start-up
   api         the REST API
   scheduler   starts runs and drives them; issues repository tokens to workers
-  worker      evaluates repositories
+  worker      evaluates repositories and generates fixes
+  remediator  opens pull requests and follows them; the only role that writes to the provider
   migrate     bring the database schema up to date, then exit
 
 Other commands:

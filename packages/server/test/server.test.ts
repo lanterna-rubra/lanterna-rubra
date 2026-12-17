@@ -121,7 +121,22 @@ describe("an installation in front of the GitHub API", () => {
     const repositoryId = ((await api("/repositories?q=service-00006")).body.items as Array<{ id: number }>)[0]?.id;
     const runId = (await finished()).id;
     const version = (await api("/status")).body.activeCatalogVersionId;
+    // A recipe with a fix that fails somewhere: every fourth generated repository has no .gitignore.
+    const unfixed = ((await api("/recipes/gitignore-exists/results?status=fail&limit=1")).body.items as Array<{ repositoryId: number }>)[0]
+      ?.repositoryId;
     const samples: Record<string, { path: string; body?: string }> = {
+      // Only the change is asked for: this installation does not say it may write.
+      "post /repositories/{id}/recipes/{recipeId}/fix": {
+        path: `/repositories/${unfixed}/recipes/gitignore-exists/fix`,
+        body: JSON.stringify({ preview: true }),
+      },
+      "get /repositories/{id}/recipes/{recipeId}/fix": { path: `/repositories/${unfixed}/recipes/gitignore-exists/fix` },
+      "get /fixes": { path: "/fixes?state=requested&state=dry_run&recipe=gitignore-exists&limit=5" },
+      "get /fixes/{id}": { path: "/fixes/1" },
+      "get /fixes/{id}/diff": { path: "/fixes/1/diff" },
+      "get /remediation": { path: "/remediation" },
+      "post /remediation/pause": { path: "/remediation/pause", body: JSON.stringify({ reason: "A contract test." }) },
+      "post /remediation/resume": { path: "/remediation/resume" },
       "get /status": { path: "/status" },
       "get /connections": { path: "/connections" },
       "get /repositories": { path: "/repositories?limit=3&inScope=true&topic=backend&attribute=org:acme" },
@@ -182,6 +197,17 @@ describe("an installation in front of the GitHub API", () => {
       expect(document.paths[`/api/v1${route.path}`]?.[route.method]?.responses[String(route.status ?? 200)]).toBeDefined();
     }
     await finished(runId + 2);
+    // The fix that was asked for ran its course: verified, shown, and — as asked — not delivered.
+    const shown = (await api("/fixes/1")).body;
+    expect(shown).toMatchObject({
+      state: "dry_run",
+      previewOnly: true,
+      pullRequest: null,
+      files: [{ path: ".gitignore", action: "create" }],
+    });
+    expect((await api("/fixes/1/diff")).body.diff).toContain("+++ b/.gitignore");
+    expect(fake.git.writes).toEqual([]);
+    expect((await api("/status")).body.lastFinishedRun.health.remediation).toMatchObject({ mode: "read-only" });
   }, 180_000);
 
   test("pages are cut where the caller asks and stitched back together by the cursor", async () => {
@@ -206,6 +232,9 @@ describe("an installation in front of the GitHub API", () => {
   test("every action is in the audit log, under the name of the token that asked", async () => {
     const entries = (await api("/audit-log")).body.items as Array<{ actor: string; action: string; resourceType: string }>;
     expect(entries.map((entry) => `${entry.actor} ${entry.action} ${entry.resourceType}`).sort()).toEqual([
+      "ci fix.preview repository",
+      "ci remediation.pause installation",
+      "ci remediation.resume installation",
       "ci run.full run",
       "ci run.incremental run",
       "ci run.recipe recipe",

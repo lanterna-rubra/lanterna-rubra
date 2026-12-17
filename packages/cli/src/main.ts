@@ -6,7 +6,15 @@ import { initCommand } from "./commands/init.ts";
 import { policyNewCommand } from "./commands/policy.ts";
 import { recipeNewCommand } from "./commands/recipe.ts";
 import { runCommand } from "./commands/run.ts";
-import { serverRescanCommand, serverResultsCommand, serverRunCommand, serverStatusCommand } from "./commands/server.ts";
+import {
+  serverFixCommand,
+  serverFixesCommand,
+  serverRemediationCommand,
+  serverRescanCommand,
+  serverResultsCommand,
+  serverRunCommand,
+  serverStatusCommand,
+} from "./commands/server.ts";
 import { testCommand } from "./commands/test.ts";
 import { validateCommand } from "./commands/validate.ts";
 import { EXIT, type Io, UsageError } from "./io.ts";
@@ -183,6 +191,69 @@ Exit code: 0 when nothing failed, 1 when a recipe failed, 2 when a recipe errore
     options: { ...SERVER_OPTIONS, status: { type: "string", multiple: true } },
     run: (values, positionals, _rest, io) => serverResultsCommand(values, positionals, io),
   },
+  "server fix": {
+    summary: "Ask a server for a fix: a pull request, or only the change",
+    usage: "lr server fix <owner>/<name> <recipe-id> [--preview] [--wait] [--server <url>]",
+    help: `Asks for the fix of one failing recipe on one repository. The server generates the change,
+checks that it really fixes, and opens one pull request for it. Nothing is written unless the
+connection is declared read-write in the control repo and the provider grants it.
+
+      --preview              Only the change: generate it, check it, print its diff. Nothing is
+                             delivered. Works on a read-only connection too.
+      --wait                 Wait until the pull request is open, or the fix ended otherwise.
+      --diff                 Print the diff of the change as well (with --wait).
+      --override             Ask although a pull request for this finding was declined and its
+                             cool-down still runs.
+${SERVER_HELP}
+
+Exit code: 0; 2 when the fix was rejected or could not be delivered.`,
+    options: {
+      ...SERVER_OPTIONS,
+      preview: { type: "boolean" },
+      wait: { type: "boolean" },
+      diff: { type: "boolean" },
+      override: { type: "boolean" },
+    },
+    run: (values, positionals, _rest, io) => serverFixCommand(values, positionals, io),
+  },
+  "server fixes": {
+    summary: "List the fixes a server knows of, or show one",
+    usage: "lr server fixes [--state <state>]... [--recipe <id>] [--repository <owner>/<name>] [--id <n> [--diff]]",
+    help: `Lists fixes, newest first: their state, and their pull request or the reason they have none.
+
+      --state <state>        Only fixes in this state: requested, generating, verified, delivering,
+                             open, merged, declined, obsolete, rejected, not_needed, failed,
+                             abandoned, dry_run. Repeatable.
+      --recipe <id>          Only fixes of this recipe.
+      --repository <name>    Only fixes of this repository.
+      --id <n>               One fix, with its history.
+      --diff                 With --id: its change as a diff.
+${SERVER_HELP}`,
+    options: {
+      ...SERVER_OPTIONS,
+      state: { type: "string", multiple: true },
+      recipe: { type: "string" },
+      repository: { type: "string" },
+      id: { type: "string" },
+      diff: { type: "boolean" },
+    },
+    run: (values, _positionals, _rest, io) => serverFixesCommand(values, io),
+  },
+  "server remediation": {
+    summary: "Show what a server may write, and pause or resume it",
+    usage: "lr server remediation [status|pause|resume] [--reason <text>] [--server <url>]",
+    help: `status (the default) prints whether writing is paused, which connections can be written to and
+why the others cannot, and the fixes by state.
+
+pause stops every write to every repository at once, also for work under way; resume lets it go
+on, completing what was begun. Both are recorded in the audit log. A pause that the control
+repo declares (remediation.paused) cannot be resumed from here.
+
+      --reason <text>        With pause: why, for the audit log and for whoever asks.
+${SERVER_HELP}`,
+    options: { ...SERVER_OPTIONS, reason: { type: "string" } },
+    run: (values, positionals, _rest, io) => serverRemediationCommand(values, positionals, io),
+  },
   validate: {
     summary: "Check the whole catalog for problems",
     usage: "lr validate [--format json]",
@@ -271,7 +342,16 @@ export async function main(argv: string[], io: Io): Promise<number> {
       io.out(commandHelp(name));
       return EXIT.ok;
     }
-    const positionalsAllowed = ["init", "recipe new", "policy new", "test", "server rescan", "server results"].includes(name);
+    const positionalsAllowed = [
+      "init",
+      "recipe new",
+      "policy new",
+      "test",
+      "server rescan",
+      "server results",
+      "server fix",
+      "server remediation",
+    ].includes(name);
     if (!positionalsAllowed && parsed.positionals.length > 0) {
       throw new UsageError(`Unexpected argument ${JSON.stringify(parsed.positionals[0])}`);
     }

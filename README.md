@@ -9,7 +9,9 @@ scores the results, tracks them over time and proposes fixes as pull requests.
 > and a server that evaluates a GitHub organization every night, re-evaluating only what
 > changed, and serves the results through a REST API. In the working tree, not yet released:
 > policies, exemptions, scores, findings and trends, in `lr` and in the API; sign-in through
-> GitHub; and a web UI over all of it. Read-only: it opens no pull requests. Fix pull requests,
+> GitHub; a web UI over all of it; and the first half of fixes — a person asks for the fix of
+> a failing recipe and gets one verified pull request, which the server then follows. An
+> installation writes nothing until it is told it may. Fixes opened by policy, campaigns,
 > OpenID Connect sign-in and Azure DevOps are designed in [docs/SPEC.md](docs/SPEC.md) and not
 > built yet.
 
@@ -71,6 +73,8 @@ Running the server, which evaluates a whole GitHub organization every night:
 - **[Signing in](docs/sign-in.md)** — through GitHub or with an API token; sessions; tokens
   for automation.
 - **[The web UI](docs/ui.md)** — where to find which answer; the score badge.
+- **[Fixes](docs/fixes.md)** — from a read-only installation to a first pull request; what
+  the server does with a pull request afterwards; how to stop everything.
 - **[Configuration](docs/configuration.md)** · **[Operations](docs/operations.md)** ·
   **[API](docs/api.md)** · **[Upgrading](docs/upgrading.md)**
 
@@ -78,7 +82,7 @@ The project:
 
 - **[Specification and architecture](docs/SPEC.md)** — the whole product, including what is not
   built yet. [M0 tasks and status](docs/m0-tasks.md); [M1 tasks and status](docs/m1-tasks.md);
-  [M2 tasks and status](docs/m2-tasks.md); [M3 tasks](docs/m3-tasks.md).
+  [M2 tasks and status](docs/m2-tasks.md); [M3 tasks and status](docs/m3-tasks.md).
 
 ## Repository layout
 

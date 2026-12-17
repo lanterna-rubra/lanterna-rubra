@@ -2,7 +2,7 @@ import { errorMessage } from "../errors.ts";
 import type { ErrorKind, RecipeOutcome, SkippedRecipe } from "../executor.ts";
 import { type DependencyResult, type Evidence, type Severity, type Status, STATUSES } from "../model/index.ts";
 import type { ContextTransport } from "../transport.ts";
-import { decodeMessage, encodeMessage, type FromSandbox, type SandboxJob, type ToSandbox } from "./protocol.ts";
+import { decodeMessage, encodeMessage, type FromSandbox, type SandboxFix, type SandboxJob, type ToSandbox } from "./protocol.ts";
 
 /** A started sandbox process, as the driver sees it. */
 export interface SandboxProcess {
@@ -52,6 +52,10 @@ export interface SandboxRunResult {
   restarts: number;
   /** Set when the job could not be completed as a whole. */
   failure?: string;
+  /** In a fix job: what the fix produced. Untrusted, and absent when the fix never reported. */
+  fix?: SandboxFix;
+  /** In a fix job: why the fix never reported — it ran out of time or memory, or took its process down. */
+  fixFailure?: string;
 }
 
 const GRACE_MS = 2_000;
@@ -69,6 +73,8 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
   const reported = new Set<string>();
   const known: Record<string, DependencyResult> = { ...options.job.known };
   let skipped: SkippedRecipe[] = [];
+  let fix: SandboxFix | undefined;
+  let fixFailure: string | undefined;
   let restarts = 0;
   let barrenStarts = 0;
   const jobDeadline = Date.now() + options.jobTimeoutMs;
@@ -147,6 +153,7 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
     }
 
     let current: string | undefined;
+    let fixing: string | undefined;
     let progressed = false;
     let stop: StopReason | undefined;
     let fatal = "";
@@ -197,6 +204,17 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
           if (current === outcome.recipeId) current = undefined;
           // Between recipes the sandbox only sorts out dependencies; it must not take long.
           arm(options.startupTimeoutMs ?? 30_000, "startup");
+        } else if (message.t === "fixing") {
+          if (message.recipeId !== options.job.fix) continue;
+          current = undefined;
+          fixing = message.recipeId;
+          arm(options.recipeTimeoutMs + GRACE_MS, "recipe_timeout");
+        } else if (message.t === "fix") {
+          const reported = message.fix;
+          if (typeof reported !== "object" || reported === null || reported.recipeId !== options.job.fix) continue;
+          fix = reported;
+          fixing = undefined;
+          arm(options.startupTimeoutMs ?? 30_000, "startup");
         } else if (message.t === "call") {
           const { id, recipeId, method, args } = message;
           if (typeof id !== "number" || typeof method !== "string" || !Array.isArray(args) || !options.recipes.has(recipeId)) continue;
@@ -224,6 +242,19 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
     clearInterval(poll);
 
     if (stop === "done") break;
+    if (fixing !== undefined) {
+      // A fix is not tried twice: whatever stopped it would stop it again.
+      const why: Record<Exclude<StopReason, "done">, string> = {
+        recipe_timeout: `did not finish within ${options.recipeTimeoutMs} ms and was stopped`,
+        job_timeout: "was stopped when the job reached its time limit",
+        memory: `exceeded the memory limit of ${options.memoryLimitBytes} bytes and was stopped`,
+        exit: "took its process down",
+        fatal: `failed: ${fatal}`,
+        startup: "did not finish and was stopped",
+      };
+      fixFailure = `The fix of "${fixing}" ${why[stop as Exclude<StopReason, "done">]}`;
+      break;
+    }
     if (stop === "job_timeout") break;
 
     restarts++;
@@ -268,7 +299,10 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
       );
     }
   }
-  return { outcomes, skipped, restarts };
+  const result: SandboxRunResult = { outcomes, skipped, restarts };
+  if (fix !== undefined) result.fix = fix;
+  if (fixFailure !== undefined) result.fixFailure = fixFailure;
+  return result;
 }
 
 /**

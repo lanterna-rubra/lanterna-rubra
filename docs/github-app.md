@@ -15,7 +15,8 @@ In the organization: **Settings → Developer settings → GitHub Apps → New G
 | Webhook | **Uncheck "Active".** This version does not use webhooks. |
 | Where can this GitHub App be installed? | **Only on this account.** |
 
-Permissions — all of them **read-only**, and no others:
+Permissions — all of them **read-only**, and no others. (To let the server open pull
+requests later, two of them are raised: see [Fixes](fixes.md#from-a-read-only-installation-to-the-first-pull-request).)
 
 | Scope | Permission | What it is used for |
 |---|---|---|
@@ -118,6 +119,18 @@ A complete run with an App created by these steps — the five permissions above
 installed on an organization and on a personal account — read everything the standard catalog
 needs, branch protection and rulesets included, and GitHub refused nothing
 ([measurements](validations/v6-inventory-cost.md#what-a-github-app-showed)).
+
+## Letting it open pull requests
+
+Reading needs nothing more than the five permissions above. For [fixes](fixes.md), raise
+**Contents** to *Read and write* and add **Pull requests: Read and write** — and **Workflows:
+Read and write** only if fixes are to change workflow files. An organization owner approves
+the change for each organization. The server finds out what was granted within a minute and
+shows it: `lr server remediation`.
+
+Whatever the App may do, the tokens the server hands to its workers can only read: it asks
+GitHub for read permissions by name. A token that can write is minted for one repository, by
+the `remediator`, for one delivery ([measured](validations/v12-writing-to-github.md)).
 
 ## Changing permissions later
 

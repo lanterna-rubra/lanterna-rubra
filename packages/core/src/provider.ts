@@ -32,7 +32,7 @@ export interface ProviderCapabilities {
   /** Whether `mintToken` returns a token restricted to one repository. */
   scopedTokens: boolean;
   customProperties: boolean;
-  /** Whether fix delivery is implemented. Not in M1. */
+  /** Whether the provider can deliver a fix as a pull request at all. Whether it may is `writeAccess`. */
   pullRequests: boolean;
 }
 
@@ -49,6 +49,8 @@ export interface MaterializeResult {
   bytes: number;
   /** Entries that were not written, and why (links, special files). */
   skipped: Array<{ path: string; reason: string }>;
+  /** Files that are executable in the commit. They are written as ordinary files; a fix that changes one keeps it executable. */
+  executables?: string[];
 }
 
 export interface RepositoryToken {
@@ -98,8 +100,105 @@ export interface ScmProvider {
   /** A short-lived token that can read one repository. */
   mintToken(fullName: string): Promise<RepositoryToken>;
   usage(): ProviderUsage;
-  /** Fix delivery (SPEC §6). Declared so that the seam exists; implemented in M3. */
-  openPullRequest(request: unknown): Promise<never>;
+  /** Whether these credentials may deliver fixes in the connection's organization, and what is missing if not. One request. */
+  writeAccess(): Promise<WriteAccess>;
+  /**
+   * Everything one delivery needs in one repository (SPEC §6), behind a credential that can write
+   * there and nowhere else. The credential is obtained by this call and lives no longer than
+   * the object.
+   */
+  openWriter(fullName: string, options?: { workflows?: boolean }): Promise<RepositoryWriter>;
+  /** The state of many pull requests at once, by the identifiers `PullRequest.id` carries. One that is gone is absent from the answer. */
+  pullRequests(ids: readonly string[]): Promise<Map<string, PullRequest>>;
+}
+
+/** Whether a provider lets the engine write, and what is missing when it does not. */
+export interface WriteAccess {
+  granted: boolean;
+  /** What would have to be granted, in the provider's own words. */
+  missing: string[];
+  /** Whether workflow files may be changed as well. */
+  workflows: boolean;
+  /** Why not, when it is not a matter of permissions. */
+  reason?: string;
+}
+
+/** One file of a commit: what it contains afterwards, or null when it is removed. */
+export interface CommitChange {
+  path: string;
+  content: string | null;
+  mode?: "100644" | "100755";
+}
+
+export interface BranchHead {
+  sha: string;
+  message: string;
+  parents: string[];
+}
+
+export interface PullRequest {
+  /** What `ScmProvider.pullRequests` takes. */
+  id: string;
+  number: number;
+  url: string;
+  status: "open" | "merged" | "closed";
+  branch: string;
+  /** The head of its branch, as the provider last saw it. */
+  headSha: string;
+  /** False when the branch it was opened from is gone. Undefined: not asked. */
+  branchExists?: boolean;
+  /** Null: the provider has not worked it out yet. Ask again; it is not a no. */
+  mergeable?: boolean | null;
+  /** For one that was closed without merging: whether these credentials closed it. Undefined: not known. */
+  closedBySelf?: boolean;
+  /** The labels it carries, where the provider says so with the pull request itself. */
+  labels?: string[];
+  mergedAt?: string;
+  closedAt?: string;
+  body?: string;
+}
+
+/**
+ * The write side of a provider, for one repository. Every method is one request or a small,
+ * fixed number of them, and each can be repeated: delivery looks before it acts.
+ */
+export interface RepositoryWriter {
+  /** The head of a branch, or null when there is no such branch. */
+  readBranch(branch: string): Promise<BranchHead | null>;
+  /**
+   * One commit of `changes` on top of the commit `base`, and `branch` pointing at it. The branch
+   * is created; or, when `replace` names its current head, moved there from it whatever lies
+   * between. Raises `BranchMovedError` when the branch is not where the caller says it is.
+   */
+  commit(input: {
+    branch: string;
+    base: string;
+    message: string;
+    changes: readonly CommitChange[];
+    replace?: string;
+  }): Promise<{ sha: string }>;
+  /** The pull request of a branch: the open one, else the latest. Null when there never was one. */
+  findPullRequest(branch: string): Promise<PullRequest | null>;
+  openPullRequest(input: { branch: string; base: string; title: string; body: string }): Promise<PullRequest>;
+  updatePullRequest(number: number, changes: { title?: string; body?: string }): Promise<void>;
+  closePullRequest(number: number): Promise<void>;
+  comment(number: number, body: string): Promise<void>;
+  /** Put on those of `labels` that exist in the repository; none is created. Returns the ones put on. */
+  label(number: number, labels: readonly string[]): Promise<string[]>;
+  /** Remove a branch. Nothing happens when it is gone already. */
+  deleteBranch(branch: string): Promise<void>;
+  /**
+   * What a pull request changes, as the provider computes it against its base: for every path,
+   * the Git name of its new content, or null when it is removed.
+   */
+  changedFiles(number: number): Promise<Map<string, string | null>>;
+}
+
+/** A branch was not where the caller expected it: somebody else moved, created or removed it. */
+export class BranchMovedError extends EngineError {
+  constructor(message: string) {
+    super("BranchMovedError", message);
+  }
 }
 
 export class NotImplementedError extends EngineError {
@@ -257,6 +356,9 @@ export const PERMISSIONS = {
   "scan:trigger": "Start a run, rescan a repository, run a recipe.",
   "audit:read": "See the audit log.",
   "tokens:manage": "Create and revoke API tokens.",
+  "fixes:read": "See the fixes the engine proposed, their state and their diffs — which are content of the repositories.",
+  "fix:propose": "Ask for a fix: have the engine open a pull request, or show the change it would make.",
+  "remediation:control": "Pause and resume everything that writes to repositories.",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 

@@ -2,7 +2,8 @@
 
 Questions that had to be answered by trying, not by reasoning. Each file records what was
 tried, what was observed, and the decision. V1–V4 come from SPEC §11.3, V5–V7 from the
-[M1 task list](../m1-tasks.md), V8–V11 from the [M2 task list](../m2-tasks.md). Status as of 2026-12-16:
+[M1 task list](../m1-tasks.md), V8–V11 from the [M2 task list](../m2-tasks.md), V12–V15 from the
+[M3 task list](../m3-tasks.md). Status as of 2026-12-17:
 
 | # | Question | Status | Outcome |
 |---|---|---|---|
@@ -16,6 +17,10 @@ tried, what was observed, and the decision. V1–V4 come from SPEC §11.3, V5–
 | [V8](v8-ui-in-executable.md) | A web UI inside the compiled executable | **Passed** | SolidJS bundled by Bun with one compiler plugin, embedded by a macro, served from memory. About 150 KB on a 100 MB executable; 47 KB for a browser to download. The Linux executables are built here and exercised in CI. |
 | [V10](v10-browser-tests.md) | Browser tests from `bun test` | **Passed** | `Bun.WebView`: the system's WebKit on macOS, an installed Chrome elsewhere — which is what CI runs them on, on Linux. No dependency. |
 | [V11](m2-scale.md#v11-how-the-derivation-is-done) | Deriving statuses, findings, scores and snapshots for two million pairs | **Passed, by another way** | Not set-based in PostgreSQL: derived in the server's process for the repositories whose inputs changed, and written in batches. 8 seconds for 1.9 million pairs; 0.4 on a quiet night. |
+| [V12](v12-writing-to-github.md) | A commit by the App that GitHub shows as verified | **Passed** | A tree, a commit without an author and a ref, through the Git Data API: three requests, one commit of any number of files, shown as Verified and made by the App's bot. |
+| [V13](v12-writing-to-github.md) | GitHub's limits for requests that create content | **Read, and stayed under** | Deliveries are paced per connection well under the documented secondary limits. Not measured at the scale of W13. |
+| [V14](v12-writing-to-github.md) | What a token narrowed to one repository can and cannot do | **Passed** | A read token is refused every write; a write token is refused in another repository; labels that exist can be put on with `pull_requests: write`. |
+| [V15](v12-writing-to-github.md) | Reading the state of many pull requests at once | **Passed** | One GraphQL request for 100 pull requests costs one point. Who closed one, and whether it can be merged, come with it. |
 
 [The M1 scale measurement](m1-scale.md) is the record that exit conditions Y4, Y5 and Y11 and
 task ST5 refer to; [the M2 scale measurement](m2-scale.md) the one for Z11, RSV4, SNP5 and

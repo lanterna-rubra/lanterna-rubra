@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
 import { type AccessPolicy, calendarDay, daysBetween, MemoryProvider, PERMISSIONS } from "@lanterna-rubra/core";
-import { movers, statusAt } from "@lanterna-rubra/store";
+import { createFixAttempt, liveAttempt, movers, statusAt } from "@lanterna-rubra/store";
 
 import { createApp } from "../src/api/app.ts";
 import { openApiDocument } from "../src/api/openapi.ts";
@@ -789,7 +789,26 @@ describe("policies, exemptions and scores through whole runs", () => {
           .orderBy("id", "desc")
           .executeTakeFirstOrThrow()
       ).id;
+      // A fix to read, in a repository other than the one a test hides.
+      const other = await repositoryId("api");
+      const fix =
+        (await liveAttempt(installation.db, other, "has-ci")) ??
+        (await createFixAttempt(installation.db, {
+          repositoryId: other,
+          recipeId: "has-ci",
+          connectionId: "main",
+          requestedBy: "test",
+          origin: "person",
+        }));
       const samples: Record<string, string> = {
+        "post /repositories/{id}/recipes/{recipeId}/fix": `/repositories/${docs}/recipes/has-license/fix`,
+        "get /repositories/{id}/recipes/{recipeId}/fix": `/repositories/${docs}/recipes/has-license/fix`,
+        "get /fixes": "/fixes?limit=500",
+        "get /fixes/{id}": `/fixes/${fix.id}`,
+        "get /fixes/{id}/diff": `/fixes/${fix.id}/diff`,
+        "get /remediation": "/remediation",
+        "post /remediation/pause": "/remediation/pause",
+        "post /remediation/resume": "/remediation/resume",
         "get /status": "/status",
         "get /connections": "/connections",
         "get /repositories": "/repositories?limit=500",
@@ -953,6 +972,22 @@ describe("policies, exemptions and scores through whole runs", () => {
       // It was there to be hidden: these lists do name the repository, for the one who may see it.
       for (const path of ["/repositories", "/recipes/{id}/results", "/evaluations", "/audit-log", "/runs", "/findings", "/movers"]) {
         expect(`${path}: ${(seenByOmar[path] ?? 0) > 0}`).toBe(`${path}: true`);
+      }
+      // A fix of that repository: in no list of hers, and not found by its number.
+      const hidden = await createFixAttempt(installation.db, {
+        repositoryId: docs,
+        recipeId: "has-license",
+        connectionId: "main",
+        requestedBy: "test",
+        origin: "person",
+      });
+      const listOf = async (token: string) =>
+        ((await call(token, "get", "/fixes?limit=500")).body as { items: Array<{ id: number }> }).items;
+      expect((await listOf(TOKEN)).map((item) => item.id)).toContain(hidden.id);
+      expect((await listOf(DANA)).map((item) => item.id)).not.toContain(hidden.id);
+      for (const path of [`/fixes/${hidden.id}`, `/fixes/${hidden.id}/diff`]) {
+        expect((await call(TOKEN, "get", path)).status).toBe(200);
+        expect((await call(DANA, "get", path)).status).toBe(404);
       }
       // The run that rescans it, and every action on it.
       expect((await call(DANA, "get", `/runs/${rescanRun}`)).status).toBe(404);

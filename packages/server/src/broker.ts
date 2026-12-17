@@ -1,7 +1,7 @@
 import { ProviderError, RateLimitedError, type RepositoryToken } from "@lanterna-rubra/core";
 import type { Db } from "@lanterna-rubra/store";
 
-import type { ProviderKit, TokenBroker } from "./deps.ts";
+import type { ProviderKit, TokenBroker, TokenRequest } from "./deps.ts";
 
 export class BrokerRefusedError extends Error {
   override readonly name = "BrokerRefusedError";
@@ -52,18 +52,31 @@ export const PACED = "requests per minute";
  * job exists, is in progress and is held by the worker that asks. The worker never names a
  * repository: it gets the token for its job's repository and for no other.
  */
-export async function issueToken(db: Db, kit: ProviderKit, job: { id: number; workerId: string }, pacer?: Pacer): Promise<RepositoryToken> {
-  const row = await db
-    .selectFrom("job")
-    .innerJoin("repository", "repository.id", "job.repository_id")
-    .innerJoin("connection", "connection.id", "job.connection_id")
-    .select(["repository.full_name", "connection.id", "connection.provider", "connection.organization", "connection.api_url"])
-    .where("job.id", "=", job.id)
-    .where("job.worker_id", "=", job.workerId)
-    .where("job.status", "=", "active")
-    .where("job.leased_until", ">", new Date())
-    .executeTakeFirst();
-  if (!row) throw new BrokerRefusedError(`Job ${job.id} is not held by worker ${job.workerId}`);
+export async function issueToken(db: Db, kit: ProviderKit, job: TokenRequest, pacer?: Pacer): Promise<RepositoryToken> {
+  const row =
+    job.kind === "fix"
+      ? // A fix being generated is held the way a job is; what it gets is the same token that only reads.
+        await db
+          .selectFrom("fix_attempt")
+          .innerJoin("repository", "repository.id", "fix_attempt.repository_id")
+          .innerJoin("connection", "connection.id", "fix_attempt.connection_id")
+          .select(["repository.full_name", "connection.id", "connection.provider", "connection.organization", "connection.api_url"])
+          .where("fix_attempt.id", "=", job.id)
+          .where("fix_attempt.worker_id", "=", job.workerId)
+          .where("fix_attempt.state", "=", "generating")
+          .where("fix_attempt.leased_until", ">", new Date())
+          .executeTakeFirst()
+      : await db
+          .selectFrom("job")
+          .innerJoin("repository", "repository.id", "job.repository_id")
+          .innerJoin("connection", "connection.id", "job.connection_id")
+          .select(["repository.full_name", "connection.id", "connection.provider", "connection.organization", "connection.api_url"])
+          .where("job.id", "=", job.id)
+          .where("job.worker_id", "=", job.workerId)
+          .where("job.status", "=", "active")
+          .where("job.leased_until", ">", new Date())
+          .executeTakeFirst();
+  if (!row) throw new BrokerRefusedError(`${job.kind === "fix" ? "Fix" : "Job"} ${job.id} is not held by worker ${job.workerId}`);
   const connection = { id: row.id, provider: row.provider, organization: row.organization, apiUrl: row.api_url };
   // The worker puts the job aside until then, and holds the connection's other jobs back too.
   const wait = pacer?.take(row.id, kit.contentCost?.(connection) ?? 1);
@@ -86,7 +99,7 @@ export function httpBroker(baseUrl: string, internalToken: string, fetchImpl: ty
         response = await fetchImpl(url, {
           method: "POST",
           headers: { authorization: `Bearer ${internalToken}`, "content-type": "application/json" },
-          body: JSON.stringify({ jobId: job.id, workerId: job.workerId }),
+          body: JSON.stringify({ jobId: job.id, workerId: job.workerId, ...(job.kind === "fix" ? { kind: "fix" } : {}) }),
         });
       } catch (error) {
         throw new ProviderError(`The token broker at ${baseUrl} could not be reached: ${(error as Error).message}`, undefined, true);

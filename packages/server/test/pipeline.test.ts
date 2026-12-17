@@ -129,7 +129,7 @@ describe("a run, end to end, over an in-memory provider", () => {
     expect(health(run).repositories).toEqual({ inScope: 3, planned: 3, evaluated: 3, failed: 0, carriedForward: 0 });
     expect(health(run).pairs).toEqual({ total: 9, stale: 9, carriedForward: 0, retired: 0 });
     expect(health(run).apiCalls.main).toMatchObject({ "content.archive": 3, token: 3 });
-    expect(Object.keys(run.stages).sort()).toEqual(["catalog", "evaluate", "finalize", "inventory", "plan", "resolve"]);
+    expect(Object.keys(run.stages).sort()).toEqual(["catalog", "evaluate", "finalize", "inventory", "plan", "remediate", "resolve"]);
     expect(Object.values(run.stages).every((stage) => stage.finishedAt !== undefined)).toBe(true);
     // The archived repository is in the inventory, out of scope, with the reason.
     expect(

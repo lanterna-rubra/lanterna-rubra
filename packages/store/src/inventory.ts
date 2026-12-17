@@ -8,6 +8,8 @@ export interface ConnectionConfig {
   provider: string;
   organization: string;
   apiUrl?: string;
+  mode?: "read-only" | "read-write";
+  allowWorkflows?: boolean;
 }
 
 /** Make the stored connections match the configuration. A connection that is no longer configured is kept, marked removed. */
@@ -16,11 +18,23 @@ export async function syncConnections(db: Db, configured: readonly ConnectionCon
     for (const item of configured) {
       await tx
         .insertInto("connection")
-        .values({ id: item.id, provider: item.provider, organization: item.organization, api_url: item.apiUrl ?? null })
+        .values({
+          id: item.id,
+          provider: item.provider,
+          organization: item.organization,
+          api_url: item.apiUrl ?? null,
+          mode: item.mode ?? "read-only",
+          allow_workflows: item.allowWorkflows ?? false,
+        })
         .onConflict((conflict) =>
-          conflict
-            .column("id")
-            .doUpdateSet({ provider: item.provider, organization: item.organization, api_url: item.apiUrl ?? null, removed_at: null }),
+          conflict.column("id").doUpdateSet({
+            provider: item.provider,
+            organization: item.organization,
+            api_url: item.apiUrl ?? null,
+            mode: item.mode ?? "read-only",
+            allow_workflows: item.allowWorkflows ?? false,
+            removed_at: null,
+          }),
         )
         .execute();
     }

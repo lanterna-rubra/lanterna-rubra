@@ -100,7 +100,7 @@ export async function uiEstate(options: { port?: number; ui?: Record<string, str
       "Names its owners",
       "high",
       "The repository has a CODEOWNERS file, so that changes find a reviewer.",
-      "  check:\n    fileExists: CODEOWNERS",
+      '  check:\n    fileExists: CODEOWNERS\n  fix:\n    title: Add a CODEOWNERS file\n    body: Names the platform team as the owner of everything, until the team says otherwise.\n    createFile:\n      path: CODEOWNERS\n      content: "* @acme/platform\\n"',
     ),
     "policies/baseline.yml": policy(
       "baseline",

@@ -132,6 +132,8 @@ the time in `lanterna-rubra.yml` ([Configuration](configuration.md)).
 - **Check one repository as the server sees it**, from your own machine and with your own token:
   `lr run --repo https://github.com/your-organization/some-repository`.
 - **Run more workers, or run the roles separately:** [Operations](operations.md).
+- **Let it open pull requests.** The installation is read-only and stays so until you say
+  otherwise: [Fixes](fixes.md).
 
 ## When it does not work
 

@@ -5,6 +5,7 @@ export type Route =
   | { name: "group"; dimension: string; value: string }
   | { name: "repositories" }
   | { name: "repository"; id: number }
+  | { name: "fix"; repositoryId: number; recipeId: string }
   | { name: "recipes" }
   | { name: "recipe"; id: string }
   | { name: "findings" }
@@ -51,6 +52,19 @@ export function matchRoute(pathname: string): Route {
       if (first === "recipes" && second !== undefined) return { name: "recipe", id: second };
       break;
     }
+    case 4: {
+      const number = id(second);
+      const [, , , fourth] = decoded as string[];
+      if (
+        first === "repositories" &&
+        number !== undefined &&
+        third === "fixes" &&
+        fourth !== undefined &&
+        /^[a-z0-9][a-z0-9-]*$/.test(fourth)
+      )
+        return { name: "fix", repositoryId: number, recipeId: fourth };
+      break;
+    }
     case 3:
       if (first === "groups" && second !== undefined && third !== undefined) return { name: "group", dimension: second, value: third };
       break;
@@ -67,6 +81,8 @@ export function hrefOf(route: Route): string {
       return `/groups/${encodeURIComponent(route.dimension)}/${encodeURIComponent(route.value)}`;
     case "repository":
       return `/repositories/${route.id}`;
+    case "fix":
+      return `/repositories/${route.repositoryId}/fixes/${encodeURIComponent(route.recipeId)}`;
     case "recipe":
       return `/recipes/${encodeURIComponent(route.id)}`;
     case "run":
@@ -88,6 +104,7 @@ export function sectionOf(
       return "overview";
     case "repositories":
     case "repository":
+    case "fix":
       return "repositories";
     case "recipes":
     case "recipe":

@@ -507,3 +507,18 @@ test("repository references", () => {
   expect(apiUrlForHost("github.com")).toBe("https://api.github.com");
   expect(apiUrlForHost("ghe.example.com")).toBe("https://ghe.example.com/api/v3");
 });
+
+test("a personal token in place of an App never writes (M3 WR6)", async () => {
+  const fake = started(new FakeGitHub({ owner: "acme" }));
+  fake.addRepository({ name: "api", files: { "README.md": "# api\n" } });
+  const provider = tokenProvider(fake);
+  expect(provider.capabilities.pullRequests).toBe(false);
+  expect(await provider.writeAccess()).toEqual({
+    granted: false,
+    missing: [],
+    workflows: false,
+    reason: "A personal token in place of a GitHub App never writes: fixes are delivered as the App.",
+  });
+  expect(provider.openWriter("acme/api")).rejects.toThrow("A personal token in place of a GitHub App never writes");
+  expect(fake.git.writes).toEqual([]);
+});

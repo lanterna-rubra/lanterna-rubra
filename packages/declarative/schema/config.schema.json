@@ -39,6 +39,20 @@
             "description": "API base URL. Set for GitHub Enterprise Server; defaults to https://api.github.com.",
             "type": "string",
             "format": "uri"
+          },
+          "mode": {
+            "default": "read-only",
+            "description": "Whether the engine may open pull requests in this organization. \"read-write\" takes effect only when the provider grants the permissions as well.",
+            "type": "string",
+            "enum": [
+              "read-only",
+              "read-write"
+            ]
+          },
+          "allowWorkflows": {
+            "default": false,
+            "description": "Whether a fix may change a workflow file (.github/workflows/). Needs the provider's permission for it as well.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -174,6 +188,111 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "changeSetDays": {
+          "default": 30,
+          "description": "How long the content of a fix is kept after the fix ended. Its hash is kept for good.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    },
+    "remediation": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "paused": {
+          "default": false,
+          "description": "Stops every request that writes to a repository, whatever else is configured.",
+          "type": "boolean"
+        },
+        "dryRun": {
+          "default": false,
+          "description": "Fixes are generated, verified and stored for inspection; nothing is delivered.",
+          "type": "boolean"
+        },
+        "maxOpenPerRepository": {
+          "default": 3,
+          "description": "Open pull requests of the engine a repository may have at a time.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "maxNewPerRun": {
+          "default": 50,
+          "description": "New pull requests one run may open, across everything.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxNewPerRecipePerRun": {
+          "default": 20,
+          "description": "New pull requests one run may open for one recipe.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "declineCooldownDays": {
+          "default": 30,
+          "description": "After a pull request was closed without merging, how long before another is opened by itself for the same recipe there.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "declineThreshold": {
+          "default": 0.3,
+          "description": "Auto mode is suspended for a recipe when more than this share of its decided pull requests of the last 30 days were declined.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "declineMinSample": {
+          "default": 10,
+          "description": "How many pull requests must have been decided before the threshold counts.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "maxFiles": {
+          "default": 100,
+          "description": "The most files one fix may change.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "maxChangeSetMb": {
+          "default": 1,
+          "description": "The most content one fix may write, in megabytes.",
+          "type": "number",
+          "minimum": 0.001
+        },
+        "forbiddenPaths": {
+          "default": [],
+          "description": "Globs of paths no fix may touch.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "titlePrefix": {
+          "default": "[lanterna-rubra]",
+          "description": "What the title of every pull request begins with.",
+          "type": "string",
+          "maxLength": 60
+        },
+        "exemptionHelp": {
+          "default": "",
+          "description": "How to ask for an exemption in this organization. Markdown; added to every pull request when it is not empty.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "labels": {
+          "default": true,
+          "description": "Whether pull requests are labelled, with labels that already exist in the repository.",
+          "type": "boolean"
         }
       },
       "additionalProperties": false

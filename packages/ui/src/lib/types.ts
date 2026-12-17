@@ -45,11 +45,11 @@ export interface SignInMethod {
 
 export interface Run {
   id: number;
-  kind: "incremental" | "full" | "rescan" | "recipe";
+  kind: "incremental" | "full" | "rescan" | "recipe" | "fix";
   status: "pending" | "running" | "completed" | "failed" | "skipped";
   trigger: "schedule" | "api" | "startup";
   requestedBy: string | null;
-  params: { repositoryId?: number; recipeId?: string };
+  params: { repositoryId?: number; recipeId?: string; fixAttemptId?: number };
   catalogVersionId: number | null;
   stage: string | null;
   stages: Record<string, { startedAt: string; finishedAt?: string; detail?: Record<string, unknown> }>;
@@ -278,4 +278,70 @@ export interface Connection {
 export interface Attribute {
   name: string;
   values: Array<{ value: string; repositories: number }>;
+}
+
+export type FixState =
+  | "requested"
+  | "generating"
+  | "verified"
+  | "delivering"
+  | "open"
+  | "merged"
+  | "declined"
+  | "obsolete"
+  | "rejected"
+  | "not_needed"
+  | "failed"
+  | "abandoned"
+  | "dry_run";
+
+/** One attempt to fix one recipe in one repository. */
+export interface Fix {
+  id: number;
+  repositoryId: number;
+  repository: string;
+  recipeId: string;
+  state: FixState;
+  reason: string | null;
+  origin: "person" | "auto" | "campaign";
+  requestedBy: string;
+  previewOnly: boolean;
+  runId: number | null;
+  findingId: number | null;
+  baseSha: string | null;
+  changeSetHash: string | null;
+  title: string | null;
+  stats: { files: number; bytes: number; created: number; modified: number; deleted: number } | null;
+  branch: string | null;
+  pullRequest: { number: number; url: string } | null;
+  takenOver: boolean;
+  effect: "fixed" | "none" | null;
+  diffAvailable: boolean;
+  requestedAt: string;
+  generatedAt: string | null;
+  openedAt: string | null;
+  mergedAt: string | null;
+  closedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface FixDiff {
+  id: number;
+  available: boolean;
+  changeSetHash: string | null;
+  baseSha: string | null;
+  files: Array<{ path: string; action: "create" | "modify" | "delete" }>;
+  diff: string;
+}
+
+/** Whether a fix can be asked for, for one recipe in one repository, and what is known of earlier ones. */
+export interface Fixability {
+  repositoryId: number;
+  recipeId: string;
+  canPropose: boolean;
+  canPreview: boolean;
+  refusal: { code: string; reason: string } | null;
+  declinedUntil: string | null;
+  live: Fix | null;
+  last: Fix | null;
 }

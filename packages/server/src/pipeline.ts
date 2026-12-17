@@ -6,6 +6,7 @@ import {
   getRun,
   jobCounts,
   loadCatalogVersion,
+  pruneChangeSets,
   pruneEvaluations,
   type Querier,
   recordStage,
@@ -22,6 +23,7 @@ import type { ConnectionRef, ControlSource, CoreDeps, ProviderKit } from "./deps
 import { type InventoryResult, syncConnection, syncRepository } from "./inventory.ts";
 import { planCatalog } from "./plan.ts";
 import { type PlanResult, planRun } from "./planner.ts";
+import { type RemediateResult, remediateRun } from "./remediate.ts";
 import { type ResolveResult, resolveRun } from "./resolve.ts";
 
 export interface PipelineDeps extends CoreDeps {
@@ -43,7 +45,7 @@ export class RunInterrupted extends Error {
   override readonly name = "RunInterrupted";
 }
 
-export const STAGES = ["catalog", "inventory", "plan", "evaluate", "resolve", "finalize"] as const;
+export const STAGES = ["catalog", "inventory", "plan", "evaluate", "resolve", "remediate", "finalize"] as const;
 export type StageName = (typeof STAGES)[number];
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -122,7 +124,7 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
     // Stage 2 — inventory.
     await stage("inventory", async () => {
       const connections: InventoryResult[] = [];
-      if (run.kind === "rescan") {
+      if (run.kind === "rescan" || run.kind === "fix") {
         const target = await db
           .selectFrom("repository")
           .innerJoin("connection", "connection.id", "repository.connection_id")
@@ -212,9 +214,19 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
       return outcome;
     });
 
+    // Stage 6 — remediation: what became of the open pull requests, and the fixes this run was
+    // asked for. On an installation that only reads it finds that out and does nothing.
+    const remediated = await stage<RemediateResult>("remediate", () =>
+      remediateRun(db, run, config, { checkpoint, pollMs: options.pollMs ?? 1_000, now, log }),
+    );
+    if (remediated.left !== undefined) log.warn("remediation left work under way", { reason: remediated.left });
+
     // Closing stage — health, the day's snapshot, and housekeeping.
     await stage("finalize", async () => {
-      const health = await runHealth(db, run, plan, evaluated as { done: number; dead: number }, resolved);
+      const health = {
+        ...(await runHealth(db, run, plan, evaluated as { done: number; dead: number }, resolved)),
+        remediation: remediated,
+      };
       await updateRun(db, run.id, { health });
       // The snapshot of the run's day; a later run on the same day replaces it.
       const snapshot = await writeSnapshots(db, {
@@ -224,7 +236,8 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
         dimensions: config.rollups.dimensions,
       });
       const pruned = await pruneEvaluations(db, new Date(now().getTime() - config.retention.evaluationDays * 86_400_000));
-      return { evaluationsPruned: pruned, snapshot: { day: today, ...snapshot } };
+      const changeSets = await pruneChangeSets(db, new Date(now().getTime() - config.retention.changeSetDays * 86_400_000));
+      return { evaluationsPruned: pruned, changeSetsPruned: changeSets, snapshot: { day: today, ...snapshot } };
     });
 
     await updateRun(db, run.id, { status: "completed", stage: null, finished_at: now(), error: null });

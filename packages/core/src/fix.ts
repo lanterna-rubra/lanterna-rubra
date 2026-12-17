@@ -1,5 +1,6 @@
 import { type ChangeOperation, type ChangeSet, resolveChangeSet, type ResolvedChanges } from "./changes.ts";
 import { OverlayContent } from "./content/overlay.ts";
+import type { ContentSource } from "./content/types.ts";
 import { createFixContext, type LogEntry } from "./context.ts";
 import { errorMessage } from "./errors.ts";
 import {
@@ -39,16 +40,27 @@ export type FixResult =
 
 export interface FixOptions extends Omit<EvaluateOptions, "select"> {
   recipeId: string;
+  /** Called when the check has failed and the recipe's fix is about to run. */
+  onFixing?: (recipeId: string) => void;
 }
 
 /**
- * Produce a verified fix for one recipe.
- *
- * The fix is always generated against the given content, and it is only returned when the check —
- * and everything the check depends on — passes with the change set laid over that content. Nothing
- * is ever written; applying the change set is the caller's business.
+ * What came of asking a recipe for its fix, before anything about it was checked. The title,
+ * the body and the operations are the recipe's word and nothing more: in a sandbox they cross
+ * to the worker as they are, and it is `verifyFix` that decides what they are worth.
  */
-export async function generateFix(options: FixOptions): Promise<FixResult> {
+export type ProducedFix =
+  | { status: "produced"; recipeId: string; outcome: RecipeOutcome; title: unknown; body: unknown; operations: unknown; logs: LogEntry[] }
+  | { status: "not_failing"; recipeId: string; outcome: RecipeOutcome }
+  | { status: "no_fix"; recipeId: string; outcome: RecipeOutcome }
+  | { status: "skipped"; recipeId: string; skipped: SkippedRecipe }
+  | { status: "threw"; recipeId: string; outcome: RecipeOutcome; reason: string; logs: LogEntry[] };
+
+/**
+ * Evaluate a recipe and, only if it fails, run its fix. The fix can record operations and
+ * nothing else: it writes nowhere.
+ */
+export async function produceFix(options: FixOptions): Promise<ProducedFix> {
   const { recipeId } = options;
   const recipe = options.recipes.find((candidate) => candidate.id === recipeId);
   if (!recipe) throw new Error(`Unknown recipe "${recipeId}"`);
@@ -61,52 +73,85 @@ export async function generateFix(options: FixOptions): Promise<FixResult> {
   if (typeof recipe.fix !== "function") return { status: "no_fix", recipeId, outcome };
 
   const logs: LogEntry[] = [];
-  const reject = (reason: string): FixResult => ({ status: "rejected", recipeId, reason, outcome, logs });
-
   const payload = payloads.get(recipeId);
   const failure = results.get(recipeId) as FailResult | undefined;
-  if (!payload || !failure) return reject("internal error: the failing result is missing");
+  if (!payload || !failure) return { status: "threw", recipeId, outcome, reason: "internal error: the failing result is missing", logs };
 
-  // 1. Run the recipe's fix. It can only record operations; it cannot write anything.
   const operations: ChangeOperation[] = [];
-  const transport = makeTransport(options.transport, hostFor(recipe, options));
+  const transport = options.transportFor?.(recipe) ?? makeTransport(options.transport, hostFor(recipe, options));
   const ctx = createFixContext(payload, transport, logs, recipe.dependsOn, operations);
+  options.onFixing?.(recipeId);
   let description: FixDescription;
   try {
     description = await recipe.fix(ctx, failure);
   } catch (error) {
-    return reject(`The fix threw: ${errorMessage(error)}`);
+    return { status: "threw", recipeId, outcome, reason: `The fix threw: ${errorMessage(error)}`, logs };
   }
-  if (options.transport === "loopback") description = roundTrip(description);
-  if (
-    typeof description?.title !== "string" ||
-    description.title.trim() === "" ||
-    typeof description.body !== "string" ||
-    description.body.trim() === ""
-  ) {
-    return reject("The fix must return a non-empty title and body for its pull request");
-  }
+  return { status: "produced", recipeId, outcome, title: description?.title, body: description?.body, operations, logs };
+}
 
-  // 2. Validate the change set and compute its net effect.
-  const changeSet: ChangeSet = options.transport === "loopback" ? roundTrip({ operations }) : { operations };
+/** What a change set may not be, beyond what `resolveChangeSet` refuses on its own. */
+export interface ChangeSetLimits {
+  /** The most files a change set may touch. */
+  maxFiles?: number;
+  /** The most content it may write, in bytes of UTF-8. */
+  maxBytes?: number;
+  /** Why a path may not be touched, or undefined when it may. */
+  forbidden?(path: string): string | undefined;
+}
+
+export interface VerifyFixOptions {
+  recipeId: string;
+  /** Everything the recipe depends on, directly or not. */
+  dependencies: readonly string[];
+  /** The content the fix was produced against. */
+  content: ContentSource;
+  title: unknown;
+  body: unknown;
+  operations: unknown;
+  /** Evaluate the recipe and what it depends on over the given content. */
+  evaluate(content: ContentSource): Promise<readonly RecipeOutcome[]>;
+  limits?: ChangeSetLimits;
+}
+
+export type VerifiedFix =
+  { ok: true; title: string; body: string; changeSet: ChangeSet; changes: ResolvedChanges } | { ok: false; reason: string };
+
+/**
+ * Decide whether what a fix produced may be used: a title and a body, a valid change set within
+ * the limits, and — with it laid over the content — a check that passes together with
+ * everything it depends on. A fix cannot succeed by breaking the recipe it is built on.
+ */
+export async function verifyFix(options: VerifyFixOptions): Promise<VerifiedFix> {
+  const { recipeId, title, body } = options;
+  const reject = (reason: string): VerifiedFix => ({ ok: false, reason });
+  if (typeof title !== "string" || title.trim() === "" || typeof body !== "string" || body.trim() === "")
+    return reject("The fix must return a non-empty title and body for its pull request");
+
+  const changeSet = { operations: options.operations } as ChangeSet;
   let changes: ResolvedChanges;
   try {
     changes = await resolveChangeSet(options.content, changeSet);
   } catch (error) {
     return reject(errorMessage(error));
   }
+  const limits = options.limits ?? {};
+  if (limits.maxFiles !== undefined && changes.size > limits.maxFiles)
+    return reject(`The fix changes ${changes.size} files; the limit is ${limits.maxFiles}`);
+  let bytes = 0;
+  for (const [path, content] of changes) {
+    const why = limits.forbidden?.(path);
+    if (why !== undefined) return reject(`The fix touches ${path}: ${why}`);
+    if (content !== null) bytes += Buffer.byteLength(content);
+  }
+  if (limits.maxBytes !== undefined && bytes > limits.maxBytes)
+    return reject(`The fix writes ${bytes} bytes; the limit is ${limits.maxBytes}`);
 
-  // 3. Verify: with the change set laid over the content, the check and all of its dependencies
-  //    must pass. A fix cannot succeed by breaking the recipe it depends on.
-  const verification = await evaluateRepository({
-    ...options,
-    content: new OverlayContent(options.content, changes),
-    select: [recipeId],
-  });
+  const verification = await options.evaluate(new OverlayContent(options.content, changes));
   // Dependencies first, so that the root cause is what gets reported.
-  const toVerify = [...dependencyClosure(options.recipes, [recipeId])].filter((id) => id !== recipeId).sort();
+  const toVerify = [...options.dependencies].filter((id) => id !== recipeId).sort();
   for (const id of [...toVerify, recipeId]) {
-    const verified = verification.outcomes.find((entry) => entry.recipeId === id);
+    const verified = verification.find((entry) => entry.recipeId === id);
     if (verified?.status !== "pass") {
       const detail = verified?.message ?? verified?.error?.message;
       const subject = id === recipeId ? "the check" : `its dependency "${id}"`;
@@ -115,6 +160,44 @@ export async function generateFix(options: FixOptions): Promise<FixResult> {
       );
     }
   }
+  return { ok: true, title, body, changeSet, changes };
+}
 
-  return { status: "fixed", recipeId, title: description.title, body: description.body, changeSet, changes, outcome, logs };
+/**
+ * Produce a verified fix for one recipe.
+ *
+ * The fix is always generated against the given content, and it is only returned when the check —
+ * and everything the check depends on — passes with the change set laid over that content. Nothing
+ * is ever written; applying the change set is the caller's business.
+ */
+export async function generateFix(options: FixOptions & { limits?: ChangeSetLimits }): Promise<FixResult> {
+  const { recipeId } = options;
+  const produced = await produceFix(options);
+  if (produced.status === "skipped" || produced.status === "not_failing" || produced.status === "no_fix") return produced;
+  const { outcome, logs } = produced;
+  if (produced.status === "threw") return { status: "rejected", recipeId, reason: produced.reason, outcome, logs };
+
+  const loopback = options.transport === "loopback";
+  const description = loopback ? roundTrip({ title: produced.title, body: produced.body }) : produced;
+  const verified = await verifyFix({
+    recipeId,
+    dependencies: [...dependencyClosure(options.recipes, [recipeId])],
+    content: options.content,
+    title: description.title,
+    body: description.body,
+    operations: loopback ? roundTrip(produced.operations) : produced.operations,
+    evaluate: async (content) => (await evaluateRepository({ ...options, content, select: [recipeId] })).outcomes,
+    ...(options.limits ? { limits: options.limits } : {}),
+  });
+  if (!verified.ok) return { status: "rejected", recipeId, reason: verified.reason, outcome, logs };
+  return {
+    status: "fixed",
+    recipeId,
+    title: verified.title,
+    body: verified.body,
+    changeSet: verified.changeSet,
+    changes: verified.changes,
+    outcome,
+    logs,
+  };
 }

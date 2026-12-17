@@ -1,3 +1,4 @@
+import { sha256Hex } from "./canonical.ts";
 import type { ContentSource } from "./content/types.ts";
 import { ChangeSetError } from "./errors.ts";
 import { normalizeRepoPath } from "./paths.ts";
@@ -72,4 +73,23 @@ export async function resolveChangeSet(base: ContentSource, changeSet: ChangeSet
   }
   if (effective.size === 0) throw new ChangeSetError("The fix leaves the repository content unchanged");
   return new Map([...effective.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
+ * What identifies a change set wherever it is delivered: a hash of its net effect — paths and
+ * the content each ends with — and of nothing else. The commit it was made on, the order of
+ * its operations and the time are not part of it.
+ */
+export function changeSetHash(changes: ResolvedChanges): string {
+  const entries = [...changes.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `sha256:${sha256Hex(JSON.stringify(entries))}`;
+}
+
+/** The name Git gives a file's content: what a provider reports for a file of a commit. */
+export function gitBlobSha(content: string | Uint8Array): string {
+  const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+  const hasher = new Bun.CryptoHasher("sha1");
+  hasher.update(`blob ${bytes.length}\0`);
+  hasher.update(bytes);
+  return hasher.digest("hex");
 }

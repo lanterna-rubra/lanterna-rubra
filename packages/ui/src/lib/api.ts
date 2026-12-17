@@ -20,6 +20,10 @@ export const OPERATIONS = {
   repositoryTrend: { method: "get", path: "/api/v1/repositories/{id}/trend" },
   repositoryBadge: { method: "get", path: "/api/v1/repositories/{id}/badge" },
   rescan: { method: "post", path: "/api/v1/repositories/{id}/rescan" },
+  fixability: { method: "get", path: "/api/v1/repositories/{id}/recipes/{recipeId}/fix" },
+  proposeFix: { method: "post", path: "/api/v1/repositories/{id}/recipes/{recipeId}/fix" },
+  fixes: { method: "get", path: "/api/v1/fixes" },
+  fixDiff: { method: "get", path: "/api/v1/fixes/{id}/diff" },
   recipes: { method: "get", path: "/api/v1/recipes" },
   recipe: { method: "get", path: "/api/v1/recipes/{id}" },
   recipeResults: { method: "get", path: "/api/v1/recipes/{id}/results" },
@@ -58,6 +62,10 @@ export interface Answers {
   repositoryTrend: t.Page<t.RepositoryDay>;
   repositoryBadge: { enabled: boolean; path: string | null };
   rescan: t.Run;
+  fixability: t.Fixability;
+  proposeFix: t.Fix;
+  fixes: t.Page<t.Fix>;
+  fixDiff: t.FixDiff;
   recipes: t.Page<t.Recipe>;
   recipe: t.RecipeDetail;
   recipeResults: t.Page<t.Result>;

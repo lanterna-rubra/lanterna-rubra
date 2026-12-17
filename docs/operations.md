@@ -14,7 +14,7 @@ it. For bringing one up, see [Installation](installation.md); for every setting,
 
 ## What a run does
 
-A run goes through six stages. Each is recorded on the run with when it started and finished
+A run goes through seven stages. Each is recorded on the run with when it started and finished
 and what it did; a run that is interrupted continues from the stage it was in.
 
 | Stage | What happens |
@@ -24,6 +24,7 @@ and what it did; a run that is interrupted continues from the stage it was in.
 | `plan` | For every repository in scope and every recipe, a fingerprint of what the result depends on is compared with the fingerprint of the stored result. Pairs whose fingerprint is unchanged are **carried forward** without any work. The rest become jobs — one per repository. |
 | `evaluate` | Workers take the jobs. A job downloads the repository's default branch at its head commit — only if a stale recipe reads files — evaluates the stale recipes in a separate process, and stores the results. |
 | `resolve` | What the control repo's [policies and exemptions](policies.md) make of the stored results: each result's enforcement, weight and the status that counts; results of recipes that no longer apply are retired; findings are opened and closed; scores are computed. Only repositories with new results are visited — or all of them, when policies, exemptions or scoring changed, or an exemption expired. Nothing is evaluated here. |
+| `remediate` | Only where a connection can be written to, or a fix was asked for: the state of the installation's open pull requests is read and followed — merged, declined, no longer needed, to be updated ([Fixes](fixes.md#what-happens-to-it-afterwards)) — and a fix this run carries is released for delivery and waited for. On a read-only installation it does nothing and says so. |
 | `finalize` | The run's health is computed and stored, and the day's figures are written: every repository's score, every group's, every recipe's compliance. A later run on the same day replaces them. Evaluation records past their retention are removed. |
 
 A result is evaluated again when something it declared to depend on changed: the repository's
@@ -40,6 +41,7 @@ on which nothing changed evaluates nothing and downloads nothing.
 | `full` | The schedule, when the last full run is `schedule.fullRunEveryDays` old; the first run of a new installation; `lr server run --full` | Everything, ignoring fingerprints. Every result that was about to be carried forward is compared with its fresh evaluation; a difference is a **cache inconsistency**. |
 | `rescan` | `lr server rescan <repository>`; `POST /repositories/{id}/rescan` | Every recipe on one repository. |
 | `recipe` | `POST /recipes/{id}/run` | One recipe, and the recipes that depend on it, on every repository. |
+| `fix` | **Propose fix** in the UI; `lr server fix`; `POST /repositories/{id}/recipes/{recipeId}/fix` | One repository, as far as its head moved; then the [fix](fixes.md) that was asked for is generated, checked and delivered. |
 
 One run is in progress at a time. A run that is asked for meanwhile waits. A scheduled run that
 comes due while another is still in progress is recorded as `skipped` and not made up for.
@@ -58,6 +60,7 @@ comes due while another is still in progress is recorded as `skipped` and not ma
 | `scores` | Repositories `scored`, and `unscored` — in scope, with no enforced recipe that passed or failed. |
 | `findings` | Findings `opened` and `closed` by this run, and of those opened, `regressions`. |
 | `exemptions` | Exemptions `defined` in the control repo and `active` today; `begun` and `ended` in this run; and `unmatched` — in effect, and matching no repository in scope. Each of those is a warning in the log. |
+| `remediation` | `mode` (`read-write` when any connection can be written to), whether it was `paused` or in `dryRun`; `reconciled` — pull requests `checked`, and of those `merged`, `declined`, `obsolete` (closed here as no longer needed), `updating`, `abandoned`, `takenOver`, `held`; `settled` — merged fixes after which the finding closed (`fixed`) or did not (`withoutEffect`); `fixes` — the fixes this run carried, by the state they ended in; and `left`, when the run ended with work still under way and why. |
 | `downloads` | Repository archives fetched. |
 | `evaluations` | Evaluation records written, by status. |
 | `confirmed` | In a full run: results that were evaluated again and found as stored. They are marked as verified and leave no evaluation record. |
@@ -102,8 +105,9 @@ with nothing.**
 | `scheduler` | Starts runs and drives them through their stages. Issues repository tokens to workers. | The provider credentials. |
 | `worker` | Evaluates repositories. | Nothing but the database address and the shared secret. |
 | `api` | Serves the REST API. Never talks to the provider, never runs a recipe. | The API tokens. |
+| `remediator` | Everything that concerns a pull request: delivering fixes, reading what became of them, closing and updating them. The only role that writes to repositories. | The provider credentials — or an App of its own, `LR_GITHUB_WRITE_*`. |
 | `migrate` | Brings the database schema up to date, then exits. | |
-| `all` | Scheduler, worker and API in one process; migrates at start-up. | Everything. |
+| `all` | Scheduler, worker, remediator and API in one process; migrates at start-up. | Everything. |
 
 Two deployments are provided in [`deploy/compose`](../deploy/compose):
 
@@ -113,7 +117,9 @@ Two deployments are provided in [`deploy/compose`](../deploy/compose):
   need to reach the scheduler, to ask for tokens.
 
 More than one scheduler may run: one leads, the others stand by and take over within about
-half a minute if it disappears. More than one `api` process may run behind a load balancer.
+half a minute if it disappears. The same holds for the remediator. Without a remediator
+nothing is written: connections are read-only in effect, and say that this is why. It talks to
+the other roles through the database only. The Compose file by roles does not start one yet. More than one `api` process may run behind a load balancer.
 
 Every process answers `GET /healthz` (it is up) and `GET /readyz` (it can reach a database with
 a current schema); `lanterna-rubra healthcheck` asks the latter from inside a container.

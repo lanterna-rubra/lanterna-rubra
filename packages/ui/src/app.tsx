@@ -10,6 +10,7 @@ import { api, can, loadSession, navigate, pathname, queryValue, route, session, 
 import { setTheme, type Theme, theme } from "./theme.ts";
 import { Exemptions } from "./views/exemptions.tsx";
 import { Findings } from "./views/findings.tsx";
+import { FixPage } from "./views/fixes.tsx";
 import { Overview } from "./views/overview.tsx";
 import { RecipePage, Recipes } from "./views/recipes.tsx";
 import { Repositories, RepositoryPage } from "./views/repositories.tsx";
@@ -88,6 +89,10 @@ function Shell() {
   const repositoryId = () => {
     const current = page();
     return current.name === "repository" ? current.id : undefined;
+  };
+  const fix = () => {
+    const current = page();
+    return current.name === "fix" ? current : undefined;
   };
   const recipeId = () => {
     const current = page();
@@ -186,6 +191,7 @@ function Shell() {
                   <Repositories />
                 </Match>
                 <Match when={repositoryId()}>{(id) => <RepositoryPage id={id()} />}</Match>
+                <Match when={fix()}>{(current) => <FixPage repositoryId={current().repositoryId} recipeId={current().recipeId} />}</Match>
                 <Match when={page().name === "recipes"}>
                   <Recipes />
                 </Match>

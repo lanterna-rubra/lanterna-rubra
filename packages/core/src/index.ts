@@ -9,7 +9,7 @@ export {
   type RecipeKind,
   validateCatalog,
 } from "./catalog.ts";
-export { type ChangeOperation, type ChangeSet, type ResolvedChanges, resolveChangeSet } from "./changes.ts";
+export { type ChangeOperation, type ChangeSet, changeSetHash, gitBlobSha, type ResolvedChanges, resolveChangeSet } from "./changes.ts";
 export * from "./content/index.ts";
 export { createCheckContext, createFixContext, type EvaluationPayload, type LogEntry } from "./context.ts";
 export * from "./errors.ts";
@@ -32,7 +32,18 @@ export {
   recipeFingerprintBase,
   repoDescriptorHash,
 } from "./fingerprint.ts";
-export { type FixOptions, type FixResult, generateFix } from "./fix.ts";
+export { type ChangeAction, changeSetDiff, describeChanges, type DescribedChange, unifiedDiff } from "./diff.ts";
+export {
+  type ChangeSetLimits,
+  type FixOptions,
+  type FixResult,
+  generateFix,
+  type ProducedFix,
+  produceFix,
+  type VerifiedFix,
+  verifyFix,
+  type VerifyFixOptions,
+} from "./fix.ts";
 export { type GovernedRepository, type GovernedResult, governOutcomes } from "./govern.ts";
 export { CatalogError, dependencyClosure, findCycle, topologicalOrder } from "./graph.ts";
 export { createHost, type HostOptions, hostAllowed, type OrgDirectory } from "./host.ts";

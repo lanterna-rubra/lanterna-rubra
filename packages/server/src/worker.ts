@@ -5,11 +5,16 @@ import { join } from "node:path";
 import {
   calendarDay,
   canCarryForward,
+  chainTemplates,
+  changeSetDiff,
+  changeSetHash,
   type ContentSource,
   type ContextTransport,
   createHost,
+  describeChanges,
   DirectoryContent,
   type ErrorKind,
+  mapTemplates,
   MemoryContent,
   type NormalizedSettings,
   ProviderError,
@@ -21,14 +26,22 @@ import {
   type SandboxJob,
   type SandboxProcess,
   type Status,
+  type TemplateSource,
   type TrustedRecipeInfo,
+  verifyFix,
 } from "@lanterna-rubra/core";
 import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
+import { standardTemplates } from "@lanterna-rubra/standard-catalog";
 import {
   buryJob,
+  claimFix,
   claimJob,
   completeJob,
+  effectiveMode,
+  extendFixLease,
   extendLease,
+  finishFix,
+  type FixAttemptRow,
   getRun,
   heartbeat,
   type JobRow,
@@ -36,15 +49,18 @@ import {
   loadStates,
   pauseConnection,
   recordRecipeStats,
+  releaseFix,
   releaseJob,
   removeWorker,
   type ResultWrite,
+  type StoredChange,
   suspendedRecipes,
   writeResults,
 } from "@lanterna-rubra/store";
 
 import { BrokerRefusedError, PACED } from "./broker.ts";
 import type { CoreDeps, ProviderKit, TokenBroker } from "./deps.ts";
+import { changeSetLimits, whyNotFixable } from "./fixes.ts";
 import { type IsolationLevel, type SandboxLauncher, spawnSandbox, verifyIsolation } from "./isolation.ts";
 import { ALL_INPUTS, closureOf, dependentsOf, fingerprints, govern, type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
 import { ENGINE_VERSION } from "./version.ts";
@@ -74,6 +90,8 @@ interface LoadedCatalog {
   plan: PlanCatalog;
   config: Configuration;
   trusted: Map<string, TrustedRecipeInfo>;
+  /** What a fix renders: the control repo's templates, and behind them the standard ones. */
+  templates: TemplateSource;
 }
 
 /** Errors a recipe is responsible for. Only these count toward its circuit breaker. */
@@ -104,6 +122,8 @@ export class Worker {
   private beat: ReturnType<typeof setInterval> | undefined;
   /** Jobs this worker finished, for tests and logs. */
   completed = 0;
+  /** Fixes this worker generated or gave a verdict on. */
+  fixes = 0;
 
   constructor(
     private readonly deps: WorkerDeps,
@@ -161,11 +181,29 @@ export class Worker {
   private async loop(): Promise<void> {
     while (!this.stopping) {
       let job: JobRow | undefined;
+      let fix: FixAttemptRow | undefined;
       try {
-        job = await claimJob(this.deps.db, this.id, this.leaseMs);
+        // A fix is one repository and somebody is waiting for it: it does not queue behind a night's scan.
+        fix = await claimFix(this.deps.db, this.id, this.leaseMs);
+        if (!fix) job = await claimJob(this.deps.db, this.id, this.leaseMs);
       } catch (error) {
         // The database being away for a moment is not a reason to stop.
         this.deps.log.warn("could not ask for a job", { worker: this.id, error: (error as Error).message });
+      }
+      if (fix) {
+        this.active++;
+        try {
+          await this.processFix(fix);
+        } catch (error) {
+          if (this.killed || error instanceof LeaseLostError || error instanceof BrokerRefusedError) continue;
+          this.deps.log.error("fix failed unexpectedly", { worker: this.id, fix: fix.id, error: (error as Error).message });
+          await releaseFix(this.deps.db, fix.id, this.id, { delayMs: this.backoff(fix.attempts), error: (error as Error).message }).catch(
+            () => {},
+          );
+        } finally {
+          this.active--;
+        }
+        continue;
       }
       if (!job) {
         await sleep(this.pollMs * (0.75 + Math.random() * 0.5));
@@ -210,7 +248,8 @@ export class Worker {
           if (recipe.manifest.docsUrl !== undefined) info.docsUrl = recipe.manifest.docsUrl;
           trusted.set(recipe.id, info);
         }
-        return { plan, config: configurationDocument.parse(version.config), trusted };
+        const templates = chainTemplates(mapTemplates(version.templates), mapTemplates({ ...standardTemplates }));
+        return { plan, config: configurationDocument.parse(version.config), trusted, templates };
       })();
       this.catalogs.set(id, loaded);
       loaded.catch(() => this.catalogs.delete(id));
@@ -488,6 +527,276 @@ export class Worker {
         });
       }
       jobLog.debug("job finished", summary);
+    } finally {
+      clearInterval(keeper);
+      for (const child of mine) {
+        child.kill();
+        this.children.delete(child);
+      }
+      if (workspace !== undefined) await rm(workspace, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Generate one fix: fetch the repository at its head, run the check and — only if it still
+   * fails — the recipe's fix in a sandbox, and decide here, outside the sandbox, whether what
+   * came back may be used. Nothing is written anywhere but the attempt's own row; a worker
+   * holds a token that reads, and delivery is somebody else's.
+   */
+  private async processFix(attempt: FixAttemptRow): Promise<void> {
+    const { db } = this.deps;
+    const recipeId = attempt.recipe_id;
+    const log = this.deps.log.child({ worker: this.id, fix: attempt.id, recipe: recipeId });
+    const now = () => this.options.now?.() ?? new Date();
+    const end = async (
+      state: "rejected" | "not_needed" | "failed",
+      reason: string,
+      extra: { catalogVersionId?: number; baseSha?: string | null } = {},
+    ): Promise<void> => {
+      const done = await finishFix(
+        db,
+        attempt.id,
+        this.id,
+        { state, cause: `generation ended: ${state}`, reason: redactText(reason), ...extra },
+        now(),
+      );
+      if (!done) throw new LeaseLostError();
+      this.fixes++;
+      log.info("fix not produced", { state, reason });
+    };
+
+    const run = attempt.run_id === null ? undefined : await getRun(db, attempt.run_id);
+    if (!run || run.catalog_version_id === null || run.clock === null)
+      return end("failed", "The run that was to carry this fix has no catalog version.");
+    const catalogVersionId = run.catalog_version_id;
+    const { plan, config, trusted, templates } = await this.catalog(catalogVersionId);
+    const limits = config.execution;
+    const repository = await db.selectFrom("repository").selectAll().where("id", "=", attempt.repository_id).executeTakeFirst();
+    const connection = await db.selectFrom("connection").selectAll().where("id", "=", attempt.connection_id).executeTakeFirst();
+    if (!repository || !connection || repository.deleted_at !== null)
+      return end("failed", "The repository is no longer in the inventory.", { catalogVersionId });
+    const headSha = repository.head_sha;
+    const known = { catalogVersionId, baseSha: headSha };
+    if (headSha === null) return end("failed", "The repository has no commits: there is nothing to open a pull request against.", known);
+    if (repository.archived) return end("failed", "The repository is archived: it cannot be written to.", known);
+    if (attempt.attempts > limits.maxAttempts)
+      return end("failed", `Generating the fix was started ${attempt.attempts - 1} times without finishing; it was given up.`, known);
+    if (limits.isolation === "sandbox" && this.options.isolation !== "sandbox")
+      return end(
+        "failed",
+        `The control repo requires isolation level "sandbox" (execution.isolation); this worker runs at "${this.options.isolation}".`,
+        known,
+      );
+
+    const repo = repoInfoFromRow(connection.provider, repository, headSha);
+    const resolved = plan.resolve(repo);
+    const refusal = whyNotFixable(plan, resolved, recipeId);
+    if (refusal) return end("failed", refusal.reason, known);
+
+    let leaseLost = false;
+    const keeper = setInterval(
+      () => {
+        extendFixLease(db, attempt.id, this.id, this.leaseMs)
+          .then((held) => {
+            if (!held) leaseLost = true;
+          })
+          .catch(() => {});
+      },
+      Math.max(250, this.leaseMs / 3),
+    );
+    let workspace: string | undefined;
+    const mine = new Set<SandboxProcess>();
+    try {
+      let executables: ReadonlySet<string> = new Set();
+      let unwritten = new Map<string, string>();
+      let content: ContentSource;
+      try {
+        const token = await this.deps.broker.tokenFor({ id: attempt.id, workerId: this.id, kind: "fix" });
+        workspace = await mkdtemp(join(this.deps.workDir, `fix-${attempt.id}-`));
+        const materialized = await this.deps.kit.fetchContent(
+          { id: connection.id, provider: connection.provider, organization: connection.organization, apiUrl: connection.api_url },
+          {
+            fullName: repository.full_name,
+            sha: headSha,
+            directory: workspace,
+            token: token.token,
+            limits: { maxBytes: limits.maxArchiveMb * MB },
+          },
+        );
+        executables = new Set(materialized.executables ?? []);
+        unwritten = new Map(materialized.skipped.map((entry) => [entry.path, entry.reason]));
+        content = new DirectoryContent(workspace, { enumerate: "walk" });
+      } catch (error) {
+        if (error instanceof BrokerRefusedError) throw error;
+        if (error instanceof RateLimitedError) {
+          await pauseConnection(db, connection.id, error.resetAt);
+          await releaseFix(db, attempt.id, this.id, {
+            delayMs: Math.max(1_000, error.resetAt.getTime() - Date.now()),
+            error: error.message,
+            refund: true,
+          });
+          return;
+        }
+        const message = (error as Error).message;
+        if ((!(error instanceof ProviderError) || error.transient) && attempt.attempts < limits.maxAttempts) {
+          await releaseFix(db, attempt.id, this.id, { delayMs: this.backoff(attempt.attempts), error: message });
+          log.warn("content could not be fetched; the fix will be tried again", { attempt: attempt.attempts, error: message });
+          return;
+        }
+        return end("failed", `The content of ${repository.full_name}@${headSha} could not be fetched: ${message}`, known);
+      }
+
+      const recipes = closureOf(plan, [recipeId]);
+      const sandbox = (over: ContentSource, fix: boolean) => {
+        const transports = new Map<string, ContextTransport>();
+        const job: SandboxJob = {
+          repo,
+          recipes: recipes.map((recipe) =>
+            recipe.stored.source === undefined
+              ? { id: recipe.id, kind: recipe.stored.kind }
+              : { id: recipe.id, kind: recipe.stored.kind, source: recipe.stored.source },
+          ),
+          // Verifying asks about the recipe and everything it is built on: a fix may not break either.
+          select: fix ? [recipeId] : recipes.map((recipe) => recipe.id),
+          params: resolved.params,
+          known: {},
+          now: (run.clock as Date).toISOString(),
+          timeoutMs: limits.recipeTimeoutSeconds * 1000,
+          inputs: ALL_INPUTS,
+          ...(fix ? { fix: recipeId } : {}),
+        };
+        return runInSandbox({
+          job,
+          spawn: async () => {
+            if (leaseLost || this.killed) throw new LeaseLostError("the fix is no longer this worker's");
+            const child = this.options.spawn ? await this.options.spawn() : spawnSandbox(this.launcher as SandboxLauncher);
+            this.children.add(child);
+            mine.add(child);
+            return child;
+          },
+          transportFor: (id) => {
+            let transport = transports.get(id);
+            if (!transport) {
+              transport = createHost({
+                content: over,
+                settings: repository.settings as unknown as NormalizedSettings,
+                ...(connection.directory ? { org: connection.directory } : {}),
+                network: plan.byId.get(id)?.manifest.network ?? [],
+                networkEnabled: true,
+                templates,
+              });
+              transports.set(id, transport);
+            }
+            return transport;
+          },
+          recipes: trusted,
+          recipeTimeoutMs: limits.recipeTimeoutSeconds * 1000 + 2_000,
+          jobTimeoutMs: limits.jobTimeoutSeconds * 1000,
+          memoryLimitBytes: limits.memoryLimitMb * MB,
+        });
+      };
+      /** The sandbox as a whole did not work. Ours, not the recipe's: try again, a few times. */
+      const again = async (failure: string): Promise<void> => {
+        if (attempt.attempts < limits.maxAttempts) {
+          await releaseFix(db, attempt.id, this.id, { delayMs: this.backoff(attempt.attempts), error: failure });
+          log.warn("the sandbox failed; the fix will be tried again", { attempt: attempt.attempts, error: failure });
+          return;
+        }
+        return end("failed", failure, known);
+      };
+
+      const first = await sandbox(content, true);
+      if (this.killed || leaseLost) throw new LeaseLostError();
+      if (first.failure !== undefined) return again(first.failure);
+      const outcome = first.outcomes.map(redactOutcome).find((item) => item.recipeId === recipeId);
+      if (first.fixFailure !== undefined) return end("rejected", first.fixFailure, known);
+      const produced = first.fix;
+      if (!produced || produced.recipeId !== recipeId || produced.status === "skipped") {
+        const why = first.skipped.find((item) => item.recipeId === recipeId)?.reason ?? produced?.reason;
+        return end("failed", `The check of "${recipeId}" could not be evaluated${why ? `: ${why}` : "."}`, known);
+      }
+      if (produced.status === "not_failing") {
+        if (outcome?.status === "error")
+          return end("failed", `The check did not run: ${outcome.error?.message ?? "it ended in an error"}`, known);
+        return end(
+          "not_needed",
+          `The check reports ${outcome?.status ?? "no failure"} at ${headSha.slice(0, 7)}: there is nothing to fix.`,
+          known,
+        );
+      }
+      if (produced.status === "no_fix") return end("failed", `The recipe "${recipeId}" has no fix.`, known);
+      if (produced.status === "threw") return end("rejected", produced.reason ?? "The fix threw.", known);
+
+      // From here on everything is checked on this side: the sandbox's word counts for nothing.
+      const allowWorkflows = effectiveMode(connection, true).workflows;
+      let sandboxFailure: string | undefined;
+      const verified = await verifyFix({
+        recipeId,
+        dependencies: recipes.map((recipe) => recipe.id),
+        content,
+        title: produced.title,
+        body: produced.body,
+        operations: produced.operations,
+        limits: changeSetLimits(config.remediation, allowWorkflows),
+        evaluate: async (over) => {
+          const second = await sandbox(over, false);
+          sandboxFailure = second.failure;
+          return second.outcomes;
+        },
+      });
+      if (this.killed || leaseLost) throw new LeaseLostError();
+      if (sandboxFailure !== undefined) return again(sandboxFailure);
+      if (!verified.ok) return end("rejected", verified.reason, known);
+      if (verified.changes.size === 0) return end("rejected", "The fix changes nothing.", known);
+      for (const path of verified.changes.keys()) {
+        const why = unwritten.get(path);
+        // What stands there is a link or something stranger. A fix made without seeing it does not replace it.
+        if (why !== undefined)
+          return end("rejected", `The fix touches ${path}, which is not an ordinary file in the repository (${why}).`, known);
+      }
+
+      const described = await describeChanges(verified.changes, async (path) => ((await content.has(path)) ? content.read(path) : null));
+      const files: StoredChange[] = described.map((change) => ({
+        path: change.path,
+        content: change.after,
+        action: change.action,
+        mode: executables.has(change.path) ? "100755" : "100644",
+      }));
+      const dryRun = attempt.preview_only || config.remediation.dryRun;
+      const recipe = plan.byId.get(recipeId);
+      const done = await finishFix(
+        db,
+        attempt.id,
+        this.id,
+        {
+          state: dryRun ? "dry_run" : "verified",
+          cause: dryRun ? "verified; not delivered" : "verified",
+          ...(dryRun
+            ? {
+                reason: attempt.preview_only
+                  ? "Only the change was asked for: nothing is delivered."
+                  : "remediation.dryRun is on: nothing is delivered.",
+              }
+            : {}),
+          fix: {
+            catalogVersionId,
+            recipeDigest: recipe?.digest ?? "",
+            recipeVersion: recipe?.manifest.version ?? "",
+            baseSha: headSha,
+            hash: changeSetHash(verified.changes),
+            files,
+            diff: changeSetDiff(described),
+            title: redactText(verified.title),
+            body: redactText(verified.body),
+            ...(outcome?.message === undefined ? {} : { message: outcome.message }),
+            evidence: outcome?.evidence ?? [],
+          },
+        },
+        now(),
+      );
+      if (!done) throw new LeaseLostError();
+      this.fixes++;
+      log.info("fix verified", { repository: repository.full_name, files: files.length, delivered: !dryRun });
     } finally {
       clearInterval(keeper);
       for (const child of mine) {

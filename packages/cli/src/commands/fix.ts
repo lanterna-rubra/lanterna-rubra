@@ -1,8 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { type FixResult, generateFix, type ResolvedChanges } from "@lanterna-rubra/core";
-import { createTwoFilesPatch } from "diff";
+import { changeSetDiff, describeChanges, type FixResult, generateFix } from "@lanterna-rubra/core";
 
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
 import { isRemoteReference } from "../remote.ts";
@@ -14,29 +13,6 @@ export interface FixFlags extends TargetFlags {
   apply?: boolean;
   force?: boolean;
   format?: string;
-}
-
-type Action = "create" | "modify" | "delete";
-
-async function describeChanges(changes: ResolvedChanges, read: (path: string) => Promise<string | null>) {
-  const out: Array<{ path: string; action: Action; before: string | null; after: string | null }> = [];
-  for (const [path, after] of changes) {
-    const before = await read(path);
-    out.push({ path, action: after === null ? "delete" : before === null ? "create" : "modify", before, after });
-  }
-  return out;
-}
-
-function unifiedDiff(change: { path: string; before: string | null; after: string | null }): string {
-  return createTwoFilesPatch(
-    change.before === null ? "/dev/null" : `a/${change.path}`,
-    change.after === null ? "/dev/null" : `b/${change.path}`,
-    change.before ?? "",
-    change.after ?? "",
-    undefined,
-    undefined,
-    { context: 3 },
-  ).replace(/^=+\n/, "");
 }
 
 /** Paths among `paths` that have uncommitted changes. Empty when the directory is not a Git work tree. */
@@ -104,7 +80,7 @@ async function fixPrepared(flags: FixFlags, io: Io, { repoPath, workspace, optio
   const changes = await describeChanges(result.changes, async (path) =>
     (await options.content.has(path)) ? options.content.read(path) : null,
   );
-  const diff = changes.map(unifiedDiff).join("");
+  const diff = changeSetDiff(changes);
 
   if (apply && !flags.force) {
     const dirty = dirtyPaths(

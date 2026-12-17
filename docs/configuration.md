@@ -21,6 +21,9 @@ value — the way container platforms mount secrets.
 | `LR_GITHUB_PRIVATE_KEY` *(secret)* | `all`, `scheduler` | The App's private key, in PEM. |
 | `LR_GITHUB_INSTALLATION_ID` | `all`, `scheduler` | Optional. Skips looking the installation up. |
 | `LR_GITHUB_TOKEN` *(secret)* | `all`, `scheduler` | A token to use instead of an App. For trials. |
+| `LR_GITHUB_WRITE_APP_ID` | `all`, `remediator` | Optional. A second GitHub App, used for writing alone: with it, the key that can open pull requests is on the remediator's machine and nowhere else. Without it the remediator writes as the App above. |
+| `LR_GITHUB_WRITE_PRIVATE_KEY` *(secret)* | `all`, `remediator` | The private key of that App, in PEM. |
+| `LR_GITHUB_WRITE_INSTALLATION_ID` | `all`, `remediator` | Optional. Skips looking its installation up. |
 | `LR_GITHUB_API_URL` | any | Overrides the GitHub API address for every connection. For testing against a stand-in; a GitHub Enterprise Server is named per connection in `lanterna-rubra.yml`. |
 | `LR_API_TOKENS` *(secret)* | `all`, `api` | **Required.** The tokens the API accepts: `name:token`, separated by commas or line breaks. Each token has at least 16 characters. The name appears in the audit log. |
 | `LR_PUBLIC_URL` | `all`, `api` | The address people reach the server at, without a path: `https://lanterna.example.com`. **Required** for sign-in through GitHub. Behind a proxy it is also what tells the server which origin its own pages have. |
@@ -62,6 +65,9 @@ connections:
     provider: github
     organization: your-organization
     # apiUrl: https://github.example.com/api/v3     # GitHub Enterprise Server
+    # mode: read-write             # let the engine open pull requests here; the default is
+                                   # read-only, and nothing is ever written
+    # allowWorkflows: true         # let a fix change files under .github/workflows/
 
 # When the nightly run starts.
 schedule:
@@ -91,6 +97,27 @@ execution:
 
 retention:
   evaluationDays: 90               # how long evaluation records (durations, logs) are kept
+  changeSetDays: 30                # how long the content of a fix is kept after the fix
+                                   # ended; its hash is kept for good
+
+# Fixes: pull requests the engine opens. Nothing here matters on a read-only connection.
+remediation:
+  paused: false                    # true stops every write to every repository, at once
+  dryRun: false                    # generate and verify fixes, show their diffs, deliver nothing
+  maxOpenPerRepository: 3          # open pull requests of the engine's in one repository
+  maxNewPerRun: 50                 # new pull requests one run may open by itself
+  maxNewPerRecipePerRun: 20        # ... and for one recipe
+  declineCooldownDays: 30          # after a pull request was closed without merging, how
+                                   # long nothing is proposed for that finding by itself
+  declineThreshold: 0.3            # a recipe whose pull requests are declined more often
+  declineMinSample: 10             # than this, after at least this many, stops opening them
+  maxFiles: 100                    # the most files one fix may change
+  maxChangeSetMb: 1                # the most content one fix may write
+  forbiddenPaths: []               # globs of paths no fix may touch
+  titlePrefix: "[lanterna-rubra]"  # what the title of every pull request begins with
+  exemptionHelp: ""                # your own words, in every pull request, on how to ask
+                                   # for an exemption instead
+  labels: true                     # label pull requests, with labels the repository has
 
 circuitBreaker:
   errorRatio: 0.2                  # a recipe erroring on more than this share of its
@@ -133,6 +160,14 @@ Notes:
   `topics` and `languages`. A repository with several values counts under each. Only the listed
   attributes are kept: a group score for every topic of every repository, every day, is rarely
   what anyone asked for.
+- **`connections[].mode`** is one of two things that must both hold before anything is written:
+  the connection says `read-write` here, *and* the GitHub App's installation was granted
+  *Contents* and *Pull requests* at *Read and write*. `GET /api/v1/remediation` says, per
+  connection, which mode is in effect and what is missing. A personal token in place of an App
+  never writes. See [Fixes](fixes.md).
+- **`remediation.maxNewPerRun`, `maxNewPerRecipePerRun`, `declineThreshold` and
+  `declineMinSample`** limit what the engine opens by itself. This version opens a pull request
+  only when a person asks for one, so they have nothing to limit yet.
 - **A change to `schedule`** is read when a run builds the catalog version that contains it, so
   it applies from the run after the one that picks it up.
 - **A repository that is excluded** stays in the inventory, marked with the reason. It is not

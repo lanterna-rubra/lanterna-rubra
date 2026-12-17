@@ -8,14 +8,16 @@ export interface TarEntry {
   /** File content. Absent for directories and links. */
   content?: string | Uint8Array;
   type?: "file" | "directory" | "symlink" | "hardlink" | "fifo";
+  /** Whether a file is executable. */
+  executable?: boolean;
   linkTarget?: string;
 }
 
-function header(name: string, size: number, type: string, linkTarget = ""): Uint8Array {
+function header(name: string, size: number, type: string, linkTarget = "", mode = "0000644"): Uint8Array {
   const block = new Uint8Array(BLOCK);
   const put = (text: string, offset: number, length: number) => block.set(encoder.encode(text).subarray(0, length), offset);
   put(name, 0, 100);
-  put("0000644\0", 100, 8);
+  put(`${mode}\0`, 100, 8);
   put("0000000\0", 108, 8);
   put("0000000\0", 116, 8);
   put(`${size.toString(8).padStart(11, "0")}\0`, 124, 12);
@@ -62,7 +64,7 @@ export function tarGz(entries: TarEntry[], options: { globalComment?: string } =
       parts.push(header("PaxHeader", pax.length, "x"), ...padded(pax));
       name = name.slice(0, 100);
     }
-    parts.push(header(name, data.length, type, entry.linkTarget), ...padded(data));
+    parts.push(header(name, data.length, type, entry.linkTarget, entry.executable ? "0000755" : "0000644"), ...padded(data));
   }
   parts.push(new Uint8Array(BLOCK * 2));
   const total = parts.reduce((sum, part) => sum + part.length, 0);

@@ -21,6 +21,9 @@ describe("skeleton", () => {
       "server run",
       "server rescan",
       "server results",
+      "server fix",
+      "server fixes",
+      "server remediation",
     ]) {
       expect(help.stdout).toContain(`  ${command}`);
       const own = await lr([...command.split(" "), "--help"], cwd);

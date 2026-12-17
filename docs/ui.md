@@ -72,6 +72,7 @@ has each run with its stages and counts, and the error of one that failed
 | **A group** `/groups/<dimension>/<value>` | The overview for one group — a team, a tier — and its repositories, lowest score first. |
 | **Repositories** `/repositories` | Every repository in scope, lowest score first; by name, grade and visibility. |
 | **A repository** `/repositories/<id>` | Its score and why: every recipe a policy applies to it, with status, enforcement and the policy that decided it, the message, the evidence, and since when; the exemptions in effect; the policies that match. **Rescan** evaluates it now. |
+| **A fix** `/repositories/<id>/fixes/<recipe>` | Reached from **Fix…** on a failing recipe that comes with a [fix](fixes.md): whether a pull request can be proposed now, and why not when it cannot; **Propose fix** and **Show the change first**; the fix under way, followed as it goes, or the latest one — its state, its pull request, and its change as a diff, file by file. A repository's page lists its fixes. |
 | **Recipes** `/recipes` | The catalog, with each recipe's compliance and how many repositories it fails on. |
 | **A recipe** `/recipes/<id>` | What it checks, its compliance over time, where it fails, and how it has been running — how often it ended in an error and how long it takes. **Evaluate everywhere** runs it on every repository now. |
 | **Findings** `/findings` | Every failure of an applied recipe, oldest first; by state, severity, enforcement, age and regressions. The list as filtered can be downloaded as CSV. |
@@ -173,8 +174,10 @@ Its tests run with everything else, under `bun test`:
 
 ## What it does not do
 
-- Nothing about the estate can be changed from the UI except asking for a run. Policies,
-  exemptions and recipes are written in the control repo.
+- Nothing about the estate can be changed from the UI except asking for a run and for a fix.
+  Policies, exemptions and recipes are written in the control repo.
+- Fixes across all repositories, and pausing everything that writes, have no page yet:
+  `lr server fixes` and `lr server remediation` do that.
 - The audit log, the policies as a list, and a repository's settings and attributes are in the
   API and have no page.
 - A recipe's health is computed from the most recent evaluation records the API returns in one

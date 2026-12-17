@@ -51,6 +51,12 @@ serves it:
 | `GET /recipes/{id}/results` | The current result of the recipe on every repository. Filters as for a repository's results. |
 | `GET /recipes/{id}/trend` | The recipe's compliance per day: of the repositories it is applied to — enforced or advisory — the share that pass, with the counts of each apart. `from`, `to`. |
 | `POST /recipes/{id}/run` | Evaluate the recipe, and the recipes that depend on it, on every repository. |
+| `GET /repositories/{id}/recipes/{recipeId}/fix` | Whether a [fix](fixes.md) can be asked for there now, why not when it cannot, the fix under way, and the latest one that ended. |
+| `POST /repositories/{id}/recipes/{recipeId}/fix` | Ask for the fix: one pull request. Body, optional: `{"preview": true}` stops at the checked change and delivers nothing; `{"override": true}` asks although a pull request for the finding was declined and its cool-down still runs. Answered with `202` and the fix; `409` with a code that says why when it cannot be done. |
+| `GET /fixes`, `GET /fixes/{id}` | Fixes and what became of each: state, reason, pull request, and — for one — its files and history. Filters: `state`, `recipe`, `repositoryId`, `olderThanDays`. |
+| `GET /fixes/{id}/diff` | The change of a fix as a unified diff, while its content is stored (`retention.changeSetDays` after it ended). |
+| `GET /remediation` | What may be written: per connection the mode in effect and why, whether writing is paused and by whom, dry-run mode, the limits, and fixes by state. |
+| `POST /remediation/pause`, `POST /remediation/resume` | Stop every write to every repository at once, and let it go on. Body of a pause, optional: `{"reason": "…"}`. |
 | `GET /policies` | The policies of the active catalog version, in the order they are applied. |
 | `GET /exemptions` | Every exemption the server has seen: reason, ticket, end, state, the commit that introduced it, and how many results it covers now. Filters: `state` (`active`, `expiring`, `expired`, `permanent`, `removed`), `recipe`. |
 | `GET /findings` | Periods of failure, across all repositories. Filters: `state` (`open` — the default — `closed`, `all`), `recipe`, `repositoryId`, `severity`, `enforcement`, `regression`, `minAgeDays`, `maxAgeDays`, `attribute=name:value`. |
@@ -204,7 +210,10 @@ Only the first four count against a recipe in the circuit breaker.
 | `results:read` | Results, their history, findings, evaluation records |
 | `scores:read` | Trends, roll-ups, movers, annotations, a repository's badge address |
 | `runs:read` | Runs |
-| `scan:trigger` | Every `POST`: start a run, rescan a repository, run a recipe |
+| `scan:trigger` | Start a run, rescan a repository, run a recipe |
+| `fixes:read` | Fixes and their diffs — a diff is content of a repository — and whether one can be proposed |
+| `fix:propose` | Ask for a fix, or for its change only |
+| `remediation:control` | Pause and resume everything that writes. Reading the state of remediation is `status:read` |
 | `audit:read` | The audit log |
 | `tokens:manage` | Listing, making and revoking API tokens. No managed token can have it. |
 
@@ -234,5 +243,6 @@ A caller is a token or a person who signed in; without an access policy of the i
 own, a person can read everything, start runs and make tokens, and a token can do what it was
 made for. Policies and exemptions are read from the control
 repo and cannot be created through the API. `owners` of a repository is an empty list until an
-installation supplies a way to resolve them. Pull requests arrive with a later milestone
-([specification](SPEC.md)).
+installation supplies a way to resolve them. Of [fixes](fixes.md), one can be asked for by a
+person; opening them by policy, campaigns and previews of a recipe arrive with the rest of
+that milestone ([what is not built yet](fixes.md#what-is-not-built-yet)).

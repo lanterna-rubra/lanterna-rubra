@@ -262,7 +262,11 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   if (options.broker) {
     const { kit, internalToken, pacer } = options.broker;
-    const request = z.object({ jobId: z.number().int().positive(), workerId: z.string().min(1).max(200) });
+    const request = z.object({
+      jobId: z.number().int().positive(),
+      workerId: z.string().min(1).max(200),
+      kind: z.enum(["job", "fix"]).optional(),
+    });
     app.post("/internal/v1/token", async (c) => {
       const presented = bearer(c);
       if (presented === undefined || !sameSecret(presented, internalToken))
@@ -271,7 +275,14 @@ export function createApp(options: AppOptions): Hono<Env> {
       if (!parsed.success) return fail(c, new ApiError(400, "invalid_request", "Expected { jobId, workerId }"));
       try {
         // The answer is a credential: it is returned and never logged.
-        return c.json(await issueToken(options.db, kit, { id: parsed.data.jobId, workerId: parsed.data.workerId }, pacer));
+        return c.json(
+          await issueToken(
+            options.db,
+            kit,
+            { id: parsed.data.jobId, workerId: parsed.data.workerId, ...(parsed.data.kind ? { kind: parsed.data.kind } : {}) },
+            pacer,
+          ),
+        );
       } catch (error) {
         if (error instanceof BrokerRefusedError) return fail(c, new ApiError(403, "forbidden", error.message));
         if (error instanceof RateLimitedError)

@@ -297,3 +297,250 @@ export function serverResultsCommand(flags: ServerFlags, positionals: string[], 
       : EXIT.ok;
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Fixes
+// ---------------------------------------------------------------------------------------------
+
+export interface FixFlags extends ServerFlags {
+  preview?: boolean;
+  override?: boolean;
+  diff?: boolean;
+  state?: string[];
+  recipe?: string;
+  repository?: string;
+  reason?: string;
+}
+
+interface Fix {
+  id: number;
+  repository: string;
+  recipeId: string;
+  state: string;
+  reason: string | null;
+  requestedBy: string;
+  previewOnly: boolean;
+  title: string | null;
+  stats: { files: number; created: number; modified: number; deleted: number } | null;
+  branch: string | null;
+  pullRequest: { number: number; url: string } | null;
+  takenOver: boolean;
+  effect: "fixed" | "none" | null;
+  diffAvailable: boolean;
+  requestedAt: string;
+  files?: Array<{ path: string; action: string }>;
+  events?: Array<{ at: string; from: string | null; to: string; cause: string }>;
+}
+
+/** The states in which a fix is still on its way to a pull request. */
+const ON_ITS_WAY = ["requested", "generating", "verified", "delivering"];
+const FIX_LABEL: Record<string, string> = {
+  requested: "requested",
+  generating: "generating",
+  verified: "verified",
+  delivering: "delivering",
+  open: "open",
+  merged: "merged",
+  declined: "declined",
+  obsolete: "closed",
+  rejected: "REJECTED",
+  not_needed: "not needed",
+  failed: "FAILED",
+  abandoned: "abandoned",
+  dry_run: "change only",
+};
+
+function describeFix(fix: Fix, c: ReturnType<typeof painter>): string[] {
+  const tint = ["rejected", "failed"].includes(fix.state)
+    ? c.red
+    : ["open", "merged"].includes(fix.state)
+      ? c.green
+      : ON_ITS_WAY.includes(fix.state)
+        ? c.yellow
+        : c.gray;
+  const lines = [`fix ${fix.id}  ${c.bold(fix.recipeId)} on ${c.bold(fix.repository)}: ${tint(FIX_LABEL[fix.state] ?? fix.state)}`];
+  if (fix.title) lines.push(`  ${fix.title}`);
+  if (fix.pullRequest)
+    lines.push(`  pull request: ${fix.pullRequest.url}${fix.takenOver ? c.yellow("  (a person has pushed to it: left alone)") : ""}`);
+  if (fix.reason) lines.push(`  ${fix.reason}`);
+  if (fix.effect)
+    lines.push(`  ${fix.effect === "fixed" ? "The recipe passes since it was merged." : "It was merged and the recipe still fails."}`);
+  if (fix.stats) {
+    const parts = [
+      fix.stats.created > 0 ? `${fix.stats.created} added` : "",
+      fix.stats.modified > 0 ? `${fix.stats.modified} changed` : "",
+      fix.stats.deleted > 0 ? `${fix.stats.deleted} deleted` : "",
+    ].filter(Boolean);
+    lines.push(c.dim(`  files: ${parts.join(", ")}${fix.files ? ` — ${fix.files.map((file) => file.path).join(", ")}` : ""}`));
+  }
+  lines.push(c.dim(`  asked for by ${fix.requestedBy} at ${fix.requestedAt}`));
+  return lines;
+}
+
+async function printDiff(call: ReturnType<typeof client>, fix: Fix, io: Io): Promise<void> {
+  const diff = await call<{ available: boolean; diff: string }>(`/fixes/${fix.id}/diff`);
+  if (!diff.available) io.out("The change is no longer stored: only its hash is kept after a while.");
+  else io.out(diff.diff.replace(/\n$/, ""));
+}
+
+/** `lr server fix <owner>/<name> <recipe-id>`: ask for a fix, or only for its change. */
+export function serverFixCommand(flags: FixFlags, positionals: string[], io: Io): Promise<number> {
+  return guarded(io, async () => {
+    const format = formatOf(flags);
+    if (positionals.length !== 2) throw new UsageError("lr server fix needs a repository and a recipe: <owner>/<name> <recipe-id>");
+    const call = client(flags, io);
+    const repository = await findRepository(call, positionals[0] as string);
+    const recipe = positionals[1] as string;
+    const asked = await call<Fix>(`/repositories/${repository.id}/recipes/${encodeURIComponent(recipe)}/fix`, {
+      method: "POST",
+      body: { preview: flags.preview === true, override: flags.override === true },
+    });
+    let fix = asked;
+    // Only the change: there is nothing to show before it was made.
+    if (flags.wait || flags.preview) {
+      while (ON_ITS_WAY.includes(fix.state)) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        fix = await call<Fix>(`/fixes/${fix.id}`);
+      }
+    }
+    if (format === "json") {
+      const diff = flags.preview && fix.diffAvailable ? await call<{ diff: string }>(`/fixes/${fix.id}/diff`) : undefined;
+      io.out(JSON.stringify({ schemaVersion: SCHEMA_VERSION, command: "server fix", fix, ...(diff ? { diff: diff.diff } : {}) }, null, 2));
+    } else {
+      for (const line of describeFix(fix, painter(io.color))) io.out(line);
+      if ((flags.preview || flags.diff) && fix.diffAvailable) {
+        io.out("");
+        await printDiff(call, fix, io);
+      }
+      if (ON_ITS_WAY.includes(fix.state)) io.out(`\nIt is on its way. See how it went with: lr server fixes --id ${fix.id}`);
+    }
+    return ["rejected", "failed"].includes(fix.state) ? EXIT.errors : EXIT.ok;
+  });
+}
+
+/** `lr server fixes`: the fixes a server knows of, or one of them. */
+export function serverFixesCommand(flags: FixFlags & { id?: string }, io: Io): Promise<number> {
+  return guarded(io, async () => {
+    const format = formatOf(flags);
+    const call = client(flags, io);
+    const c = painter(io.color);
+    if (flags.id !== undefined) {
+      if (!/^\d+$/.test(flags.id)) throw new UsageError(`--id must be a number, got ${JSON.stringify(flags.id)}`);
+      const fix = await call<Fix>(`/fixes/${flags.id}`);
+      if (format === "json") {
+        const diff = flags.diff ? await call<{ diff: string }>(`/fixes/${fix.id}/diff`) : undefined;
+        io.out(
+          JSON.stringify({ schemaVersion: SCHEMA_VERSION, command: "server fixes", fix, ...(diff ? { diff: diff.diff } : {}) }, null, 2),
+        );
+        return EXIT.ok;
+      }
+      for (const line of describeFix(fix, c)) io.out(line);
+      if (fix.events && fix.events.length > 0) {
+        io.out("");
+        for (const event of fix.events) io.out(c.dim(`  ${event.at}  ${event.from ?? "—"} → ${event.to}  ${event.cause}`));
+      }
+      if (flags.diff) {
+        io.out("");
+        await printDiff(call, fix, io);
+      }
+      return EXIT.ok;
+    }
+    let filter = (flags.state ?? []).map((state) => `&state=${encodeURIComponent(state)}`).join("");
+    if (flags.recipe) filter += `&recipe=${encodeURIComponent(flags.recipe)}`;
+    if (flags.repository) filter += `&repositoryId=${(await findRepository(call, flags.repository)).id}`;
+    const fixes: Fix[] = [];
+    for (let cursor: string | null = ""; cursor !== null;) {
+      const page: { items: Fix[]; nextCursor: string | null } = await call(`/fixes?limit=500${filter}${cursor ? `&cursor=${cursor}` : ""}`);
+      fixes.push(...page.items);
+      cursor = page.nextCursor;
+    }
+    if (format === "json") {
+      io.out(JSON.stringify({ schemaVersion: SCHEMA_VERSION, command: "server fixes", fixes }, null, 2));
+      return EXIT.ok;
+    }
+    if (fixes.length === 0) {
+      io.out(c.dim("No fixes."));
+      return EXIT.ok;
+    }
+    const width = Math.max(...fixes.map((fix) => `${fix.repository} ${fix.recipeId}`.length));
+    for (const fix of fixes) {
+      const where = fix.pullRequest ? fix.pullRequest.url : (fix.reason ?? "");
+      io.out(
+        `${String(fix.id).padStart(5)}  ${(FIX_LABEL[fix.state] ?? fix.state).padEnd(11)} ${`${fix.repository} ${fix.recipeId}`.padEnd(width)}  ${c.dim(where)}`,
+      );
+    }
+    return EXIT.ok;
+  });
+}
+
+interface RemediationStatus {
+  remediator: { leader: string | null };
+  paused: boolean;
+  pausedByConfiguration: boolean;
+  pausedByOperator: { by: string; at: string; reason: string | null } | null;
+  dryRun: boolean;
+  connections: Array<{ id: string; declared: string; mode: string; reason: string | null; missing: string[]; workflows: boolean }>;
+  fixes: Record<string, number>;
+}
+
+/** `lr server remediation [status|pause|resume]`: what may be written, and the switch that stops it. */
+export function serverRemediationCommand(flags: FixFlags, positionals: string[], io: Io): Promise<number> {
+  return guarded(io, async () => {
+    const format = formatOf(flags);
+    const action = positionals[0] ?? "status";
+    if (positionals.length > 1 || !["status", "pause", "resume"].includes(action))
+      throw new UsageError("lr server remediation takes one of: status, pause, resume");
+    if (flags.reason !== undefined && action !== "pause") throw new UsageError("--reason goes with pause");
+    const call = client(flags, io);
+    const c = painter(io.color);
+    let changed: { paused: boolean; changed: boolean } | undefined;
+    if (action !== "status") {
+      changed = await call(`/remediation/${action}`, {
+        method: "POST",
+        ...(action === "pause" && flags.reason ? { body: { reason: flags.reason } } : {}),
+      });
+    }
+    const status = await call<RemediationStatus>("/remediation");
+    if (format === "json") {
+      io.out(
+        JSON.stringify(
+          { schemaVersion: SCHEMA_VERSION, command: "server remediation", ...(changed ? { changed: changed.changed } : {}), ...status },
+          null,
+          2,
+        ),
+      );
+      return EXIT.ok;
+    }
+    if (changed) {
+      if (action === "pause") io.out(changed.changed ? "Paused: nothing is written from now on." : "It was paused already.");
+      else if (changed.paused)
+        io.out(c.yellow("Still paused: the control repo pauses it (remediation.paused), and only the control repo can undo that."));
+      else io.out(changed.changed ? "Resumed." : "It was not paused by an operator.");
+      io.out("");
+    }
+    if (status.paused) {
+      const who = status.pausedByOperator
+        ? `by ${status.pausedByOperator.by} at ${status.pausedByOperator.at}${status.pausedByOperator.reason ? ` — ${status.pausedByOperator.reason}` : ""}`
+        : "";
+      io.out(
+        c.yellow(
+          `Writing is PAUSED${status.pausedByConfiguration ? " by the control repo (remediation.paused)" : ""}${who ? ` ${who}` : ""}.`,
+        ),
+      );
+    } else
+      io.out(
+        `Writing is ${c.green("not paused")}${status.dryRun ? c.yellow(" — and remediation.dryRun is on: nothing is delivered") : ""}.`,
+      );
+    io.out(`  remediator: ${status.remediator.leader ?? c.yellow("none is running: nothing can be written")}`);
+    for (const connection of status.connections) {
+      io.out(
+        `  connection ${connection.id}: ${connection.mode === "read-write" ? c.green("read-write") : "read-only"}${connection.mode === "read-write" && connection.workflows ? ", workflow files too" : ""}`,
+      );
+      if (connection.mode !== "read-write" && connection.reason) io.out(c.dim(`    ${connection.reason}`));
+      if (connection.missing.length > 0) io.out(c.dim(`    missing: ${connection.missing.join(", ")}`));
+    }
+    const counts = Object.entries(status.fixes).map(([state, count]) => `${count} ${FIX_LABEL[state] ?? state}`);
+    io.out(`  fixes: ${counts.length > 0 ? counts.join(", ") : "none"}`);
+    return EXIT.ok;
+  });
+}

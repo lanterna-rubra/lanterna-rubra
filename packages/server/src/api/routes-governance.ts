@@ -85,7 +85,7 @@ export function toScore(row: Partial<ScoreColumns>) {
 // Kept per database: a version's number says which version only within the database that numbered it.
 const plansOf = new WeakMap<Db, Map<number, Promise<{ plan: PlanCatalog; config: Configuration }>>>();
 
-async function activePlan(db: Db): Promise<{ plan: PlanCatalog; config: Configuration } | undefined> {
+export async function activePlan(db: Db): Promise<{ plan: PlanCatalog; config: Configuration } | undefined> {
   const id = await activeCatalogVersionId(db);
   if (id === undefined) return undefined;
   let plans = plansOf.get(db);

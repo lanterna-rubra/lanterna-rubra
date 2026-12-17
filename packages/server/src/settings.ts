@@ -6,7 +6,7 @@ import type { ApiToken } from "./api/app.ts";
 import type { IsolationLevel } from "./isolation.ts";
 import type { LogLevel } from "./log.ts";
 
-export const ROLES = ["api", "scheduler", "worker", "all", "migrate"] as const;
+export const ROLES = ["api", "scheduler", "worker", "remediator", "all", "migrate"] as const;
 export type Role = (typeof ROLES)[number];
 
 export type GitHubCredentials =
@@ -20,6 +20,8 @@ export interface ServerSettings {
   controlRepo?: string;
   controlRef?: string;
   github?: GitHubCredentials;
+  /** A second GitHub App, for writing alone. Read by the remediator and by nothing else. */
+  githubWrite?: Extract<GitHubCredentials, { kind: "app" }>;
   githubApiUrl?: string;
   apiTokens: ApiToken[];
   /** The address people reach the server at, e.g. https://lanterna.example.com. */
@@ -149,6 +151,28 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
   }
   const githubApiUrl = plain("LR_GITHUB_API_URL");
   if (githubApiUrl !== undefined) settings.githubApiUrl = githubApiUrl.replace(/\/+$/, "");
+
+  // The remediator writes. It may do so as the same App, or as one of its own — so that the key
+  // that can open pull requests is on one machine and nowhere else.
+  const remediates = role === "remediator" || role === "all";
+  const writeAppId = plain("LR_GITHUB_WRITE_APP_ID");
+  const writeKey = secret("LR_GITHUB_WRITE_PRIVATE_KEY");
+  if (writeAppId !== undefined || writeKey !== undefined) {
+    if (!remediates)
+      problems.push(`The ${role} role must not be given the credentials for writing (LR_GITHUB_WRITE_*): only the remediator writes.`);
+    else if (writeAppId === undefined) problems.push("LR_GITHUB_WRITE_APP_ID: required together with LR_GITHUB_WRITE_PRIVATE_KEY.");
+    else if (writeKey === undefined)
+      problems.push("LR_GITHUB_WRITE_PRIVATE_KEY (or LR_GITHUB_WRITE_PRIVATE_KEY_FILE): required together with LR_GITHUB_WRITE_APP_ID.");
+    else {
+      settings.githubWrite = { kind: "app", appId: writeAppId, privateKey: writeKey.replaceAll("\\n", "\n") };
+      const installationId = plain("LR_GITHUB_WRITE_INSTALLATION_ID");
+      if (installationId !== undefined) settings.githubWrite.installationId = installationId;
+    }
+  }
+  if (role === "remediator" && settings.githubWrite === undefined && settings.github?.kind !== "app")
+    problems.push(
+      "The remediator needs a GitHub App that may write: LR_GITHUB_WRITE_APP_ID and LR_GITHUB_WRITE_PRIVATE_KEY, or LR_GITHUB_APP_ID and LR_GITHUB_PRIVATE_KEY. A personal token never writes.",
+    );
 
   const tokens = secret("LR_API_TOKENS");
   for (const entry of (tokens ?? "").split(/[\n,]/)) {

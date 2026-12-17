@@ -112,6 +112,43 @@ describe("start-up settings", () => {
     ).toMatchObject({ workerConcurrency: 12, isolation: "process", brokerUrl: "http://scheduler:8080" });
   });
 
+  test("the remediator needs an App that may write — its own, or the one that reads — and nobody else is given the key for writing", () => {
+    const base = { LR_DATABASE_URL: DB };
+    // The App that reads serves; a personal token never writes.
+    expect(readSettings("remediator", { ...base, LR_GITHUB_APP_ID: "1", LR_GITHUB_PRIVATE_KEY: "key" }).github).toMatchObject({
+      kind: "app",
+    });
+    expect(problems("remediator", { ...base, LR_GITHUB_TOKEN: "ghp_x" }).join(" ")).toContain(
+      "The remediator needs a GitHub App that may write",
+    );
+    expect(problems("remediator", base).join(" ")).toContain("The remediator needs a GitHub App that may write");
+    // An App of its own, with its key from a file.
+    const directory = mkdtempSync(join(tmpdir(), "lr-settings-"));
+    writeFileSync(join(directory, "write.pem"), "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n");
+    const own = readSettings("remediator", {
+      ...base,
+      LR_GITHUB_WRITE_APP_ID: "2",
+      LR_GITHUB_WRITE_PRIVATE_KEY_FILE: join(directory, "write.pem"),
+      LR_GITHUB_WRITE_INSTALLATION_ID: "77",
+    });
+    expect(own.githubWrite).toMatchObject({ kind: "app", appId: "2", installationId: "77" });
+    expect(own.githubWrite?.privateKey).toContain("BEGIN RSA PRIVATE KEY");
+    expect(own.github).toBeUndefined();
+    // Half of it is a mistake, said as one.
+    expect(problems("remediator", { ...base, LR_GITHUB_WRITE_APP_ID: "2" })).toContain(
+      "LR_GITHUB_WRITE_PRIVATE_KEY (or LR_GITHUB_WRITE_PRIVATE_KEY_FILE): required together with LR_GITHUB_WRITE_APP_ID.",
+    );
+    expect(problems("remediator", { ...base, LR_GITHUB_WRITE_PRIVATE_KEY: "key" })).toContain(
+      "LR_GITHUB_WRITE_APP_ID: required together with LR_GITHUB_WRITE_PRIVATE_KEY.",
+    );
+    // No other role may hold it.
+    for (const role of ["scheduler", "worker", "api"] as const) {
+      expect(problems(role, { ...base, LR_GITHUB_WRITE_APP_ID: "2", LR_GITHUB_WRITE_PRIVATE_KEY: "key" }).join(" ")).toContain(
+        `The ${role} role must not be given the credentials for writing (LR_GITHUB_WRITE_*): only the remediator writes.`,
+      );
+    }
+  });
+
   test("sign-in through GitHub: the App's client id and secret, and the address people use", () => {
     const base = { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}` };
     // Nothing set: only tokens, a week at most, half a day idle, members allowed.

@@ -26,6 +26,7 @@ import {
   type Route,
   route,
 } from "./route.ts";
+import { fixRoutes } from "./routes-fixes.ts";
 import { governanceRoutes, repositoryOr404, scoreColumns, toScore } from "./routes-governance.ts";
 import type { ScoreColumns } from "./routes-governance.ts";
 import { tokenRoutes } from "./routes-tokens.ts";
@@ -775,6 +776,7 @@ export const routes: Route[] = [
     },
   }),
   ...governanceRoutes,
+  ...fixRoutes,
   ...tokenRoutes,
   ...badgeRoutes,
 ];

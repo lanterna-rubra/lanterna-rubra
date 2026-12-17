@@ -116,6 +116,31 @@ async function install(directory: string, options: CatalogBuildOptions): Promise
   }
 }
 
+const MAX_TEMPLATE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * The control repo's templates, by the name a fix renders them under. A fix runs long after the
+ * build's files are gone, and on another machine: the catalog version carries what it needs.
+ */
+async function readTemplates(directory: string): Promise<Record<string, string>> {
+  const templates: Record<string, string> = {};
+  let bytes = 0;
+  let names: string[];
+  try {
+    names = [...new Bun.Glob("**/*").scanSync({ cwd: directory, onlyFiles: true, followSymlinks: false })].sort();
+  } catch {
+    return templates;
+  }
+  for (const name of names) {
+    const file = Bun.file(join(directory, name));
+    bytes += file.size;
+    if (bytes > MAX_TEMPLATE_BYTES)
+      throw new CatalogBuildError([`templates/: the templates are larger than ${MAX_TEMPLATE_BYTES / 1024 / 1024} MB together`]);
+    templates[name.replaceAll("\\", "/")] = await file.text();
+  }
+  return templates;
+}
+
 /**
  * Stage 1 of a run: make sure a catalog version exists for the control repo as it is now, and
  * return it. A source that was built before is not built again. Throws `CatalogBuildError`
@@ -129,8 +154,9 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
     throw new CatalogBuildError([`The control repo (${source.describe()}) could not be resolved: ${(error as Error).message}`]);
   }
   const standardKey = hashOf(standardRecipes.map((recipe) => recipe.id));
-  // `format` changes when a build starts storing something it did not before: policies, in 2.
-  const sourceKey = hashOf({ engine: ENGINE_VERSION, control: snapshot.key, standard: standardKey, format: 2 });
+  // `format` changes when a build starts storing something it did not before: policies, in 2;
+  // the templates fixes render, in 3.
+  const sourceKey = hashOf({ engine: ENGINE_VERSION, control: snapshot.key, standard: standardKey, format: 3 });
   const existing = await findCatalogVersion(deps.db, sourceKey);
   const result = (id: number, built: boolean): CatalogBuildResult =>
     snapshot.commit === undefined ? { id, built } : { id, built, commit: snapshot.commit };
@@ -198,6 +224,7 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
       if (entry.source !== undefined) stored.source = entry.source;
       return stored;
     });
+    const templates = await readTemplates(join(root, "templates"));
     const id = await insertCatalogVersion(deps.db, {
       sourceKey,
       controlCommit: snapshot.commit,
@@ -207,6 +234,7 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
       engineVersion: ENGINE_VERSION,
       recipes,
       governance: { implicit: !governance.hasPolicies, policies: governance.policies, exemptions: governance.exemptions },
+      templates,
     });
     deps.log.info("catalog version built", {
       catalogVersionId: id,

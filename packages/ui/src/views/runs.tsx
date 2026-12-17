@@ -14,6 +14,7 @@ const KINDS: Record<Run["kind"], string> = {
   full: "Full",
   rescan: "Rescan of one repository",
   recipe: "One recipe everywhere",
+  fix: "A fix for one repository",
 };
 const STATUSES: Record<Run["status"], string> = {
   pending: "Waiting",

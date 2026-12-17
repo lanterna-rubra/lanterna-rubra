@@ -7,7 +7,27 @@ const status = z.enum(STATUS_VALUES);
 
 export const errorBody = z.object({
   error: z.object({
-    code: z.enum(["unauthorized", "forbidden", "not_found", "invalid_request", "conflict", "rate_limited", "unavailable", "internal"]),
+    code: z
+      .enum([
+        "unauthorized",
+        "forbidden",
+        "not_found",
+        "invalid_request",
+        "conflict",
+        "rate_limited",
+        "unavailable",
+        "internal",
+        // Why a fix cannot be had (409). `read_only`: the connection cannot be written to.
+        "read_only",
+        "no_fix",
+        "fix_disabled",
+        "not_failing",
+        "fix_in_progress",
+        "declined",
+        "paused",
+        "repository_limit",
+      ])
+      .describe("A word for the error, for a program. The last eight say why a fix cannot be had."),
     message: z.string(),
     details: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
   }),
@@ -196,14 +216,14 @@ export const catalogVersionDetail = catalogVersion.extend({
   recipeDigests: z.array(z.object({ id: z.string(), digest: z.string(), version: z.string(), kind: z.string(), origin: z.string() })),
 });
 
-export const RUN_KINDS = ["incremental", "full", "rescan", "recipe"] as const;
+export const RUN_KINDS = ["incremental", "full", "rescan", "recipe", "fix"] as const;
 export const run = z.object({
   id: z.number().int(),
   kind: z.enum(RUN_KINDS),
   status: z.enum(["pending", "running", "completed", "failed", "skipped"]),
   trigger: z.enum(["schedule", "api", "startup"]),
   requestedBy: z.string().nullable(),
-  params: z.object({ repositoryId: z.number().optional(), recipeId: z.string().optional() }),
+  params: z.object({ repositoryId: z.number().optional(), recipeId: z.string().optional(), fixAttemptId: z.number().optional() }),
   catalogVersionId: z.number().int().nullable(),
   stage: z.string().nullable().describe("The stage in progress, or the one that failed."),
   stages: z.record(
@@ -553,4 +573,154 @@ export const runQuery = z.object({
 export const pageQuery = z.object({ ...pagination });
 export const createRunBody = z.object({
   kind: z.enum(["incremental", "full"]).default("incremental").describe("`full` ignores fingerprints and re-evaluates everything."),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Fixes
+// ---------------------------------------------------------------------------------------------
+
+export const FIX_STATE_NAMES = [
+  "requested",
+  "generating",
+  "verified",
+  "delivering",
+  "open",
+  "merged",
+  "declined",
+  "obsolete",
+  "rejected",
+  "not_needed",
+  "failed",
+  "abandoned",
+  "dry_run",
+] as const;
+
+export const fix = z.object({
+  id: z.number().int(),
+  repositoryId: z.number().int(),
+  repository: z.string().describe("Full name of the repository."),
+  recipeId: z.string(),
+  state: z
+    .enum(FIX_STATE_NAMES)
+    .describe(
+      "Under way: `requested`, `generating`, `verified`, `delivering`, `open` (its pull request is open). Ended: `merged`, `declined` (closed by a person), `obsolete` (closed by the engine: no longer needed), `rejected` (the fix was discarded), `not_needed` (the recipe was not failing), `failed`, `abandoned` (the branch or the repository is gone), `dry_run` (verified and, as asked, not delivered).",
+    ),
+  reason: z.string().nullable().describe("Why it is in the state it is in."),
+  origin: z.enum(["person", "auto", "campaign"]),
+  requestedBy: z.string(),
+  previewOnly: z.boolean().describe("Only the change was asked for: nothing is delivered."),
+  runId: z.number().int().nullable().describe("The run that carries it."),
+  findingId: z.number().int().nullable(),
+  baseSha: z.string().nullable().describe("The commit the fix was verified on."),
+  changeSetHash: z.string().nullable(),
+  title: z.string().nullable(),
+  stats: z
+    .object({
+      files: z.number().int(),
+      bytes: z.number().int(),
+      created: z.number().int(),
+      modified: z.number().int(),
+      deleted: z.number().int(),
+    })
+    .nullable(),
+  branch: z.string().nullable(),
+  pullRequest: z.object({ number: z.number().int(), url: z.string() }).nullable(),
+  takenOver: z.boolean().describe("A person's commits are on the branch: the engine leaves it alone."),
+  effect: z.enum(["fixed", "none"]).nullable().describe("For a merged fix: whether the finding closed afterwards."),
+  diffAvailable: z
+    .boolean()
+    .describe("Whether the change is still stored. Its content is kept for a while after a fix ends; its hash for good."),
+  requestedAt: timestamp,
+  generatedAt: nullableTimestamp,
+  openedAt: nullableTimestamp,
+  mergedAt: nullableTimestamp,
+  closedAt: nullableTimestamp,
+  endedAt: nullableTimestamp,
+});
+
+export const fixDetail = fix.extend({
+  body: z.string().nullable().describe("What the fix says it changes, in the recipe's words."),
+  findingMessage: z.string().nullable().describe("What was wrong, as the check said when the fix was generated."),
+  files: z.array(z.object({ path: z.string(), action: z.enum(["create", "modify", "delete"]), mode: z.string() })),
+  events: z
+    .array(z.object({ at: timestamp, from: z.string().nullable(), to: z.string(), cause: z.string() }))
+    .describe("Its history, oldest first."),
+});
+
+export const fixDiff = z.object({
+  id: z.number().int(),
+  available: z.boolean(),
+  changeSetHash: z.string().nullable(),
+  baseSha: z.string().nullable(),
+  files: z.array(z.object({ path: z.string(), action: z.enum(["create", "modify", "delete"]) })),
+  diff: z.string().describe("A unified diff of every file, as `lr fix --dry-run` prints it. Empty when the content is no longer stored."),
+});
+
+export const fixQuery = z.object({
+  ...pagination,
+  state: many
+    .pipe(z.array(z.enum(FIX_STATE_NAMES)))
+    .optional()
+    .describe("Only fixes in this state. Repeat for several."),
+  recipe: z.string().optional(),
+  repositoryId: z.coerce.number().int().optional(),
+  olderThanDays: z.coerce.number().int().min(0).optional().describe("Only fixes asked for at least this many days ago."),
+});
+
+export const fixParams = z.object({ id: z.coerce.number().int().positive(), recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) });
+
+export const proposeFixBody = z
+  .object({
+    preview: z.boolean().default(false).describe("Stop at the verified change: show it, deliver nothing."),
+    override: z
+      .boolean()
+      .default(false)
+      .describe("Ask although a pull request for this finding was declined and its cool-down still runs."),
+  })
+  .default({ preview: false, override: false });
+
+export const fixability = z.object({
+  repositoryId: z.number().int(),
+  recipeId: z.string(),
+  canPropose: z.boolean(),
+  canPreview: z.boolean(),
+  refusal: z.object({ code: z.string(), reason: z.string() }).nullable().describe("Why a fix cannot be proposed, when it cannot."),
+  declinedUntil: nullableTimestamp.describe("A pull request for this finding was declined; nothing is proposed by itself before then."),
+  live: fix.nullable().describe("The fix that is under way for this pair."),
+  last: fix.nullable().describe("The latest fix that ended."),
+});
+
+export const remediationStatus = z.object({
+  remediator: z.object({ leader: z.string().nullable() }),
+  paused: z.boolean().describe("Whether anything stops every write: the control repo, or an operator."),
+  pausedByConfiguration: z.boolean(),
+  pausedByOperator: z.object({ by: z.string(), at: timestamp, reason: z.string().nullable() }).nullable(),
+  dryRun: z.boolean(),
+  connections: z.array(
+    z.object({
+      id: z.string(),
+      declared: z.enum(["read-only", "read-write"]),
+      mode: z
+        .enum(["read-only", "read-write"])
+        .describe("The mode in effect: the lesser of what is declared and what the provider grants."),
+      code: z.string().nullable().describe("Why it is read-only: `not_declared`, `not_granted`, `no_remediator`, `removed`."),
+      reason: z.string().nullable(),
+      missing: z.array(z.string()).describe("Permissions the provider would have to grant."),
+      workflows: z.boolean().describe("Whether a fix may change workflow files there."),
+      checkedAt: nullableTimestamp.describe("When the provider was last asked what it grants."),
+    }),
+  ),
+  limits: z.object({
+    maxOpenPerRepository: z.number().int(),
+    maxNewPerRun: z.number().int(),
+    maxNewPerRecipePerRun: z.number().int(),
+    declineCooldownDays: z.number().int(),
+  }),
+  fixes: z.record(z.string(), z.number().int()).describe("Fixes by state."),
+});
+
+export const pauseBody = z.object({ reason: z.string().max(500).optional() }).default({});
+export const remediationSwitch = z.object({
+  paused: z.boolean().describe("Whether writing is stopped now. Still true after a resume when the control repo pauses it too."),
+  changed: z.boolean().describe("Whether this request changed anything."),
 });

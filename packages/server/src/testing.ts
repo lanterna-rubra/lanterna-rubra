@@ -16,6 +16,7 @@ import type { ControlSource, ProviderKit, TokenBroker } from "./deps.ts";
 import type { IsolationLevel } from "./isolation.ts";
 import { type Logger, memoryLogger } from "./log.ts";
 import type { PipelineDeps } from "./pipeline.ts";
+import { Remediator, type RemediatorOptions } from "./remediator.ts";
 import { Scheduler, type SchedulerOptions } from "./scheduler.ts";
 import { Worker, type WorkerOptions } from "./worker.ts";
 
@@ -69,6 +70,10 @@ export interface TestInstallationOptions {
   scheduler?: SchedulerOptions;
   broker?: TokenBroker;
   spawn?: () => SandboxProcess | Promise<SandboxProcess>;
+  /** The providers the remediator writes through. The same as everybody's, unless given. */
+  writeKit?: ProviderKit | ((db: Db) => ProviderKit);
+  /** `false`: no remediator is started; a test starts its own. */
+  remediator?: RemediatorOptions | false;
 }
 
 export interface TestInstallation {
@@ -79,8 +84,12 @@ export interface TestInstallation {
   logs: Array<Record<string, unknown>>;
   scheduler: Scheduler;
   workers: Worker[];
+  /** The remediator that was started, and every one added since. */
+  remediators: Remediator[];
   workDir: string;
   addWorker(options?: Partial<WorkerOptions>): Promise<Worker>;
+  /** Start another remediator: it leads when no other does. */
+  addRemediator(options?: RemediatorOptions): Remediator;
   /** Create a run and drive it to its end. */
   run(kind?: RunKind, params?: { repositoryId?: number; recipeId?: string }): Promise<RunRow>;
   close(): Promise<void>;
@@ -111,6 +120,19 @@ export async function testInstallation(options: TestInstallationOptions): Promis
     return worker;
   };
   for (let index = 0; index < (options.workers ?? 1); index++) await addWorker();
+  const writeKit =
+    options.writeKit === undefined ? kit : typeof options.writeKit === "function" ? options.writeKit(database.db) : options.writeKit;
+  const remediators: Remediator[] = [];
+  const addRemediator = (extra: RemediatorOptions = {}) => {
+    const remediator = new Remediator(
+      { db: database.db, log, workDir, kit: writeKit },
+      { tickMs: 25, leaseMs: 5_000, holdMs: 500, accessEveryMs: 200, ...(options.remediator || {}), ...extra },
+    );
+    remediator.start();
+    remediators.push(remediator);
+    return remediator;
+  };
+  if (options.remediator !== false) addRemediator();
   return {
     db: database.db,
     database,
@@ -119,8 +141,10 @@ export async function testInstallation(options: TestInstallationOptions): Promis
     logs: lines,
     scheduler,
     workers,
+    remediators,
     workDir,
     addWorker,
+    addRemediator,
     async run(kind = "incremental", params = {}) {
       const created = await createRun(database.db, { kind, trigger: "api", requestedBy: "test", params });
       for (;;) {
@@ -130,6 +154,7 @@ export async function testInstallation(options: TestInstallationOptions): Promis
       }
     },
     async close() {
+      await Promise.all(remediators.map((remediator) => remediator.stop().catch(() => {})));
       await Promise.all(workers.map((worker) => worker.stop().catch(() => {})));
       await database.close();
       await rm(workDir, { recursive: true, force: true });

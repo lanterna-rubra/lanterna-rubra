@@ -110,6 +110,7 @@ describe("migrations", () => {
         "0004_tokens",
         "0005_badges",
         "0006_backfill",
+        "0007_remediation",
       ]);
       const outcomes = await Promise.all([migrate(fresh.db), migrate(fresh.db), migrate(fresh.db)]);
       expect(outcomes.flatMap((outcome) => outcome.applied)).toEqual([
@@ -119,6 +120,7 @@ describe("migrations", () => {
         "0004_tokens",
         "0005_badges",
         "0006_backfill",
+        "0007_remediation",
       ]);
       expect(await pendingMigrations(fresh.db)).toEqual([]);
     } finally {

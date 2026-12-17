@@ -30,6 +30,24 @@ export interface ConnectionTable {
   last_sync_error: string | null;
   removed_at: Timestamp | null;
   created_at: GeneratedTimestamp;
+  /** M3: what the control repo declares: whether the engine may open pull requests here. */
+  mode: Generated<"read-only" | "read-write">;
+  /** M3: whether a fix may change a workflow file here. */
+  allow_workflows: Generated<boolean>;
+  /** M3: what the provider grants, as found at the last inventory sync. Null: never asked. */
+  write_access: Json<StoredWriteAccess> | null;
+}
+
+/** Whether the provider lets the engine write, and what is missing when it does not. */
+export interface StoredWriteAccess {
+  granted: boolean;
+  /** Permissions the provider would have to grant, in its own words. */
+  missing: string[];
+  /** Whether workflow files may be changed as well. */
+  workflows: boolean;
+  /** Why not, when it is not a matter of permissions: a personal token, for one. */
+  reason?: string;
+  checkedAt: string;
 }
 
 export interface RepositoryTable {
@@ -77,6 +95,8 @@ export interface CatalogVersionTable {
   issues: Json<Array<{ severity: string; code: string; message: string; file?: string; recipeId?: string }>>;
   /** Policies and exemptions as they were in the control repo. Null for a version built before they existed. */
   governance: Json<StoredGovernance> | null;
+  /** M3: the control repo's templates, by name, for fixes. Null for a version built before fixes ran on the server. */
+  templates: Json<Record<string, string>> | null;
   engine_version: string;
   created_at: GeneratedTimestamp;
 }
@@ -135,7 +155,7 @@ export interface CatalogRecipeTable {
   digest: string;
 }
 
-export type RunKind = "incremental" | "full" | "rescan" | "recipe";
+export type RunKind = "incremental" | "full" | "rescan" | "recipe" | "fix";
 export type RunStatus = "pending" | "running" | "completed" | "failed" | "skipped";
 
 export interface RunTable {
@@ -144,7 +164,7 @@ export interface RunTable {
   status: RunStatus;
   trigger: "schedule" | "api" | "startup";
   requested_by: string | null;
-  params: GeneratedJson<{ repositoryId?: number; recipeId?: string }>;
+  params: GeneratedJson<{ repositoryId?: number; recipeId?: string; fixAttemptId?: number }>;
   catalog_version_id: number | null;
   /** The stage in progress, or the one that failed. */
   stage: string | null;
@@ -286,6 +306,163 @@ export interface FindingTable {
   closed_at: Timestamp | null;
   closed_run_id: number | null;
   close_reason: FindingCloseReason | null;
+  /** M3: a pull request for it was closed without merging; none is opened by itself before then. */
+  declined_until: Timestamp | null;
+  /** M3: it closed as fixed after this pull request of the engine's was merged. */
+  fixed_by_attempt_id: number | null;
+}
+
+/**
+ * The life of a fix. The first five are under way; the rest are ends, and an attempt that
+ * reached one never leaves it.
+ *
+ * - `requested`: asked for; a worker has not taken it yet.
+ * - `generating`: a worker is evaluating the check and running the fix.
+ * - `verified`: the change set is stored; it waits to be delivered.
+ * - `delivering`: the remediator is making the requests.
+ * - `open`: its pull request is open.
+ * - `merged`, `declined`: what people decided.
+ * - `obsolete`: the engine closed the pull request because the finding went away otherwise.
+ * - `rejected`: the fix was discarded — it threw, was invalid or too large, or did not fix.
+ * - `not_needed`: the recipe was not failing any more.
+ * - `failed`: it could not be generated or delivered, for a reason that is not the fix's own.
+ * - `abandoned`: the branch or the repository is gone.
+ * - `dry_run`: verified and, as asked, not delivered.
+ */
+export const FIX_STATES = [
+  "requested",
+  "generating",
+  "verified",
+  "delivering",
+  "open",
+  "merged",
+  "declined",
+  "obsolete",
+  "rejected",
+  "not_needed",
+  "failed",
+  "abandoned",
+  "dry_run",
+] as const;
+export type FixState = (typeof FIX_STATES)[number];
+export const LIVE_FIX_STATES: readonly FixState[] = ["requested", "generating", "verified", "delivering", "open"];
+
+/** One file of a stored change set: what it ends as, and the mode it is written with. */
+export interface StoredChange {
+  path: string;
+  /** Null: the file is removed. */
+  content: string | null;
+  mode: "100644" | "100755";
+  action: "create" | "modify" | "delete";
+}
+
+/** M3: one row per fix asked for. Never deleted; the content of its change set is, after a while. */
+export interface FixAttemptTable {
+  id: Generated<number>;
+  repository_id: number;
+  recipe_id: string;
+  connection_id: string;
+  /** The finding it was asked for. */
+  finding_id: number | null;
+  /** Who or what asked: `user:<login>`, `token:<name>`, `policy:<name>`, `campaign:<id>`. */
+  requested_by: string;
+  origin: "person" | "auto" | "campaign";
+  campaign_id: number | null;
+  /** Stop at the verified change set: show the change, deliver nothing. */
+  preview_only: Generated<boolean>;
+  /** A person asked although a cool-down was running. */
+  override_cooldown: Generated<boolean>;
+  /** The run that carries it now. */
+  run_id: number | null;
+  catalog_version_id: number | null;
+  state: FixState;
+  /** Why it is in the state it is in. */
+  reason: string | null;
+  recipe_digest: string | null;
+  recipe_version: string | null;
+  /** The commit the fix was verified on, and the pull request's branch starts at. */
+  base_sha: string | null;
+  /** The hash of the change set's net effect. Kept for good. */
+  change_set_hash: string | null;
+  change_set: Json<{ files: StoredChange[] }> | null;
+  diff: string | null;
+  /** The fix's own title and body, as the recipe gave them. */
+  title: string | null;
+  body: string | null;
+  stats: Json<{ files: number; bytes: number; created: number; modified: number; deleted: number }> | null;
+  /** What was wrong, as the check said when the fix was generated. */
+  finding_message: string | null;
+  finding_evidence: Json<Array<{ path?: string; line?: number; detail: string }>> | null;
+  branch: string | null;
+  pr_number: number | null;
+  pr_url: string | null;
+  /** The provider's own identifier of the pull request, for reading many at once. */
+  pr_id: string | null;
+  /** The last commit the engine put on the branch. */
+  pushed_sha: string | null;
+  /** The hash of the change set that is on the branch now. */
+  delivered_hash: string | null;
+  /** A person's commits are on the branch: the engine never moves it again. */
+  taken_over: Generated<boolean>;
+  /** For a merged attempt: whether the finding closed afterwards (`fixed`) or the recipe still failed (`none`). */
+  effect: "fixed" | "none" | null;
+  /** How often a worker started on it. */
+  attempts: Generated<number>;
+  /** When a worker may take it. Null: not released yet. */
+  available_at: Timestamp | null;
+  worker_id: string | null;
+  leased_until: Timestamp | null;
+  /** How often delivery was tried. */
+  delivery_attempts: Generated<number>;
+  /** When delivery may be tried again. */
+  deliver_after: Timestamp | null;
+  requested_at: GeneratedTimestamp;
+  generated_at: Timestamp | null;
+  /** When its pull request was opened. */
+  opened_at: Timestamp | null;
+  /** When the branch was last moved. */
+  pushed_at: Timestamp | null;
+  /** When the pull request's state was last read. */
+  checked_at: Timestamp | null;
+  merged_at: Timestamp | null;
+  closed_at: Timestamp | null;
+  ended_at: Timestamp | null;
+}
+
+/** M3: every change of state of a fix, with its cause. */
+export interface FixEventTable {
+  id: Generated<number>;
+  attempt_id: number;
+  at: GeneratedTimestamp;
+  from_state: FixState | null;
+  to_state: FixState;
+  cause: string;
+  detail: Json<Record<string, unknown>> | null;
+}
+
+/**
+ * M3: what an operator switched: `paused` for everything, `recipe:<id>` for the auto mode of one
+ * recipe. A row that exists is a switch that is set.
+ */
+export interface RemediationSwitchTable {
+  name: string;
+  set_by: string;
+  set_at: GeneratedTimestamp;
+  reason: string | null;
+  detail: GeneratedJson<Record<string, unknown>>;
+}
+
+/** M3: work the scheduler asks of the remediator, which alone talks to the provider about pull requests. */
+export interface RemediationTaskTable {
+  id: Generated<number>;
+  run_id: number | null;
+  kind: "reconcile";
+  scope: GeneratedJson<{ repositoryId?: number; recipeId?: string }>;
+  status: Generated<"queued" | "active" | "done" | "failed">;
+  result: Json<Record<string, unknown>> | null;
+  error: string | null;
+  created_at: GeneratedTimestamp;
+  finished_at: Timestamp | null;
 }
 
 /** What happened to findings on one day, and how old the open ones were at its end. All additive. */
@@ -485,6 +662,10 @@ export interface Database {
   session: SessionTable;
   api_token: ApiTokenTable;
   backfill: BackfillTable;
+  fix_attempt: FixAttemptTable;
+  fix_event: FixEventTable;
+  remediation_switch: RemediationSwitchTable;
+  remediation_task: RemediationTaskTable;
 }
 
 /**
@@ -928,6 +1109,120 @@ export const MIGRATIONS: Record<string, Migration> = {
           started_at timestamptz not null default now(),
           finished_at timestamptz
         )`.execute(db);
+    },
+  },
+
+  /**
+   * M3: remediation. Whether a connection may be written to, the record of every fix, what an
+   * operator switched, and what the scheduler asks of the remediator. Every new column is
+   * nullable or has a default: the previous version of the server keeps working, and an
+   * installation that changes nothing stays read-only.
+   */
+  "0007_remediation": {
+    async up(db: Kysely<unknown>) {
+      await sql`
+        alter table connection
+          add column mode text not null default 'read-only',
+          add column allow_workflows boolean not null default false,
+          add column write_access jsonb`.execute(db);
+      await sql`alter table catalog_version add column templates jsonb`.execute(db);
+      await sql`
+        alter table finding
+          add column declined_until timestamptz,
+          add column fixed_by_attempt_id bigint`.execute(db);
+
+      await sql`
+        create table fix_attempt (
+          id bigserial primary key,
+          repository_id integer not null references repository (id),
+          recipe_id text not null,
+          connection_id text not null references connection (id),
+          finding_id bigint,
+          requested_by text not null,
+          origin text not null,
+          campaign_id bigint,
+          preview_only boolean not null default false,
+          override_cooldown boolean not null default false,
+          run_id integer,
+          catalog_version_id integer,
+          state text not null,
+          reason text,
+          recipe_digest text,
+          recipe_version text,
+          base_sha text,
+          change_set_hash text,
+          change_set jsonb,
+          diff text,
+          title text,
+          body text,
+          stats jsonb,
+          finding_message text,
+          finding_evidence jsonb,
+          branch text,
+          pr_number integer,
+          pr_url text,
+          pr_id text,
+          pushed_sha text,
+          delivered_hash text,
+          taken_over boolean not null default false,
+          effect text,
+          attempts integer not null default 0,
+          available_at timestamptz,
+          worker_id text,
+          leased_until timestamptz,
+          delivery_attempts integer not null default 0,
+          deliver_after timestamptz,
+          requested_at timestamptz not null default now(),
+          generated_at timestamptz,
+          opened_at timestamptz,
+          pushed_at timestamptz,
+          checked_at timestamptz,
+          merged_at timestamptz,
+          closed_at timestamptz,
+          ended_at timestamptz
+        )`.execute(db);
+      // At most one fix under way per pair, whoever asks and however often.
+      await sql`create unique index fix_attempt_live on fix_attempt (repository_id, recipe_id) where ended_at is null`.execute(db);
+      await sql`create index fix_attempt_pair on fix_attempt (repository_id, recipe_id, id)`.execute(db);
+      await sql`create index fix_attempt_recipe on fix_attempt (recipe_id, state)`.execute(db);
+      await sql`create index fix_attempt_state on fix_attempt (state) where ended_at is null`.execute(db);
+      await sql`create index fix_attempt_run on fix_attempt (run_id)`.execute(db);
+      await sql`create index fix_attempt_ended on fix_attempt (ended_at) where ended_at is not null`.execute(db);
+
+      await sql`
+        create table fix_event (
+          id bigserial primary key,
+          attempt_id bigint not null references fix_attempt (id),
+          at timestamptz not null default now(),
+          from_state text,
+          to_state text not null,
+          cause text not null,
+          detail jsonb
+        )`.execute(db);
+      await sql`create index fix_event_attempt on fix_event (attempt_id, id)`.execute(db);
+
+      await sql`
+        create table remediation_switch (
+          name text primary key,
+          set_by text not null,
+          set_at timestamptz not null default now(),
+          reason text,
+          detail jsonb not null default '{}'
+        )`.execute(db);
+
+      await sql`
+        create table remediation_task (
+          id bigserial primary key,
+          run_id integer,
+          kind text not null,
+          scope jsonb not null default '{}',
+          status text not null default 'queued',
+          result jsonb,
+          error text,
+          created_at timestamptz not null default now(),
+          finished_at timestamptz
+        )`.execute(db);
+      await sql`create index remediation_task_open on remediation_task (id) where status in ('queued', 'active')`.execute(db);
     },
   },
 };

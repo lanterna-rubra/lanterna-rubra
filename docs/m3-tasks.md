@@ -6,7 +6,7 @@
 | **Spec version** | Draft v0.4 |
 | **Date** | 2026-12-17 |
 | **Builds on** | [M2](m2-tasks.md) |
-| **Status** | Not started. See §0 for what it starts from |
+| **Status** | In progress: the first half is built and tested — one fix, asked for by a person, from a failing recipe to a pull request that is followed afterwards — and has run against GitHub itself. Open: auto mode, campaigns, the figures, `lr preview`, scale. See §0 |
 
 Task and condition IDs in this document do not collide with those of M0, M1 and M2: exit
 conditions are **W**, decisions are **T**, task groups have their own prefixes, and validations
@@ -14,7 +14,51 @@ continue the numbering of V1–V11.
 
 ## 0. Status (2026-12-17)
 
-Nothing of M3 is built. This is where it starts from:
+The first half of M3 is written: steps 1 to 6 of §4, and of step 7 the kill switch, dry-run
+mode and the limit per repository. A person asks for the fix of a failing recipe — in the web
+UI, with `lr server fix`, or through the API — and the server generates the change in the
+sandbox, checks on its trusted side that the recipe and everything it depends on pass with it,
+and has the `remediator` deliver it as one pull request with one verified commit. Every run
+then reads what became of its pull requests and follows it: merged, declined, taken over by a
+person, no longer needed, to be updated in place, abandoned. Nothing is written by an
+installation that does not say it may.
+
+Nothing of M3 has been released, and nothing is committed beyond this document's first
+version. A checked box below means what it meant in M1 and M2: built, and held by a test. The
+code passes type-check, the formatter's check and 688 tests on the machine it was built on
+(macOS, arm64), the command line's end-to-end script, and the build of the server's
+executable. **CI has not run it.**
+
+Against GitHub itself it has run once, on that machine, with the real App, on the repository
+the owner named: a pull request opened by the engine with a verified commit, updated in
+place, and closed by the engine — and the write side of the conformance suite passed there
+too ([the record](validations/v12-writing-to-github.md#the-engine-itself-live-m3-w12)).
+
+**Built otherwise than written below** — each for the owner to confirm or turn back:
+
+| | Written | Built | Why |
+|---|---|---|---|
+| WR2 | What the provider grants is found out at every inventory sync. | The remediator asks, when it starts, at once for a connection nothing is known about, and every minute. | T2: only the remediator holds credentials that may be asked about writing. A grant is then also seen without waiting for a night. |
+| WR7, W1 | Every fix operation on a read-only connection answers `409`. | **Show the change first** works on a read-only connection; asking for a pull request answers `409 read_only`. | Showing a change needs nothing but reading, and is what an installation wants to see before it turns writing on. The UI shows the button for a pull request disabled, with the reason, where VW7 says no control at all. |
+| RCN7 | A deleted branch ends the attempt as abandoned. | As declined, with a cool-down. | V15: GitHub closes the pull request of a deleted branch as the person who deleted it. It is a person saying no. |
+| FX1 | A fix job for one or more recipes. | One recipe per job. | Nothing asks for more until a pull request holds several recipes (T12). |
+| DLV2, VW2 | Moves in a commit and in a diff. | A move is a deletion and an addition. | A change set records paths and contents, not where content came from. |
+| DLV5 | Labels where permissions allow. | Only labels the repository already has; none is created. | V14. A label nobody made is noise in every repository. |
+| DLV4 | The footer names the installation. | Recipe, version, the hash of the change, and the number of the fix. | An installation has no name of its own yet. |
+| T10 | A person who overrides a cool-down is asked twice. | The override is in the API and `lr server fix --override`, audited; the UI has no button for it. | The UI's part comes with the fixes page (VW4). |
+
+**Not built, of what the first half touches:** a change of *parameters* in a policy does not
+update an open pull request (RCN6: a new version of the recipe, or a conflict, does); a
+repository that was *renamed* is not tested (RCN7); the pace of write requests is built and
+not held by a test (DLV7); a fix rejected repeatedly does not suspend its recipe, and
+rejections are not on the recipe's page (FX5); the hostile-recipe suite is not extended to
+fixes beyond paths, sizes and workflow files (W9) — a fix runs in the same sandbox as a
+check; the Compose files do not start a remediator (DEP1); the migration has no tables for
+campaigns and previews yet (ATT5); `lr validate` does not warn about `auto` on a recipe
+without a fix (CMD4). **Not tried live:** a pull request closed by a person, and a person's
+commit on a branch.
+
+This is what M3 started from:
 
 | Exists | Where | What M3 does with it |
 |---|---|---|
@@ -88,16 +132,16 @@ means github.com, on a repository the owner names for the purpose (§6).
       whole runs, counted by the fake provider — and every fix operation answers that the
       connection is read-only. The same holds for a connection declared read-write whose App
       lacks the permissions.
-- [ ] **W2 — From a failing recipe to a merged pull request.** Against the fake provider:
+- [x] **W2 — From a failing recipe to a merged pull request.** Against the fake provider:
       **Propose fix** on a finding produces one pull request, on the branch
       `lanterna-rubra/<recipe-id>`, based on the commit the fix was verified on, with the title,
       body, footer and labels of SPEC §6.3. When it is merged, the next run finds the recipe
       passing, closes the finding as fixed by that pull request, and records how long it took.
-- [ ] **W3 — Never a pull request that does not fix.** A fix that throws, produces an empty or
+- [x] **W3 — Never a pull request that does not fix.** A fix that throws, produces an empty or
       invalid change set, touches a path outside the repository, exceeds the size limits, or
       does not make its check and the checks it depends on pass, results in **no write request
       at all**. Each is recorded against the recipe with its reason.
-- [ ] **W4 — Exactly one.** For a (repository, recipe) pair there is at most one open pull
+- [x] **W4 — Exactly one.** For a (repository, recipe) pair there is at most one open pull
       request and one branch, whatever happens: the same fix asked for twice, two requests at
       once, two `remediator` processes, and a crash after each single request of a delivery —
       injected one by one — followed by a restart. Delivering a change set that is already
@@ -140,7 +184,7 @@ means github.com, on a repository the owner names for the purpose (§6).
       evaluated across the estate and the split is reported — pass, fail, not applicable,
       error, and which repositories would newly fail. Afterwards every stored result,
       transition, finding, score and snapshot is what it was before, row for row.
-- [ ] **W11 — The same fix everywhere.** For the same repository and catalog, the diff of the
+- [x] **W11 — The same fix everywhere.** For the same repository and catalog, the diff of the
       pull request the server opens equals the diff `lr fix --dry-run` prints.
 - [ ] **W12 — Live.** On github.com, with a real App, on the repository named in §6: a pull
       request is opened, its commit is shown as verified and made by the App, it is updated in
@@ -192,65 +236,65 @@ blocks M3 from starting; CF3 and CF4 decide the defaults M3 ships with.
 
 ### WR. Write access
 
-- [ ] **WR1 — A connection is read-only unless it says otherwise.** `mode: read-write` on a
+- [x] **WR1 — A connection is read-only unless it says otherwise.** `mode: read-write` on a
       connection in `lanterna-rubra.yml`; the default is `read-only` (T1). The mode in effect
       is the lesser of what is declared and what the provider grants.
-- [ ] **WR2 — What the provider grants is found out,** at every inventory sync: the
+- [x] **WR2 — What the provider grants is found out,** at every inventory sync: the
       permissions of the App's installation. A connection declared read-write without them is
       treated as read-only, and `/status`, the UI and the log say which permission is missing.
-- [ ] **WR3 — The `remediator` role.** One active instance, chosen by a database lock as the
+- [x] **WR3 — The `remediator` role.** One active instance, chosen by a database lock as the
       scheduler is; part of `all`. It makes every request that concerns a pull request,
       reading included (T2). It talks to the other roles through the database only.
-- [ ] **WR4 — Write tokens.** Minted by the remediator, for one repository, with the
+- [x] **WR4 — Write tokens.** Minted by the remediator, for one repository, with the
       permissions one delivery needs, used for that delivery and dropped. Never stored, never
       logged, never given to another process. The token broker of the scheduler keeps minting
       read-only tokens and cannot be asked for another kind.
-- [ ] **WR5 — A second App for writing, optionally.** `LR_GITHUB_WRITE_APP_ID` and its key,
+- [x] **WR5 — A second App for writing, optionally.** `LR_GITHUB_WRITE_APP_ID` and its key,
       read by the remediator alone: an installation that wants the write key on one machine
       and nowhere else can have that. Without them the one App serves both (T3).
-- [ ] **WR6 — A token in place of an App stays read-only** (`LR_GITHUB_TOKEN`, T4).
+- [x] **WR6 — A token in place of an App stays read-only** (`LR_GITHUB_TOKEN`, T4).
 - [ ] **WR7 — Read-only is refused the same way everywhere.** Every fix operation on a
       read-only connection answers `409` with a code of its own; the UI shows no control for
       it; a run's remediation stage does nothing and says so.
 
 ### FX. Generating a fix on the server
 
-- [ ] **FX1 — The fix job.** A job kind beside the scan job: for one repository and one or
+- [x] **FX1 — The fix job.** A job kind beside the scan job: for one repository and one or
       more recipes, at the current head of the default branch — download the content, run the
       check with what it depends on, and only if it still fails run `fix` and verify
       (SPEC §6.2). It is the code `lr fix` runs (W11). Its outcome is one of: verified, not
       failing any more, no fix, rejected with a reason.
-- [ ] **FX2 — The change set is stored,** by the worker's trusted half, with a hash of its net
+- [x] **FX2 — The change set is stored,** by the worker's trusted half, with a hash of its net
       effect — paths and contents, independent of the commit it was made on. Stored content is
       kept while the fix is under way and for a stated time after; the hash for good.
-- [ ] **FX3 — Limits.** Files and bytes per change set (`remediation.maxFiles`,
+- [x] **FX3 — Limits.** Files and bytes per change set (`remediation.maxFiles`,
       `remediation.maxChangeSetMb`), enforced where the sandbox's output is received. Beyond
       them the fix is rejected.
-- [ ] **FX4 — What a fix may not touch.** `remediation.forbiddenPaths`, globs; and workflow
+- [x] **FX4 — What a fix may not touch.** `remediation.forbiddenPaths`, globs; and workflow
       files unless the connection allows them (T6). A change set that touches one is rejected
       before anything is delivered, with the path named.
 - [ ] **FX5 — A fix that is rejected counts against the recipe.** Recorded with its reason and
       shown on the recipe's page. A recipe whose fix is rejected repeatedly within a run is
       not tried again in that run — the mechanism of M1's circuit breaker, for fixes.
-- [ ] **FX6 — Declarative fixes** (`createFile`, `deleteFile`, `setJsonPath`, `setYamlPath` and
+- [x] **FX6 — Declarative fixes** (`createFile`, `deleteFile`, `setJsonPath`, `setYamlPath` and
       the rest of SPEC §3.2) and templates from the control repo work in a fix job as they do
       in `lr fix`: the catalog version carries the templates.
 
 ### DLV. Delivery to the provider
 
-- [ ] **DLV1 — The interface.** `openPullRequest(request: unknown)` is replaced by what
+- [x] **DLV1 — The interface.** `openPullRequest(request: unknown)` is replaced by what
       delivery and reconciliation need, each a single request or a small fixed number of them:
       read a branch; create or move a branch to a new commit made of a change set on a given
       base; find, open, update and close a pull request; comment; label; read the state of
       many pull requests at once. `capabilities` says what a provider supports.
-- [ ] **DLV2 — A commit made of a change set,** on GitHub: writes, deletions and moves in one
+- [x] **DLV2 — A commit made of a change set,** on GitHub: writes, deletions and moves in one
       commit, on top of the exact commit the fix was verified on (T7), made as the App so that
       GitHub shows it as verified — by the API that V12 finds does this.
-- [ ] **DLV3 — Delivery is a sequence of steps that can each be repeated.** Branch, commit,
+- [x] **DLV3 — Delivery is a sequence of steps that can each be repeated.** Branch, commit,
       pull request, labels: each step first looks at what is there. The branch is recognised
       by its name, the commit by the hash of the change set in its message, the pull request by
       its branch and footer. Held by W4.
-- [ ] **DLV4 — The pull request,** as SPEC §6.3: the branch `lanterna-rubra/<recipe-id>`; the
+- [x] **DLV4 — The pull request,** as SPEC §6.3: the branch `lanterna-rubra/<recipe-id>`; the
       title from the recipe, behind `remediation.titlePrefix`; a body that says what is wrong
       (the message and evidence of the result), why the standard exists (`description`,
       `docsUrl`), what the pull request changes, and how to ask for an exemption
@@ -258,34 +302,34 @@ blocks M3 from starting; CF3 and CF4 decide the defaults M3 ships with.
       can read — recipe, version, change-set hash, the installation.
   - Everything in the body that a recipe or a repository supplied is escaped for where it
     stands. A body is bounded in length; evidence is cut, and says so.
-- [ ] **DLV5 — Labels:** `lanterna-rubra` and the recipe's category, where the permissions of
+- [x] **DLV5 — Labels:** `lanterna-rubra` and the recipe's category, where the permissions of
       the App allow labelling (V14); otherwise none, and it is not an error.
-- [ ] **DLV6 — Failures.** A request the provider refuses for good — a ruleset that forbids
+- [x] **DLV6 — Failures.** A request the provider refuses for good — a ruleset that forbids
       the branch, a repository that became read-only — ends the attempt with the provider's
       reason and is not retried until something changes. A transient one is retried with the
       back-off the read side uses. Neither leaves half a delivery that the next attempt does
       not complete or remove.
 - [ ] **DLV7 — Pace.** Requests that create content are paced per connection, under the limit
       V13 finds, apart from the pace of reading.
-- [ ] **DLV8 — The fake provider** serves all of it: branches, commits, pull requests, labels,
+- [x] **DLV8 — The fake provider** serves all of it: branches, commits, pull requests, labels,
       comments, the permissions of a token, and what people do — merge, close, push, delete a
       branch — as calls a test makes. It counts write requests by kind and by the token that
       made them.
-- [ ] **DLV9 — Conformance.** The suite that holds the fake to GitHub's behaviour gains the
+- [x] **DLV9 — Conformance.** The suite that holds the fake to GitHub's behaviour gains the
       write side, and can be pointed at a real repository (W12).
 
 ### ATT. The record of a fix
 
-- [ ] **ATT1 — `fix_attempt`.** One row per fix asked for: the pair, the finding, who or what
+- [x] **ATT1 — `fix_attempt`.** One row per fix asked for: the pair, the finding, who or what
       asked (a person, a token, a policy in `auto`, a campaign), the commit it was verified
       on, the change-set hash, the branch, the pull request's number and address, the last
       commit the engine pushed, the state, the reason for the state, and the times of each
       step. Never deleted.
-- [ ] **ATT2 — States.** Requested, generating, verified, delivering, open — and the ends:
+- [x] **ATT2 — States.** Requested, generating, verified, delivering, open — and the ends:
       merged, declined, closed as obsolete, rejected, not needed, failed, abandoned, and
       verified-and-not-delivered in dry-run mode. Every change of state is one transaction
       that names its cause; a state is never inferred from a pull request alone.
-- [ ] **ATT3 — Findings know their fixes.** A finding carries its open attempt, "declined
+- [x] **ATT3 — Findings know their fixes.** A finding carries its open attempt, "declined
       until" while a cool-down runs, and — when it closes as fixed after a pull request of
       ours was merged — that this is what fixed it (`fixed_by_lanterna_rubra`, SPEC §6.5).
 - [ ] **ATT4 — The figures.** Per recipe, per roll-up value and for everything, in the daily
@@ -296,21 +340,21 @@ blocks M3 from starting; CF3 and CF4 decide the defaults M3 ships with.
 
 ### RCN. Reconciliation
 
-- [ ] **RCN1 — Asking.** The state of every open pull request of ours is read in every run and
+- [x] **RCN1 — Asking.** The state of every open pull request of ours is read in every run and
       when a repository is rescanned: open, merged or closed; by whom; the head of its branch;
       whether it can be merged. In batches, at a cost that W13 states.
-- [ ] **RCN2 — Merged.** The attempt ends as merged. The repository's head has moved, so the
+- [x] **RCN2 — Merged.** The attempt ends as merged. The repository's head has moved, so the
       run evaluates it anyway; when the finding closes, it is attributed (ATT3). Merged, and
       the recipe still fails: the finding stays open, the attempt is counted as merged
       without effect, and a new fix may be proposed.
-- [ ] **RCN3 — Declined.** Closed without merging, by anyone but the engine: the attempt ends
+- [x] **RCN3 — Declined.** Closed without merging, by anyone but the engine: the attempt ends
       as declined and the finding is marked for `remediation.declineCooldownDays` (default
       30). Neither `auto` nor a campaign opens another before then. A person may (T10).
-- [ ] **RCN4 — A person's commits.** When the head of the branch is not the commit the engine
+- [x] **RCN4 — A person's commits.** When the head of the branch is not the commit the engine
       last pushed, the branch is a person's from then on: never moved, never deleted by the
       engine. The pull request stays; if the finding is resolved otherwise it is commented on
       and left open.
-- [ ] **RCN5 — Obsolete.** The pair no longer fails, is exempt, is no longer applied, or its
+- [x] **RCN5 — Obsolete.** The pair no longer fails, is exempt, is no longer applied, or its
       fix mode is `disabled`: the pull request is closed with a comment that says which, and
       the branch — if it is still the engine's own — is deleted.
 - [ ] **RCN6 — Update in place.** When the fix that would be generated now differs from the
@@ -339,11 +383,11 @@ validated by `lr validate`.
       (30%) of a recipe's decided pull requests of the last 30 days were declined — and at
       least ten were decided — `auto` is suspended for that recipe. A run's health and the UI
       say so; an operator resumes it, and a new version of the recipe resumes it by itself.
-- [ ] **GRD5 — The kill switch.** `remediation.paused: true` in the control repo, and a switch
+- [x] **GRD5 — The kill switch.** `remediation.paused: true` in the control repo, and a switch
       in the server that an operator sets through the API, the UI or `lr server` — either one
       stops every write request. Work under way stops before its next request; nothing is
       left half-delivered that the first run after the pause does not complete.
-- [ ] **GRD6 — Dry-run mode.** `remediation.dryRun: true`: candidates are chosen, fixes
+- [x] **GRD6 — Dry-run mode.** `remediation.dryRun: true`: candidates are chosen, fixes
       generated and verified, the diffs stored and shown — and nothing delivered. It is what a
       first week with write access should look like, and the guide says so.
 - [ ] **GRD7 — The switches are state, and audited.** The operator's pause, a suspended
@@ -351,13 +395,13 @@ validated by `lr validate`.
 
 ### MOD. Fix modes: manual, campaigns, auto
 
-- [ ] **MOD1 — `disabled`, `manual`, `auto`** as policies resolve them (M2 S19). The implicit
+- [x] **MOD1 — `disabled`, `manual`, `auto`** as policies resolve them (M2 S19). The implicit
       policy of a control repo without policies gives every recipe `manual`.
-- [ ] **MOD2 — Propose fix.** One finding, on demand: a fix job, then delivery, as a run of
+- [x] **MOD2 — Propose fix.** One finding, on demand: a fix job, then delivery, as a run of
       its own kind that a person can follow. Subject to the limit per repository and to the
       switches; not to the limits per run. The answer says at once when it cannot be done —
       read-only, no fix, disabled, a pull request is already open, declined until a date.
-- [ ] **MOD3 — Show the change first.** The same, stopping at the verified change set: the
+- [x] **MOD3 — Show the change first.** The same, stopping at the verified change set: the
       diff, for one finding, with nothing delivered.
 - [ ] **CMP1 — A campaign** is a recipe, an optional selector — the selector of policies
       (M2 POL2) — and a rate: new pull requests per run. Begun, paused, resumed and cancelled
@@ -393,7 +437,7 @@ validated by `lr validate`.
 
 ### EP. API
 
-- [ ] **EP1 — Fixes.** List and read attempts, with filters by state, recipe, repository,
+- [x] **EP1 — Fixes.** List and read attempts, with filters by state, recipe, repository,
       campaign and age; the diff of one; propose a fix for a finding; show the change first.
 - [ ] **EP2 — Campaigns.** List, read with progress, begin, pause, resume, cancel.
 - [ ] **EP3 — Control.** The state of remediation — per connection the mode in effect and
@@ -407,14 +451,14 @@ validated by `lr validate`.
 - [ ] **EP6 — Permissions.** `fixes:read` — a diff is content of a repository — `fix:propose`,
       `campaigns:manage`, `remediation:control`, `preview:run`. Each asked of `AccessPolicy`
       with its resource; proposing a fix asks about the repository.
-- [ ] **EP7 — Contract and audit** tests cover every new operation (M2 HTTP9, Z13).
+- [x] **EP7 — Contract and audit** tests cover every new operation (M2 HTTP9, Z13).
 
 ### VW. Web UI
 
-- [ ] **VW1 — A repository.** On a failing recipe that can be fixed: **Propose fix** and
+- [x] **VW1 — A repository.** On a failing recipe that can be fixed: **Propose fix** and
       **Show the change first**; the state of a fix under way; the open pull requests of
       ours; why a fix cannot be proposed when it cannot.
-- [ ] **VW2 — A diff,** readable: files added, changed, removed and moved.
+- [x] **VW2 — A diff,** readable: files added, changed, removed and moved.
 - [ ] **VW3 — A recipe.** Its funnel; its campaigns with their progress; **Start a
       campaign** — with how many repositories it covers shown before it begins; whether its
       auto mode is suspended, and **Resume**.
@@ -432,9 +476,9 @@ validated by `lr validate`.
 
 ### CMD. Command line
 
-- [ ] **CMD1 — `lr server fix`:** propose, show the change, list, read.
+- [x] **CMD1 — `lr server fix`:** propose, show the change, list, read.
 - [ ] **CMD2 — `lr server campaign`:** start, list, show, pause, resume, cancel.
-- [ ] **CMD3 — `lr server remediation`:** status, pause, resume.
+- [x] **CMD3 — `lr server remediation`:** status, pause, resume.
 - [ ] **CMD4 — `lr validate`** knows the `remediation` section and warns about a policy that
       sets `auto` for a recipe without a fix.
 - [ ] **CMD5 — `lr preview`** (PRV5).
@@ -443,7 +487,7 @@ validated by `lr validate`.
 
 - [ ] **DEP1 — The role** in the executable, the image and both Compose files; `all` includes
       it. An installation without a `remediator` running is read-only, and says so.
-- [ ] **DEP2 — Settings:** those of WR5, checked at start-up like the others, with files for
+- [x] **DEP2 — Settings:** those of WR5, checked at start-up like the others, with files for
       secrets.
 - [ ] **DEP3 — The scale script** generates recipes with fixes and simulated people, and
       measures W13.
@@ -452,7 +496,7 @@ validated by `lr validate`.
 
 ### GU. Documentation
 
-- [ ] **GU1 — Turning fixes on.** The permissions to add to the App and what approving them
+- [x] **GU1 — Turning fixes on.** The permissions to add to the App and what approving them
       involves; read-write on a connection; dry-run first, what to look at, then the switch.
       What `auto` in policies written since M2 will do the moment writing is on.
 - [ ] **GU2 — Fixes for recipe authors.** What makes a fix that the engine will deliver;
@@ -461,7 +505,7 @@ validated by `lr validate`.
       the sequence of SPEC §4.2, now whole.
 - [ ] **GU4 — Operations:** the guardrails and their defaults, the kill switch, what a
       declined pull request means, reading the remediation of a run, the breaker.
-- [ ] **GU5 — What the engine will never do** with write access, stated in one place: merge,
+- [x] **GU5 — What the engine will never do** with write access, stated in one place: merge,
       approve, push to a default branch, overwrite a person's commits, open a second pull
       request for the same thing.
 - [ ] **GU6 — Reference and API** for everything new; samples executed by the documentation
@@ -469,22 +513,22 @@ validated by `lr validate`.
 
 ### VAL. New technical validations
 
-- [ ] **V12 — A commit made as the App.** Which API produces a commit that GitHub shows as
+- [x] **V12 — A commit made as the App.** Which API produces a commit that GitHub shows as
       verified and made by the App, from a set of writes, deletions and moves, on top of a
       given commit, refusing when the branch has moved — and what it does with executable
       files, large files and many files.
   - Outcome: the API DLV2 uses, and the limits FX3 must enforce. Fallback: commits that are
     not shown as verified, and a guide that says so.
-- [ ] **V13 — The cost and the limits of writing.** What GitHub counts as a request that
+- [x] **V13 — The cost and the limits of writing.** What GitHub counts as a request that
       creates content, what limits it documents for them and what it enforces; how many
       requests a delivery is; what reading the state of 2,000 pull requests costs.
   - Outcome: the pace of DLV7, the batches of RCN1, and whether the defaults of GRD1 fit.
-- [ ] **V14 — Narrow tokens.** That a token minted for one repository with read permissions
+- [x] **V14 — Narrow tokens.** That a token minted for one repository with read permissions
       cannot write although the App can; that a write token cannot reach another repository;
       which permission labelling needs; how a change to a workflow file is refused without the
       permission for it.
   - Outcome: confirmation of WR4 and T6, or a second App becomes the default (WR5).
-- [ ] **V15 — Who did it.** How to tell, from what the API returns, that a pull request was
+- [x] **V15 — Who did it.** How to tell, from what the API returns, that a pull request was
       closed by a person and not by the engine, and that a branch received a commit that is
       not ours — including a commit made through GitHub's own "update branch".
   - Outcome: the rules of RCN3 and RCN4. "Update branch" must not count as a person taking

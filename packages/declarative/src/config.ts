@@ -12,6 +12,54 @@ const connection = z.strictObject({
   provider: z.enum(PROVIDER_IDS),
   organization: z.string().min(1).describe("The organization (or user) whose repositories are evaluated."),
   apiUrl: z.url().optional().describe("API base URL. Set for GitHub Enterprise Server; defaults to https://api.github.com."),
+  mode: z
+    .enum(["read-only", "read-write"])
+    .default("read-only")
+    .describe(
+      'Whether the engine may open pull requests in this organization. "read-write" takes effect only when the provider grants the permissions as well.',
+    ),
+  allowWorkflows: z
+    .boolean()
+    .default(false)
+    .describe("Whether a fix may change a workflow file (.github/workflows/). Needs the provider's permission for it as well."),
+});
+
+const remediation = z.strictObject({
+  paused: z.boolean().default(false).describe("Stops every request that writes to a repository, whatever else is configured."),
+  dryRun: z.boolean().default(false).describe("Fixes are generated, verified and stored for inspection; nothing is delivered."),
+  maxOpenPerRepository: z.number().int().min(1).default(3).describe("Open pull requests of the engine a repository may have at a time."),
+  maxNewPerRun: z.number().int().min(0).default(50).describe("New pull requests one run may open, across everything."),
+  maxNewPerRecipePerRun: z.number().int().min(0).default(20).describe("New pull requests one run may open for one recipe."),
+  declineCooldownDays: z
+    .number()
+    .int()
+    .min(0)
+    .default(30)
+    .describe("After a pull request was closed without merging, how long before another is opened by itself for the same recipe there."),
+  declineThreshold: z
+    .number()
+    .min(0)
+    .max(1)
+    .default(0.3)
+    .describe(
+      "Auto mode is suspended for a recipe when more than this share of its decided pull requests of the last 30 days were declined.",
+    ),
+  declineMinSample: z
+    .number()
+    .int()
+    .min(1)
+    .default(10)
+    .describe("How many pull requests must have been decided before the threshold counts."),
+  maxFiles: z.number().int().min(1).default(100).describe("The most files one fix may change."),
+  maxChangeSetMb: z.number().min(0.001).default(1).describe("The most content one fix may write, in megabytes."),
+  forbiddenPaths: z.array(z.string().min(1)).default([]).describe("Globs of paths no fix may touch."),
+  titlePrefix: z.string().max(60).default("[lanterna-rubra]").describe("What the title of every pull request begins with."),
+  exemptionHelp: z
+    .string()
+    .max(2000)
+    .default("")
+    .describe("How to ask for an exemption in this organization. Markdown; added to every pull request when it is not empty."),
+  labels: z.boolean().default(true).describe("Whether pull requests are labelled, with labels that already exist in the repository."),
 });
 
 const schedule = z.strictObject({
@@ -87,7 +135,18 @@ export const configurationDocument = z.strictObject({
   scope: scope.prefault({}),
   catalog: z.strictObject({ standard: z.boolean().default(true).describe("Whether the standard catalog is evaluated.") }).prefault({}),
   execution: execution.prefault({}),
-  retention: z.strictObject({ evaluationDays: z.number().int().min(1).default(90) }).prefault({}),
+  retention: z
+    .strictObject({
+      evaluationDays: z.number().int().min(1).default(90),
+      changeSetDays: z
+        .number()
+        .int()
+        .min(0)
+        .default(30)
+        .describe("How long the content of a fix is kept after the fix ended. Its hash is kept for good."),
+    })
+    .prefault({}),
+  remediation: remediation.prefault({}),
   scoring: scoring.prefault({}),
   exemptions: z
     .strictObject({

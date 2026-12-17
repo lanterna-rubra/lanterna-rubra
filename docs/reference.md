@@ -571,6 +571,9 @@ parents. Without one, `lr run` and `lr fix` use the standard catalog alone.
 | `lr server run [--full] [--wait]` | Ask a server to start a run. |
 | `lr server rescan <owner>/<name> [--wait]` | Ask a server to evaluate one repository again. |
 | `lr server results <owner>/<name> [--status <status>]…` | A repository's results and score as the server has them. |
+| `lr server fix <owner>/<name> <recipe-id> [--preview] [--wait] [--diff] [--override]` | Ask a server for the [fix](fixes.md) of a failing recipe: one pull request, or — with `--preview` — only the verified change, printed as a diff. |
+| `lr server fixes [--state <state>]… [--recipe <id>] [--repository <owner>/<name>] [--id <n> [--diff]]` | The fixes a server knows of, with their pull requests or the reason they have none; or one of them with its history. |
+| `lr server remediation [status\|pause\|resume] [--reason <text>]` | What a server may write and why not, and the switch that stops every write at once. |
 
 Options shared by `run` and `fix`:
 
@@ -593,7 +596,8 @@ with the id of a standard recipe replaces it; `lr validate` reports this as a wa
 The `lr server` commands talk to a server's [API](api.md). The address comes from `--server` or
 the `LR_SERVER_URL` environment variable; the token only from `LR_API_TOKEN`, so that it never
 appears in a command line. `--wait` waits for the run to end and exits with 2 if it failed;
-`lr server results` exits like `lr run`.
+`lr server results` exits like `lr run`. `lr server fix` exits with 2 when the fix was rejected
+or could not be delivered, and when the server refuses to start one — it says why.
 
 With `--repo <url>`, `GITHUB_TOKEN` (or `GH_TOKEN`) is sent to `github.com` only. For a GitHub
 Enterprise Server, name its API in `LR_GITHUB_API_URL`. A token that cannot read the

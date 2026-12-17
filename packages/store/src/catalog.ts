@@ -22,6 +22,8 @@ export interface NewCatalogVersion {
   engineVersion: string;
   recipes: StoredRecipe[];
   governance: StoredGovernance;
+  /** The control repo's templates, by name. */
+  templates?: Record<string, string>;
 }
 
 export interface CatalogVersion {
@@ -36,6 +38,8 @@ export interface CatalogVersion {
   recipes: StoredRecipe[];
   /** Null for a version built before policies existed: every recipe is enforced everywhere. */
   governance: StoredGovernance | null;
+  /** The control repo's templates, by name. Empty for a version built before fixes ran on the server. */
+  templates: Record<string, string>;
 }
 
 export async function findCatalogVersion(db: Db, sourceKey: string): Promise<number | undefined> {
@@ -57,6 +61,7 @@ export async function insertCatalogVersion(db: Db, version: NewCatalogVersion): 
         config: json(version.config),
         issues: json(version.issues),
         governance: json(version.governance),
+        templates: json(version.templates ?? {}),
         engine_version: version.engineVersion,
       })
       .onConflict((conflict) => conflict.column("source_key").doNothing())
@@ -134,6 +139,7 @@ export async function loadCatalogVersion(db: Db, id: number): Promise<CatalogVer
     config: row.config,
     issues: row.issues,
     governance: row.governance,
+    templates: row.templates ?? {},
     engineVersion: row.engine_version,
     createdAt: row.created_at,
     recipes: recipes.map((recipe) => {

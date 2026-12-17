@@ -3,17 +3,19 @@ import {
   type MaterializeOptions,
   type MaterializeResult,
   type NormalizedSettings,
-  NotImplementedError,
   type OrgDirectory,
   type ProviderCapabilities,
   ProviderError,
   type ProviderRepository,
   type ProviderUsage,
+  type PullRequest,
   type RepositoryToken,
+  type RepositoryWriter,
   type ScmProvider,
+  type WriteAccess,
 } from "@lanterna-rubra/core";
 
-import { AppTokens, type GitHubAuth } from "./auth.ts";
+import { AppTokens, type GitHubAuth, WORKFLOW_PERMISSION, WRITE_PERMISSIONS } from "./auth.ts";
 import { GitHubClient, type GitHubClientOptions } from "./client.ts";
 import {
   INVENTORY_QUERY,
@@ -24,6 +26,7 @@ import {
   type RepositoryNode,
 } from "./inventory.ts";
 import { extractTarGz } from "./tar.ts";
+import { GitHubWriter, PULL_REQUESTS_QUERY, pullOfNode, type PullRequestNode } from "./writer.ts";
 
 export interface GitHubProviderOptions {
   /** The organization (or user) whose repositories the connection covers. */
@@ -95,7 +98,8 @@ export class GitHubProvider implements ScmProvider {
       token: () => (auth.kind === "token" ? auth.token : (this.app as AppTokens).installationToken()),
     });
     this.app = auth.kind === "app" ? new AppTokens(auth, options.owner, this.client) : undefined;
-    this.capabilities = { scopedTokens: auth.kind === "app", customProperties: true, pullRequests: false };
+    // A personal token's commits would be a person's, and every job would hold a token that can write (T4).
+    this.capabilities = { scopedTokens: auth.kind === "app", customProperties: true, pullRequests: auth.kind === "app" };
   }
 
   /** Custom property values of every repository, by repository id. One request per hundred repositories. */
@@ -234,8 +238,49 @@ export class GitHubProvider implements ScmProvider {
     return { requests: { ...this.client.requests }, rateLimits: this.client.rateLimits() };
   }
 
-  openPullRequest(): Promise<never> {
-    return Promise.reject(new NotImplementedError("Opening pull requests"));
+  /**
+   * What the App's installation was granted, asked afresh: a pull request needs `contents` and
+   * `pull_requests` at `write`. A personal token never writes.
+   */
+  async writeAccess(): Promise<WriteAccess> {
+    if (!this.app)
+      return {
+        granted: false,
+        missing: [],
+        workflows: false,
+        reason: "A personal token in place of a GitHub App never writes: fixes are delivered as the App.",
+      };
+    const { permissions } = await this.app.installation(true);
+    const missing = Object.entries(WRITE_PERMISSIONS)
+      .filter(([name, level]) => permissions[name] !== level)
+      .map(([name]) => `${name}: write`);
+    return { granted: missing.length === 0, missing, workflows: permissions[WORKFLOW_PERMISSION] === "write" };
+  }
+
+  async openWriter(fullName: string, options: { workflows?: boolean } = {}): Promise<RepositoryWriter> {
+    if (!this.app) throw new ProviderError("A personal token in place of a GitHub App never writes");
+    const { token } = await this.app.writeToken(fullName.slice(fullName.indexOf("/") + 1), options);
+    return new GitHubWriter(this.client, fullName, token);
+  }
+
+  private self: Promise<string> | undefined;
+
+  async pullRequests(ids: readonly string[]): Promise<Map<string, PullRequest>> {
+    const out = new Map<string, PullRequest>();
+    if (ids.length === 0) return out;
+    // Who we are, to tell a pull request we closed from one a person closed.
+    this.self ??= (this.app as AppTokens | undefined)?.slug();
+    this.self?.catch(() => {
+      this.self = undefined;
+    });
+    const self = await this.self?.catch(() => undefined);
+    for (let start = 0; start < ids.length; start += 100) {
+      const data = await this.client.graphql<{ nodes: Array<PullRequestNode | null> }>("pulls.state", PULL_REQUESTS_QUERY, {
+        ids: ids.slice(start, start + 100),
+      });
+      for (const node of data.nodes ?? []) if (node && typeof node.number === "number") out.set(node.id, pullOfNode(node, self));
+    }
+    return out;
   }
 }
 

@@ -1,5 +1,6 @@
 import { EngineError, errorMessage } from "../errors.ts";
-import { evaluateRepository, type RecipeOutcome } from "../executor.ts";
+import { type EvaluateOptions, evaluateRepository, type RecipeOutcome } from "../executor.ts";
+import { produceFix } from "../fix.ts";
 import type { DependencyResult, Recipe } from "../model/index.ts";
 import type { ContextTransport } from "../transport.ts";
 import { decodeMessage, encodeMessage, type FromSandbox, type SandboxJob, type SandboxRecipeSpec, type ToSandbox } from "./protocol.ts";
@@ -92,7 +93,7 @@ export async function runSandboxChild(options: SandboxChildOptions): Promise<voi
       },
     });
 
-    const report = await evaluateRepository({
+    const evaluation: EvaluateOptions = {
       recipes,
       // Unused: every context call goes to the worker.
       content: { list: async () => [], has: async () => false, read: async () => "" },
@@ -106,7 +107,33 @@ export async function runSandboxChild(options: SandboxChildOptions): Promise<voi
       transportFor,
       onStart: (recipeId) => send({ t: "start", recipeId }),
       onOutcome: (outcome) => send({ t: "outcome", outcome }),
-    });
+    };
+    if (received.fix !== undefined) {
+      const recipeId = received.fix;
+      if (recipes.some((recipe) => recipe.id === recipeId)) {
+        const { select: _select, ...options } = evaluation;
+        const produced = await produceFix({ ...options, recipeId, onFixing: (id) => send({ t: "fixing", recipeId: id }) });
+        send({
+          t: "fix",
+          fix:
+            produced.status === "produced"
+              ? {
+                  recipeId,
+                  status: "produced",
+                  title: produced.title,
+                  body: produced.body,
+                  operations: produced.operations,
+                  logs: produced.logs,
+                }
+              : produced.status === "threw"
+                ? { recipeId, status: "threw", reason: produced.reason, logs: produced.logs }
+                : { recipeId, status: produced.status },
+        });
+      }
+      send({ t: "done", skipped: [] });
+      return;
+    }
+    const report = await evaluateRepository(evaluation);
     send({ t: "done", skipped: report.skipped });
   } catch (error) {
     send({ t: "fatal", message: errorMessage(error) });

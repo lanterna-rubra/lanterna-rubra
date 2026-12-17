@@ -99,3 +99,25 @@ runs wrote themselves is left alone, and the derivation fills in only the days b
 - **Settings.** Nothing that was set has to change. New and optional: `LR_PUBLIC_URL` and the
   `LR_SIGNIN_…` settings for sign-in, `LR_SESSION_…` for how long a session lasts, `LR_BADGES`
   for score badges ([Configuration](configuration.md)).
+
+## To a version with fixes
+
+`migrate` adds what fixes need — the record of each fix, what findings know about them, the
+operator's switch — and changes nothing that is stored. Nothing is derived, so it takes no
+time to speak of.
+
+**Nothing is written to any repository after the upgrade.** A connection is read-only until
+`lanterna-rubra.yml` says `mode: read-write`, the App was granted the permissions, and a
+`remediator` is running; a run's `remediate` stage does nothing until then and says so
+([Fixes](fixes.md#from-a-read-only-installation-to-the-first-pull-request)).
+
+- **The `all` role now includes the remediator.** In a deployment by roles it is a process of
+  its own, and only it needs credentials that can write.
+- **`fix.mode: auto` in a policy** still opens nothing: fixes are asked for by a person in this
+  version. When that changes, the guide will say before that step what such policies will
+  then open.
+- **API tokens** made before the upgrade keep the permissions they were made with. Reading
+  fixes, asking for one and pausing are permissions of their own — `fixes:read`,
+  `fix:propose`, `remediation:control` — so an older token can do none of it until a new one
+  is made.
+- **A run has seven stages** instead of six; `health.remediation` is new.

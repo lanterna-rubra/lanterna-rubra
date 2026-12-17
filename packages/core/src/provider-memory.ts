@@ -12,8 +12,11 @@ import {
   ProviderError,
   type ProviderRepository,
   type ProviderUsage,
+  type PullRequest,
   type RepositoryToken,
+  type RepositoryWriter,
   type ScmProvider,
+  type WriteAccess,
 } from "./provider.ts";
 
 export interface MemoryRepository {
@@ -212,7 +215,16 @@ export class MemoryProvider implements ScmProvider {
     return { requests: { ...this.requests }, rateLimits: [] };
   }
 
-  openPullRequest(): Promise<never> {
-    return Promise.reject(new NotImplementedError("Opening pull requests"));
+  /** An estate in memory has nowhere to open a pull request: it is read-only, and says so. */
+  async writeAccess(): Promise<WriteAccess> {
+    return { granted: false, missing: [], workflows: false, reason: "This provider does not deliver fixes." };
+  }
+
+  openWriter(): Promise<RepositoryWriter> {
+    return Promise.reject(new NotImplementedError("Delivering fixes in memory"));
+  }
+
+  async pullRequests(): Promise<Map<string, PullRequest>> {
+    return new Map();
   }
 }

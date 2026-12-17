@@ -67,7 +67,8 @@ export async function planRun(db: Querier, input: PlanInput): Promise<PlanResult
       .where("id", ">", after)
       .orderBy("id")
       .limit(PAGE);
-    if (input.kind === "rescan") query = query.where("id", "=", input.params.repositoryId ?? -1);
+    // A fix run looks at its one repository the way a nightly run would: what is stale, and no more.
+    if (input.kind === "rescan" || input.kind === "fix") query = query.where("id", "=", input.params.repositoryId ?? -1);
     const repositories = await query.execute();
     if (repositories.length === 0) break;
     after = (repositories.at(-1) as { id: number }).id;

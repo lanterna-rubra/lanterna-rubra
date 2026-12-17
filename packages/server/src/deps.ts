@@ -41,9 +41,20 @@ export interface ProviderKit {
   contentCost?(connection: ConnectionRef): number;
 }
 
-/** Where a worker gets the read token for the repository of the job it holds. */
+/** What a worker holds when it asks for a token: a scan job, or a fix it is generating. */
+export interface TokenRequest {
+  id: number;
+  workerId: string;
+  /** `job` unless said otherwise. */
+  kind?: "job" | "fix";
+}
+
+/**
+ * Where a worker gets the read token for the repository of what it holds. There is no other
+ * kind of token to ask for here: a worker never writes.
+ */
 export interface TokenBroker {
-  tokenFor(job: { id: number; workerId: string }): Promise<RepositoryToken>;
+  tokenFor(request: TokenRequest): Promise<RepositoryToken>;
 }
 
 /** A resolved state of the control repo: what it is, and how to obtain its files. */

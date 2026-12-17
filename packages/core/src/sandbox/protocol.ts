@@ -33,6 +33,25 @@ export interface SandboxJob {
   now: string;
   timeoutMs: number;
   inputs: InputKind[];
+  /**
+   * A fix job: evaluate this recipe — it is the one in `select` — and, if it fails, run its fix
+   * and report what it produced. The sandbox verifies nothing; the worker does.
+   */
+  fix?: string;
+}
+
+/**
+ * What a recipe's fix produced, as the sandbox reports it. Untrusted in every field: the worker
+ * checks the shape, the limits and — by evaluating again — whether it fixes anything.
+ */
+export interface SandboxFix {
+  recipeId: string;
+  status: "produced" | "not_failing" | "no_fix" | "skipped" | "threw";
+  title?: unknown;
+  body?: unknown;
+  operations?: unknown;
+  reason?: string;
+  logs?: unknown;
 }
 
 export type ToSandbox =
@@ -44,6 +63,8 @@ export type FromSandbox =
   | { t: "ready" }
   | { t: "start"; recipeId: string }
   | { t: "outcome"; outcome: RecipeOutcome }
+  | { t: "fixing"; recipeId: string }
+  | { t: "fix"; fix: SandboxFix }
   | { t: "call"; id: number; recipeId: string; method: string; args: unknown[] }
   | { t: "done"; skipped: SkippedRecipe[] }
   | { t: "fatal"; message: string };

@@ -220,7 +220,7 @@ export class GitHubClient {
   }
 
   /** Every item of a paginated REST list, following `Link: rel="next"`. */
-  async *paginate<T>(kind: string, path: string, init: { expect?: number[] } = {}): AsyncGenerator<T[], void> {
+  async *paginate<T>(kind: string, path: string, init: { expect?: number[]; token?: string } = {}): AsyncGenerator<T[], void> {
     let next: string | undefined = path;
     while (next !== undefined) {
       const response = await this.request(kind, next, init);

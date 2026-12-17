@@ -167,6 +167,9 @@ const PERMISSIONS: Record<string, string> = {
   "scan:trigger": "Start runs and rescans",
   "audit:read": "See the audit log",
   "tokens:manage": "Make and revoke API tokens",
+  "fixes:read": "See proposed fixes and their diffs",
+  "fix:propose": "Ask for a fix: a pull request, or only the change",
+  "remediation:control": "Pause and resume everything that writes to repositories",
 };
 
 /** What a permission lets its holder do, in words; one this page does not know is named as it is. */

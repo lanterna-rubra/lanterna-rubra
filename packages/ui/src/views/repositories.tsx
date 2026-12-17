@@ -21,6 +21,7 @@ import { formatDay, formatScore, plural, relativeTime, statusLabel } from "../li
 import { hrefOf } from "../lib/routes.ts";
 import type { Result, Status } from "../lib/types.ts";
 import { api, can, queryValue, setQuery } from "../state.ts";
+import { RepositoryFixes } from "./fixes.tsx";
 
 const SORTS = [
   { value: "score", label: "Lowest score first" },
@@ -178,6 +179,16 @@ export function RepositoryPage(props: { id: number }) {
   );
   const exempted = createMemo(() => results.items().filter((result) => result.exemptionId !== null));
   const rescan = createAction(() => api.call("rescan", { params: { id: props.id } }));
+  /** The recipes that come with a fix: where one fails, the row leads to it. */
+  const fixable = createMemo(async () =>
+    can("fixes:read")
+      ? new Set(
+          (await api.call("recipes", { query: { limit: 500 } })).items
+            .filter((recipe) => recipe.manifest?.hasFix)
+            .map((recipe) => recipe.id),
+        )
+      : new Set<string>(),
+  );
 
   return (
     <Async on={props.id}>
@@ -298,13 +309,26 @@ export function RepositoryPage(props: { id: number }) {
                 </tr>
               </thead>
               <tbody>
-                <For each={applied()}>{(result) => <ResultRow result={result} subject="recipe" />}</For>
+                <For each={applied()}>
+                  {(result) => (
+                    <ResultRow result={result} subject="recipe" fixable={result.status === "fail" && fixable().has(result.recipeId)} />
+                  )}
+                </For>
               </tbody>
             </table>
           </TableFrame>
           <MoreButton list={results} noun="result" />
         </Show>
       </Section>
+
+      <Show when={can("fixes:read")}>
+        <Section
+          title="Fixes"
+          note="Pull requests proposed here for this repository, and the changes that were only shown. A failing recipe that comes with a fix has a link to it in the table above."
+        >
+          <RepositoryFixes repositoryId={props.id} />
+        </Section>
+      </Show>
 
       <Section title="Exemptions in effect">
         <Show when={exempted().length > 0} fallback={<p class="muted">No exemption covers a recipe here.</p>}>
@@ -359,7 +383,7 @@ export function RepositoryPage(props: { id: number }) {
 }
 
 /** One result, in a repository's table (`subject` "recipe") or a recipe's (`subject` "repository"). */
-export function ResultRow(props: { result: Result; subject: "recipe" | "repository" }) {
+export function ResultRow(props: { result: Result; subject: "recipe" | "repository"; fixable?: boolean }) {
   return (
     <tr>
       <th scope="row">
@@ -392,6 +416,12 @@ export function ResultRow(props: { result: Result; subject: "recipe" | "reposito
         </Show>
         <Show when={props.result.blockedBy && props.result.blockedBy.length > 0}>
           <span class="muted"> Waiting on {props.result.blockedBy?.join(", ")}.</span>
+        </Show>
+        <Show when={props.fixable}>
+          {" "}
+          <A class="row-action" href={hrefOf({ name: "fix", repositoryId: props.result.repositoryId, recipeId: props.result.recipeId })}>
+            Fix…
+          </A>
         </Show>
         <Show when={props.result.evidence.length > 0}>
           <details>

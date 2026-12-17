@@ -228,6 +228,8 @@ export async function extractTarGz(
       await input.drain(padding(size));
       result.files++;
       result.bytes += size;
+      // Written as an ordinary file all the same; remembered, so that a fix keeps it executable.
+      if ((parseOctal(header.subarray(100, 108)) & 0o111) !== 0) (result.executables ??= []).push(path);
       continue;
     }
     if (type === "2") {

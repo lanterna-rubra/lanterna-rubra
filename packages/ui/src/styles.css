@@ -1761,3 +1761,102 @@ details[open] > summary::before {
     background: CanvasText;
   }
 }
+
+/* --- Fixes ------------------------------------------------------------------------------------ */
+
+.tag[class*="fix-"]::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--axis);
+}
+
+.tag.fix-good::before {
+  background: var(--good);
+}
+
+.tag.fix-bad::before {
+  background: var(--critical);
+}
+
+.tag.fix-going::before {
+  background: var(--series);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.row-action {
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.diff-file {
+  margin-top: 1rem;
+}
+
+.diff-file h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.4rem;
+  font-size: 0.95rem;
+  font-weight: 550;
+}
+
+.diff-file h3 code {
+  overflow-wrap: anywhere;
+}
+
+.diff-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.diff-empty {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-family: inherit;
+}
+
+/* A line is as wide as the longest one, so that its tint does not stop where the frame does. */
+.diff-line {
+  display: flex;
+  min-width: max-content;
+  padding: 0 0.75rem 0 0;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.diff-mark {
+  flex: none;
+  width: 1.75rem;
+  text-align: center;
+  user-select: none;
+}
+
+/* What a line is, is said by its mark and by hidden words; the tint only repeats it. */
+.diff-add {
+  background: var(--note-success);
+}
+
+.diff-remove {
+  background: var(--note-error);
+}
+
+.diff-hunk,
+.diff-note {
+  padding-left: 0.75rem;
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+.diff-note {
+  background: none;
+  font-style: italic;
+}

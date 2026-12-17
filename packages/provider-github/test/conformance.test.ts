@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 
-import { type ConformanceEstate, providerConformance } from "@lanterna-rubra/core/conformance";
+import { type ConformanceEstate, providerConformance, writeConformance } from "@lanterna-rubra/core/conformance";
 
 import { FakeGitHub } from "../src/fake/index.ts";
 import { GitHubProvider } from "../src/index.ts";
@@ -61,6 +61,28 @@ providerConformance("GitHub (personal token)", async (estate) => {
     push: (name, changes) => fake.push(name, changes),
     rename: (from, to) => fake.rename(from, to),
     remove: (name) => fake.remove(name),
+    close: () => fake.stop(),
+  };
+});
+
+// The write side, against the stand-in: an App whose installation was granted what a pull request needs.
+writeConformance("GitHub (App)", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs1", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" },
+  });
+  const fake = new FakeGitHub({ owner: "acme", appPublicKey: publicKey });
+  fake.addRepository({ name: "api", files: { "README.md": "# api\n", "scripts/old.sh": "#!/bin/sh\n", "src/main.go": "package main\n" } });
+  fake.installationPermissions = { ...fake.installationPermissions, contents: "write", pull_requests: "write" };
+  fake.start();
+  const provider = new GitHubProvider({ owner: "acme", apiUrl: fake.url, auth: { kind: "app", appId: 12345, privateKey } });
+  return {
+    provider,
+    repository: "acme/api",
+    defaultBranch: "main",
+    removable: "scripts/old.sh",
+    branchPrefix: "lanterna-rubra/test-",
     close: () => fake.stop(),
   };
 });

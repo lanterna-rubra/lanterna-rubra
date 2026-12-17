@@ -1,7 +1,9 @@
 import { createHash, createVerify } from "node:crypto";
 
+import { FakeGit, type GitFiles } from "./git.ts";
 import { type TarEntry, tarGz } from "./tar.ts";
 
+export { type FakeCommit, FakeGit, type FakePull, type FakeWrite } from "./git.ts";
 export { type TarEntry, tarGz } from "./tar.ts";
 
 export interface FakeBranchProtection {
@@ -25,6 +27,8 @@ export interface FakeRepositorySpec {
   files?: FakeFiles | (() => FakeFiles);
   /** Entries added to the archive as they are: links, special files, hostile paths. */
   extraEntries?: TarEntry[];
+  /** Files that are executable. */
+  executable?: string[];
   defaultBranch?: string;
   description?: string | null;
   visibility?: "PUBLIC" | "PRIVATE" | "INTERNAL";
@@ -95,8 +99,26 @@ export class FakeGitHub {
   readonly log: string[] = [];
   members: string[] = [];
   teams: Record<string, string[]> = {};
-  /** Tokens issued, with the repositories each may read (undefined: all). */
-  readonly tokens = new Map<string, { repositories?: string[]; expiresAt: number }>();
+  /** Tokens issued, with the repositories each may reach (undefined: all) and what it may do there. */
+  readonly tokens = new Map<string, { repositories?: string[]; permissions: Record<string, string>; expiresAt: number }>();
+  /**
+   * What the App's installation was granted. As an installation that only reads has it; a test
+   * in which fixes are delivered sets `contents` and `pull_requests` to `write`.
+   */
+  installationPermissions: Record<string, string> = {
+    metadata: "read",
+    contents: "read",
+    administration: "read",
+    members: "read",
+    organization_custom_properties: "read",
+  };
+  /** The App's name: its commits and pull requests are by `<appSlug>[bot]`. */
+  appSlug = "lanterna-rubra";
+  /** Branches, commits and pull requests; what people do to them; and every request that could change something. */
+  readonly git: FakeGit;
+  /** The time pull requests are stamped with. The system clock, unless a test moves time. */
+  clock: () => Date = () => new Date();
+  private readonly history = new Map<string, { files: FakeFiles | (() => FakeFiles); executable: string[]; parent?: string }>();
   /** Tokens accepted without having been issued here: personal tokens. */
   readonly personalTokens = new Set<string>(["fake-personal-token"]);
   /**
@@ -140,6 +162,58 @@ export class FakeGitHub {
   constructor(options: FakeGitHubOptions = {}) {
     this.options = options;
     this.owner = options.owner ?? "acme";
+    // The slug is read when it is asked for, so a test may change it.
+    const self = this;
+    const filesOf = (files: FakeFiles | (() => FakeFiles) | undefined): GitFiles => (typeof files === "function" ? files() : (files ?? {}));
+    this.git = new FakeGit({
+      owner: this.owner,
+      get appSlug() {
+        return self.appSlug;
+      },
+      repository: (name) => this.repositories.get(name),
+      nameOf: (id) => [...this.repositories.values()].find((repository) => repository.id === id)?.name,
+      head: (name) => {
+        const repository = this.get(name);
+        const parent = repository.revision > 1 ? hex(`${this.owner}/${repository.id}@${repository.revision - 1}`) : undefined;
+        return {
+          sha: this.headSha(name),
+          files: filesOf(repository.spec.files),
+          executable: repository.spec.executable ?? [],
+          ...(parent === undefined ? {} : { parent }),
+        };
+      },
+      earlier: (name, sha) => {
+        const found = this.history.get(`${this.get(name).id}:${sha}`);
+        return found
+          ? { files: filesOf(found.files), executable: found.executable, ...(found.parent ? { parent: found.parent } : {}) }
+          : undefined;
+      },
+      advance: (name, files) => {
+        this.replace(name, files as FakeFiles);
+        return this.headSha(name);
+      },
+      now: () => this.clock(),
+    });
+  }
+
+  /** Remember what the head of the default branch holds before it moves on. */
+  private remember(repository: FakeRepository): void {
+    const parent = repository.revision > 1 ? hex(`${this.owner}/${repository.id}@${repository.revision - 1}`) : undefined;
+    this.history.set(`${repository.id}:${this.headSha(repository.name)}`, {
+      files: repository.spec.files ?? {},
+      executable: repository.spec.executable ?? [],
+      ...(parent === undefined ? {} : { parent }),
+    });
+  }
+
+  /** A new commit on the default branch that holds exactly these files. */
+  private replace(name: string, files: FakeFiles): void {
+    const repository = this.get(name);
+    this.remember(repository);
+    repository.spec.files = files;
+    repository.revision++;
+    repository.empty = false;
+    repository.pushedAt = new Date(Date.parse(repository.pushedAt) + 60_000).toISOString();
   }
 
   // -------------------------------------------------------------------------------------------
@@ -193,6 +267,7 @@ export class FakeGitHub {
       if (content === null) delete current[path];
       else current[path] = content;
     }
+    this.remember(repository);
     repository.spec.files = current;
     repository.revision++;
     repository.empty = false;
@@ -404,7 +479,9 @@ export class FakeGitHub {
     return undefined;
   }
 
-  private authorize(request: Request): { kind: "jwt" } | { kind: "token"; repositories?: string[] } | undefined {
+  private authorize(
+    request: Request,
+  ): { kind: "jwt" } | { kind: "token"; token: string; repositories?: string[]; permissions?: Record<string, string> } | undefined {
     const value = request.headers.get("authorization") ?? "";
     const token = value.replace(/^(Bearer|token)\s+/i, "");
     if (token.split(".").length === 3) {
@@ -421,10 +498,10 @@ export class FakeGitHub {
       if (claims.exp < now || claims.iat > now || claims.exp - claims.iat > 600) return undefined;
       return { kind: "jwt" };
     }
-    if (this.personalTokens.has(token)) return { kind: "token" };
+    if (this.personalTokens.has(token)) return { kind: "token", token };
     const issued = this.tokens.get(token);
     if (!issued || issued.expiresAt < Date.now()) return undefined;
-    return { kind: "token", repositories: issued.repositories };
+    return { kind: "token", token, repositories: issued.repositories, permissions: issued.permissions };
   }
 
   private node(repository: FakeRepository): Record<string, unknown> {
@@ -524,15 +601,35 @@ export class FakeGitHub {
       if (who.kind !== "jwt") return this.json({ message: "A JSON web token could not be decoded" }, 401);
       const isUser = this.options.ownerIsUser === true;
       if (installation[2] !== this.owner || (installation[1] === "orgs") === isUser) return this.json({ message: "Not Found" }, 404);
-      return this.json({ id: 77 }, 200);
+      return this.json({ id: 77, permissions: { ...this.installationPermissions } }, 200);
+    }
+    if (request.method === "GET" && path === "/app/installations/77") {
+      this.count("app.installation");
+      if (who.kind !== "jwt") return this.json({ message: "A JSON web token could not be decoded" }, 401);
+      return this.json({ id: 77, permissions: { ...this.installationPermissions } }, 200);
+    }
+    if (request.method === "GET" && path === "/app") {
+      this.count("app.self");
+      if (who.kind !== "jwt") return this.json({ message: "A JSON web token could not be decoded" }, 401);
+      return this.json({ slug: this.appSlug, permissions: { ...this.installationPermissions } }, 200);
     }
     if (request.method === "POST" && /^\/app\/installations\/77\/access_tokens$/.test(path)) {
       this.count("app.token");
       if (who.kind !== "jwt") return this.json({ message: "A JSON web token could not be decoded" }, 401);
-      const body = (await request.json().catch(() => ({}))) as { repositories?: string[] };
+      const body = (await request.json().catch(() => ({}))) as { repositories?: string[]; permissions?: Record<string, string> };
+      // A token can be narrower than the installation, never wider.
+      const beyond = Object.entries(body.permissions ?? {}).filter(([name, level]) => {
+        const granted = this.installationPermissions[name];
+        return granted === undefined || (level === "write" && granted !== "write");
+      });
+      if (beyond.length > 0) return this.json({ message: "The permissions requested are not granted to this installation." }, 422);
       const token = `ghs_fake${String(this.nextToken++).padStart(6, "0")}`;
       const expiresAt = Date.now() + 3_600_000;
-      this.tokens.set(token, { repositories: body.repositories, expiresAt });
+      this.tokens.set(token, {
+        repositories: body.repositories,
+        permissions: body.permissions ?? { ...this.installationPermissions },
+        expiresAt,
+      });
       return this.json({ token, expires_at: new Date(expiresAt).toISOString() }, 201);
     }
     if (who.kind === "jwt") return this.json({ message: "This endpoint needs an installation token" }, 401);
@@ -591,6 +688,15 @@ export class FakeGitHub {
           200,
           this.rateHeaders("graphql"),
         );
+      }
+      if (body.query.includes("query PullRequests")) {
+        this.count("graphql.pull_requests");
+        // A hundred pull requests by id cost one point.
+        const refused = this.charge("graphql");
+        if (refused) return refused;
+        const readable = who.permissions === undefined || who.permissions.pull_requests !== undefined;
+        const nodes = (body.variables.ids as string[]).map((id) => (readable ? (this.git.node(id) ?? null) : null));
+        return this.json({ data: { rateLimit: rate(), nodes } }, 200, this.rateHeaders("graphql"));
       }
       return this.json({ errors: [{ message: "The fake does not know this query" }] }, 200);
     }
@@ -680,14 +786,23 @@ export class FakeGitHub {
         const files = typeof repository.spec.files === "function" ? repository.spec.files() : (repository.spec.files ?? {});
         const prefix = `${this.owner}-${repository.name}-${sha.slice(0, 7)}`;
         const entries: TarEntry[] = [{ path: prefix, type: "directory" }];
+        const executable = new Set(repository.spec.executable ?? []);
         for (const [file, content] of Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)))
-          entries.push({ path: `${prefix}/${file}`, content });
+          entries.push({ path: `${prefix}/${file}`, content, ...(executable.has(file) ? { executable: true } : {}) });
         for (const extra of repository.spec.extraEntries ?? [])
           entries.push({ ...extra, path: extra.path.startsWith("!") ? extra.path.slice(1) : `${prefix}/${extra.path}` });
         return new Response(tarGz(entries, { globalComment: sha }), {
           status: 200,
           headers: { ...headers, "content-type": "application/x-gzip" },
         });
+      }
+      const written = await this.git.handle(request, repository.name, repo[3] as string, url, {
+        token: who.token,
+        ...(who.permissions === undefined ? {} : { permissions: who.permissions }),
+      });
+      if (written) {
+        this.count(request.method === "GET" ? "rest.git_read" : "rest.git_write");
+        return written.status === 204 ? new Response(null, { status: 204, headers }) : this.json(written.body, written.status, headers);
       }
     }
 

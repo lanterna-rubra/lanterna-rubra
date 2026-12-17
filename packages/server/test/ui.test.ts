@@ -430,6 +430,71 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     expect(await text(".hero-label")).toBe("Not scored");
   }, 60_000);
 
+  test("VW1, VW2: a failing recipe with a fix leads to its fix; the change is shown as a diff, and what cannot be done says why", async () => {
+    const repository = await estate.installation.db
+      .selectFrom("repository")
+      .select("id")
+      .where("name", "=", "observability")
+      .executeTakeFirstOrThrow();
+    await open(`/repositories/${repository.id}`);
+    await heading("acme/observability");
+    await until(`document.querySelectorAll(".row-action").length === 1`, "the one failing recipe that comes with a fix");
+    const row = (await texts('[aria-label="Recipes applied to this repository"] tbody tr')).find((line) =>
+      line.startsWith("has-codeowners"),
+    );
+    expect(row).toMatch(/^has-codeowners Failing Enforced · tier-1 Missing: CODEOWNERS Fix… Evidence \(1\)/);
+    expect(await texts(".section p.muted")).toContain("No fix has been asked for here.");
+
+    await follow(".row-action");
+    await heading("Fix of has-codeowners");
+    expect(await address()).toBe(`/repositories/${repository.id}/fixes/has-codeowners`);
+    // This installation does not say it may write: the pull request cannot be asked for, and the page says why.
+    await until(`document.querySelector(".notice-warning") !== null`, "why it cannot be proposed");
+    expect(await text(".notice-warning")).toBe(
+      'A pull request cannot be proposed now. The connection is not declared read-write in lanterna-rubra.yml (mode: "read-write"). The change itself can still be shown.',
+    );
+    expect(await texts(".page-actions button")).toEqual(["Propose fix", "Show the change first"]);
+    expect(await page<boolean[]>(`[...document.querySelectorAll(".page-actions button")].map((button) => button.disabled)`)).toEqual([
+      true,
+      false,
+    ]);
+    expect(await text(".empty")).toContain("No fix has been asked for here");
+    await accessible("a fix, before one is asked for");
+
+    // The change, without delivering anything: followed while a worker makes it, without reloading.
+    await view.click(".page-actions button:nth-of-type(2)");
+    await until(`document.querySelector(".tag.fix-going") !== null`, "the fix, asked for");
+    runs += 1;
+    await estate.drive();
+    await until(`document.querySelector(".tag.fix-quiet")?.textContent === "Change only"`, "the change, made");
+    expect(await text(".section .facts")).toMatch(/^Asked for by admin · .* Checked on commit [0-9a-f]{10} Run run \d+$/);
+    expect(await texts(".diff-file h3")).toEqual(["Added CODEOWNERS"]);
+    expect(await text(".diff .section-note")).toBe("1 file: 1 line added, 0 removed.");
+    expect(await texts(".diff-line")).toEqual(["@@ -0,0 +1,1 @@", "+added: * @acme/platform"]);
+    expect(await count('.diff-scroll[role=region][tabindex="0"][aria-label="The change to CODEOWNERS"]')).toBe(1);
+    await accessible("a fix, with its change");
+
+    // The repository lists it.
+    await view.click(".back");
+    await heading("acme/observability");
+    await until(`document.querySelectorAll('[aria-label="Fixes of this repository"] tbody tr').length === 1`, "the fix, listed");
+    expect(await text('[aria-label="Fixes of this repository"] tbody tr')).toMatch(
+      /^has-codeowners Change only — Only the change was asked for: nothing is delivered\. .* · admin$/,
+    );
+    await accessible("repository, with a fix");
+
+    // Whoever may only read sees what was done and is offered nothing to do.
+    // (The read-only token's page is covered with the other controls, in UI10.)
+    // A recipe that is not in the catalog: said, and nothing can be asked for.
+    await open(`/repositories/${repository.id}/fixes/no-such-recipe`);
+    await until(`document.querySelector(".notice-warning") !== null`, "a recipe that does not exist");
+    expect(await text(".notice-warning")).toBe('A pull request cannot be proposed now. The catalog has no recipe "no-such-recipe".');
+    expect(await page<boolean[]>(`[...document.querySelectorAll(".page-actions button")].map((button) => button.disabled)`)).toEqual([
+      true,
+      true,
+    ]);
+  }, 60_000);
+
   test("UI5: recipes are listed with their compliance, and a recipe says where it fails and how it has run", async () => {
     await view.click(`nav a[href="/recipes"]`);
     await heading("Recipes");
@@ -475,7 +540,9 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     await view.click(`nav a[href="/runs"]`);
     await heading("Runs");
     await until(`document.querySelectorAll("tbody tr").length === ${runs}`, "eight daily runs and the rescan");
-    const first = await text("tbody tr");
+    // Newest first: the fix that was just shown, and before it the rescan.
+    const [newest, first = ""] = await texts("tbody tr");
+    expect(newest).toContain("A fix for one repository Completed admin");
     expect(first).toContain(`Run ${rescanned} Rescan of one repository Completed admin`);
     expect(await texts(".page-actions button")).toEqual(["Start an incremental run", "Start a full run"]);
     await accessible("runs");
@@ -715,6 +782,9 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       "runs:read",
       "scan:trigger",
       "audit:read",
+      "fixes:read",
+      "fix:propose",
+      "remediation:control",
     ]);
     expect(await page<string[]>(`[...document.querySelectorAll("input[name=permission]:checked")].map((box) => box.value)`)).toEqual([
       "status:read",
@@ -724,6 +794,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       "scores:read",
       "runs:read",
       "audit:read",
+      "fixes:read",
     ]);
     // Nothing to make without a name.
     expect(await page<boolean>(`document.querySelector(".form button[type=submit]").disabled`)).toBe(true);
@@ -742,7 +813,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     await until(`document.querySelectorAll("main tbody tr").length === 1`, "the token in the list");
     const [row = ""] = await texts("main tbody tr");
     expect(row).toStartWith(`nightly report Ends in ${token.slice(-4)} · made by admin on `);
-    expect(row).toContain("audit:read catalog:read results:read runs:read scores:read status:read Active until ");
+    expect(row).toContain("audit:read catalog:read fixes:read results:read runs:read scores:read status:read Active until ");
     expect(row).toContain("Never");
     expect(row).not.toContain("inventory:read");
     // The form is ready for the next one.

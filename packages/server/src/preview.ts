@@ -31,8 +31,6 @@ import type { Logger } from "./log.ts";
 import { planCatalog } from "./plan.ts";
 import { type PlanResult, planRun } from "./planner.ts";
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** The most failures a preview tries the recipe's fix on. Each is a job of its own. */
 export const MAX_PREVIEW_FIXES = 50;
 
@@ -151,7 +149,7 @@ export async function executePreview(context: PreviewContext): Promise<PreviewRe
       const counts = await jobCounts(db, run.id);
       if (counts.queued + counts.active === 0) return { ...counts };
       checkpoint();
-      await sleep(pollMs);
+      await Bun.sleep(pollMs);
     }
   });
 
@@ -208,7 +206,7 @@ export async function executePreview(context: PreviewContext): Promise<PreviewRe
         .executeTakeFirstOrThrow();
       if (Number(waiting.count) === 0) break;
       checkpoint();
-      await sleep(pollMs);
+      await Bun.sleep(pollMs);
     }
     const attempts = await db.selectFrom("fix_attempt").select(["repository_id", "state", "reason"]).where("run_id", "=", run.id).execute();
     for (const attempt of attempts)

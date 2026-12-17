@@ -352,7 +352,7 @@ export function writeConformance(name: string, setup: () => Promise<WriteConform
       // Read with many others: open, on our commit, with its branch in place.
       let state = (await provider.pullRequests([opened.id])).get(opened.id);
       for (let attempt = 0; state?.mergeable === null && attempt < 10; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await Bun.sleep(1000);
         state = (await provider.pullRequests([opened.id])).get(opened.id);
       }
       expect(state).toMatchObject({ number: opened.number, status: "open", headSha: sha, branchExists: true, mergeable: true });

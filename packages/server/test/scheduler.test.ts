@@ -143,7 +143,7 @@ describe("a first run that fails", () => {
       await installation.scheduler.tick();
       const failed = await installation.db.selectFrom("run").select(["status", "stage", "error"]).execute();
       expect(failed).toMatchObject([{ status: "failed", stage: "catalog" }]);
-      expect(failed[0]?.error).toBe('lanterna-rubra.yml schedule.cron: "nonsense" is not a five-field cron expression');
+      expect(failed[0]?.error).toStartWith('lanterna-rubra.yml schedule.cron: "nonsense" is not a cron expression: expected 5 ');
 
       await updateControlRepo(control, { "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n") });
       await installation.scheduler.tick();

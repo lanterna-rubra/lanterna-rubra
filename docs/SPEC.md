@@ -668,7 +668,7 @@ control-repo/
 | | `apiUrl` | github.com | The API of a GitHub Enterprise Server. |
 | | `mode` | `read-only` | `read-write` declares that the engine may open pull requests here. |
 | | `allowWorkflows` | `false` | Whether a fix may change files under `.github/workflows/`. |
-| `schedule` | `cron` | `0 1 * * *` | Five fields. |
+| `schedule` | `cron` | `0 1 * * *` | Five fields — minute, hour, day of month, month, day of week — with names allowed for months and weekdays, or a nickname such as `@daily`. A value out of range is refused when the configuration is read. |
 | | `timezone` | `UTC` | An IANA time zone. Also the zone in which a day is a day. |
 | | `fullRunEveryDays` | `7` | A scheduled run re-evaluates everything when the last full run is this old. `0` turns it off. |
 | `scope.exclude` | `archived`, `disabled`, `empty`, `forks` | all `true` | Which repositories are left out. |

@@ -50,8 +50,6 @@ export class RunInterrupted extends Error {
 export const STAGES = ["catalog", "inventory", "plan", "evaluate", "resolve", "remediate", "finalize"] as const;
 export type StageName = (typeof STAGES)[number];
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /**
  * Drive one run through the stages of SPEC §6.1.
  *
@@ -201,7 +199,7 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
         const counts = await jobCounts(db, run.id);
         if (counts.queued + counts.active === 0) return { ...counts };
         checkpoint();
-        await sleep(options.pollMs ?? 1_000);
+        await Bun.sleep(options.pollMs ?? 1_000);
       }
     });
 

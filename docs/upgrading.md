@@ -180,3 +180,7 @@ New, for whoever wants it: a control repo can name
 catalog. In the API, a recipe's `origin` can now be `package`, and a recipe has a `package`.
 `lr` works in a package's own repository, and `lr init --package` starts one. The JSON of
 `lr validate` gains `kind` — `control-repo` or `package` — and, for each recipe, `package`.
+
+`schedule.cron` is now checked by the parser that runs it. A value out of range — `61 * * * *`,
+`0 24 * * *` — used to pass `lr validate` and stop the scheduler; it is now refused when the
+configuration is read. Names (`MON`, `JAN`) and nicknames (`@daily`) are accepted.

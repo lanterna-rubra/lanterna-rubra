@@ -32,8 +32,6 @@ export const SCHEDULER_LEASE = "scheduler";
 /** A run that keeps failing for reasons that are not its own is given up after this many tries. */
 const MAX_RUN_FAILURES = 5;
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /** The most recent moment at or before `now` at which the schedule fires. */
 export function lastDue(schedule: Configuration["schedule"], now: Date): Date | undefined {
   const cron = new Cron(schedule.cron, { timezone: schedule.timezone, paused: true, mode: "5-part" });
@@ -74,7 +72,7 @@ export class Scheduler {
         } catch (error) {
           this.deps.log.error("scheduler tick failed", { scheduler: this.id, error: (error as Error).message });
         }
-        for (let waited = 0; waited < this.tickMs && !this.stopping; waited += 100) await sleep(Math.min(100, this.tickMs));
+        for (let waited = 0; waited < this.tickMs && !this.stopping; waited += 100) await Bun.sleep(Math.min(100, this.tickMs));
       }
     })();
     this.deps.log.info("scheduler started", { scheduler: this.id });

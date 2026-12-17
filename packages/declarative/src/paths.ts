@@ -61,16 +61,10 @@ export function getAtPath(document: unknown, path: DocumentPath): unknown {
   return current;
 }
 
+/**
+ * Whether two values of a document are the same: maps regardless of the order of their keys,
+ * sequences in order. Strict, so that a key holding nothing is not the same as no key.
+ */
 export function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== typeof b || a === null || b === null || typeof a !== "object") return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const other = b as unknown[];
-    return a.length === other.length && a.every((item, index) => deepEqual(item, other[index]));
-  }
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every((key) => key in right && deepEqual(left[key], right[key]));
+  return Bun.deepEquals(a, b, true);
 }

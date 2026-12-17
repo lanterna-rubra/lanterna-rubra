@@ -65,8 +65,6 @@ export interface RemediateResult extends Record<string, unknown> {
   left?: string;
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /**
  * The remediation stage of a run, as the scheduler sees it: ask the remediator to read what
  * became of the open pull requests, settle what the merged ones did, let workers take the
@@ -137,7 +135,7 @@ export async function remediateRun(
           break;
         }
         checkpoint();
-        await sleep(pollMs);
+        await Bun.sleep(pollMs);
       }
     } else result.reconciled = { checked: 0 };
     result.settled = await settleMerged(db, run.id, scope);
@@ -201,7 +199,7 @@ export async function remediateRun(
         if (!(await remediatorRunning(db))) return "No remediator is running: verified fixes wait to be delivered.";
       }
       checkpoint();
-      await sleep(pollMs);
+      await Bun.sleep(pollMs);
     }
   };
   const left = await rest();

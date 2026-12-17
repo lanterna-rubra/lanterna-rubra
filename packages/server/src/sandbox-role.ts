@@ -10,19 +10,6 @@ import { defineRecipe, type Recipe, runSandboxChild, type SandboxRecipeSpec } fr
 import { compileRecipe } from "@lanterna-rubra/declarative";
 import { standardRecipes } from "@lanterna-rubra/standard-catalog";
 
-async function* stdinLines(): AsyncIterable<string> {
-  const decoder = new TextDecoder();
-  let buffered = "";
-  for await (const chunk of Bun.stdin.stream()) {
-    buffered += decoder.decode(chunk, { stream: true });
-    for (let newline = buffered.indexOf("\n"); newline !== -1; newline = buffered.indexOf("\n")) {
-      yield buffered.slice(0, newline);
-      buffered = buffered.slice(newline + 1);
-    }
-  }
-  if (buffered !== "") yield buffered;
-}
-
 export async function resolveRecipe(spec: SandboxRecipeSpec): Promise<Recipe> {
   if (spec.kind === "standard") {
     const recipe = standardRecipes.find((candidate) => candidate.id === spec.id);
@@ -60,7 +47,8 @@ export async function runSandboxRole(): Promise<never> {
   process.stdout.write = aside as typeof process.stdout.write;
   console.log = console.info = console.debug = console.error;
   await runSandboxChild({
-    input: stdinLines(),
+    // In Bun `console` yields the lines of stdin.
+    input: console,
     write(line) {
       // The leading line break keeps a message intact even after output that bypassed the
       // redirection above and did not end its line.

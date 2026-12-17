@@ -1,5 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-
 import {
   type AccessPolicy,
   type AccessResource,
@@ -18,8 +16,9 @@ import type { Logger } from "../log.ts";
 import { registerAuth, type Session, type SignInSettings } from "./auth.ts";
 import { registerBadges } from "./badge.ts";
 import { openApiDocument } from "./openapi.ts";
-import { hashToken, MANAGED_TOKEN_PREFIX } from "./routes-tokens.ts";
+import { MANAGED_TOKEN_PREFIX } from "./routes-tokens.ts";
 import { ApiError, routes } from "./routes.ts";
+import { hashSecret, sameSecret } from "./secrets.ts";
 import { createUi, type UiFiles } from "./ui.ts";
 
 export interface ApiToken {
@@ -46,12 +45,6 @@ export interface AppOptions {
   broker?: { kit: ProviderKit; internalToken: string; pacer?: Pacer };
   /** Extra readiness conditions of the role this process plays. */
   ready?: () => Promise<string | undefined> | string | undefined;
-}
-
-const digest = (value: string) => createHash("sha256").update(value).digest();
-/** Compare two secrets without revealing, through timing, how much of a guess was right. */
-function sameSecret(a: string, b: string): boolean {
-  return timingSafeEqual(digest(a), digest(b));
 }
 
 function bearer(c: Context): string | undefined {
@@ -158,7 +151,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         }
         // Then the tokens people made: found by hash, good until revoked or run out.
         if (!subject && presented.startsWith(MANAGED_TOKEN_PREFIX)) {
-          const row = await findApiToken(options.db, hashToken(presented), new Date());
+          const row = await findApiToken(options.db, hashSecret(presented), new Date());
           if (row) subject = { id: `token:${row.id}`, kind: "token", name: row.name, permissions: row.permissions };
         }
       } else {

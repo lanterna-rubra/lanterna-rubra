@@ -488,7 +488,7 @@ try {
     requestTimes.clear();
     let run: Json;
     for (;;) {
-      await new Promise((done) => setTimeout(done, 1_000));
+      await Bun.sleep(1_000);
       await probe();
       if (id === undefined) {
         const status = await api("/status");
@@ -640,7 +640,7 @@ try {
     const waitFor = async (what: string, test: () => Promise<boolean>) => {
       for (let waited = 0; !(await test()); waited++) {
         if (waited > 240) throw new Error(`Waited two minutes for ${what}`);
-        await new Promise((done) => setTimeout(done, 500));
+        await Bun.sleep(500);
       }
     };
     const count = async (where: string) =>
@@ -844,7 +844,7 @@ try {
   console.error((error as Error).message);
 } finally {
   for (const child of children) child.process.kill("SIGTERM");
-  await Promise.race([Promise.all(children.map((child) => child.process.exited)), new Promise((done) => setTimeout(done, 15_000))]);
+  await Promise.race([Promise.all(children.map((child) => child.process.exited)), Bun.sleep(15_000)]);
   for (const child of children) child.process.kill("SIGKILL");
   await fake.stop();
   await database.close();

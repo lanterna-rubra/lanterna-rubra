@@ -21,7 +21,7 @@ jobs:
     name: Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -37,11 +37,17 @@ jobs:
   # `lr` is the one part that runs where we do not choose: on the machines of the people who
   # write recipes. Its tests and the authoring loop run on macOS too; Windows is covered by
   # the smoke test below.
+  #
+  # TEMPORARILY OFF (2026-12-17): GitHub's macOS runners are not being handed out, and a run
+  # waits for one until it is cancelled. Off here and in the darwin-arm64 line of the smoke test
+  # below, until the runners are back. While it is off, nothing in CI runs the offline
+  # end-to-end (X8), and the darwin executable is built but never started.
   authoring-macos:
     name: Authoring tools on macOS
+    if: false
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -65,7 +71,7 @@ jobs:
       # The web UI's browser tests run once, in the job above.
       LR_BROWSER_TESTS: "off"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -82,14 +88,14 @@ jobs:
     name: Build executables
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
       - run: bun run build:cli --all
       - run: bun run build:server --all
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: lr-executables
           path: |
@@ -108,11 +114,12 @@ jobs:
         include:
           - { target: linux-x64, os: ubuntu-latest, exe: lr-linux-x64 }
           - { target: linux-arm64, os: ubuntu-24.04-arm, exe: lr-linux-arm64 }
-          - { target: darwin-arm64, os: macos-latest, exe: lr-darwin-arm64 }
+          # TEMPORARILY OFF (2026-12-17), with the macOS job above.
+          # - { target: darwin-arm64, os: macos-latest, exe: lr-darwin-arm64 }
           - { target: windows-x64, os: windows-latest, exe: lr-windows-x64.exe }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lr-executables
           path: dist
@@ -146,8 +153,8 @@ jobs:
           - { target: linux-x64, os: ubuntu-latest, exe: lanterna-rubra-linux-x64 }
           - { target: linux-arm64, os: ubuntu-24.04-arm, exe: lanterna-rubra-linux-arm64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lr-executables
           path: dist
@@ -170,9 +177,9 @@ jobs:
     name: Container image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
           context: .
           load: true

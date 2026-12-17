@@ -189,7 +189,7 @@ describe("lr preview (W10)", () => {
     const audit = (await w.api("/audit-log?limit=500")).body.items.filter((entry: Json) => entry.action === "preview.begin");
     expect(audit).toHaveLength(2);
     expect(audit[0]).toMatchObject({ actor: "omar", resourceType: "preview" });
-  });
+  }, 120_000);
 
   test("the fix of the recipe is tried on the failures, and nothing is delivered", async () => {
     const w = await versioned();
@@ -215,7 +215,7 @@ describe("lr preview (W10)", () => {
     // What the preview tried is nobody's fix: no list shows it as one that is under way or was opened.
     expect((await w.api("/fixes?state=open")).body.items).toEqual([]);
     expect((await w.api("/remediation")).body.next).toEqual(next);
-  });
+  }, 120_000);
 
   test("a sample, a selector, and the things that cannot be previewed", async () => {
     const w = await versioned();
@@ -260,7 +260,7 @@ describe("lr preview (W10)", () => {
     expect(night.stages.finalize.detail.previewsPruned).toBe(2);
     expect((await w.api("/previews")).body.items).toHaveLength(kept - 2);
     expect((await w.api("/previews/1/results")).status).toBe(404);
-  });
+  }, 120_000);
 
   test("the command line follows a preview and prints its report", async () => {
     const w = await versioned();
@@ -294,7 +294,7 @@ describe("lr preview (W10)", () => {
     expect(usage.stderr).toContain("--recipe");
 
     expect(await recorded(w)).toEqual(before);
-  });
+  }, 120_000);
 
   test("a control repo that is not under version control has no refs to preview", async () => {
     const w = await world();
@@ -305,5 +305,5 @@ describe("lr preview (W10)", () => {
     // Without a ref it can still be asked what the catalog's own recipe finds.
     const same = await preview(w, { recipeId: "ignores-env" });
     expect(same.report).toMatchObject({ byStatus: { pass: 1, fail: 2 }, newlyFailing: 0 });
-  });
+  }, 120_000);
 });

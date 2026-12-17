@@ -468,8 +468,9 @@ describe("ATT4, EP5: what the rest of the API says of fixes", () => {
     const id = await w.repositoryId("r1");
     // While they are open.
     const open3 = (await w.api("/findings?recipe=has-license")).body.items;
+    // Findings are listed by when they opened, and the three opened in one run: whichever job ended first.
     expect(
-      open3.map((finding: Json) => `${finding.repository} ${finding.fixAvailable} ${finding.fix?.state} ${finding.fix?.origin}`),
+      open3.map((finding: Json) => `${finding.repository} ${finding.fixAvailable} ${finding.fix?.state} ${finding.fix?.origin}`).sort(),
     ).toEqual(["acme/r1 true open auto", "acme/r2 true open auto", "acme/r3 true open auto"]);
     expect(open3[0].fix.pullRequest).toEqual({ number: 1, url: "https://github.com/acme/r1/pull/1" });
     expect((await w.api(`/repositories/${id}`)).body.openPullRequests).toBe(1);

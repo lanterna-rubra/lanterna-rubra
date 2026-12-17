@@ -17,6 +17,7 @@ export {
   type ConfigurationIssue,
   configurationDocument,
   configurationJsonSchema,
+  cronProblem,
   isValidCron,
   parseConfiguration,
 } from "./config.ts";

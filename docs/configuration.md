@@ -74,7 +74,8 @@ connections:
 
 # When the nightly run starts.
 schedule:
-  cron: "0 1 * * *"                # five fields: minute hour day-of-month month day-of-week
+  cron: "0 1 * * *"                # five fields: minute hour day-of-month month day-of-week;
+                                   # names such as MON or JAN, and @daily, are read too
   timezone: UTC                    # an IANA time zone, for example Europe/Lisbon
   fullRunEveryDays: 7              # a scheduled run re-evaluates everything when the last
                                    # full run is at least this old; 0 turns that off

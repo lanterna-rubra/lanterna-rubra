@@ -69,7 +69,7 @@
       "properties": {
         "cron": {
           "default": "0 1 * * *",
-          "description": "Five-field cron expression for the nightly run.",
+          "description": "Cron expression for the nightly run: five fields, or a nickname such as @daily.",
           "type": "string",
           "minLength": 1
         },

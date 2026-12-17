@@ -64,7 +64,7 @@ const remediation = z.strictObject({
 });
 
 const schedule = z.strictObject({
-  cron: z.string().min(1).default("0 1 * * *").describe("Five-field cron expression for the nightly run."),
+  cron: z.string().min(1).default("0 1 * * *").describe("Cron expression for the nightly run: five fields, or a nickname such as @daily."),
   timezone: z.string().min(1).default("UTC").describe("IANA time zone the cron expression is read in."),
   fullRunEveryDays: z
     .number()
@@ -250,8 +250,9 @@ export function parseConfiguration(text: string, file = "lanterna-rubra.yml"): C
   if (!(A > B && B > C && C > D && D > 0)) {
     issues.push({ path: "scoring.grades", message: "must descend from A to D, each above 0" });
   }
-  if (!isValidCron(parsed.data.schedule.cron)) {
-    issues.push({ path: "schedule.cron", message: `"${parsed.data.schedule.cron}" is not a five-field cron expression` });
+  const unusable = cronProblem(parsed.data.schedule.cron);
+  if (unusable !== undefined) {
+    issues.push({ path: "schedule.cron", message: `"${parsed.data.schedule.cron}" is not a cron expression: ${unusable}` });
   }
   if (issues.length > 0) throw new ConfigurationError(file, issues);
   return parsed.data;
@@ -266,12 +267,22 @@ function isValidTimeZone(zone: string): boolean {
   }
 }
 
-const CRON_FIELD = /^(\*|\d+(-\d+)?)(\/\d+)?(,(\*|\d+(-\d+)?)(\/\d+)?)*$/;
+/**
+ * What is wrong with a schedule, or undefined when it can be run: five fields — minute, hour,
+ * day of month, month, day of week — with names where a month or a weekday goes, or a nickname
+ * such as `@daily`. The runtime's own parser decides, so a value out of range is found here.
+ */
+export function cronProblem(expression: string): string | undefined {
+  try {
+    Bun.cron.parse(expression);
+    return undefined;
+  } catch (error) {
+    return (error as Error).message.replace(/^Invalid cron expression:\s*/, "");
+  }
+}
 
-/** Shape only: five fields of numbers, ranges, lists and steps. The scheduler does the real parsing. */
 export function isValidCron(expression: string): boolean {
-  const fields = expression.trim().split(/\s+/);
-  return fields.length === 5 && fields.every((field) => CRON_FIELD.test(field));
+  return cronProblem(expression) === undefined;
 }
 
 /** JSON Schema of `lanterna-rubra.yml`, for editor validation and completion. */

@@ -12,13 +12,13 @@
     "examples/control-repo": {
       "name": "control-repo",
       "devDependencies": {
-        "@lanterna-rubra/sdk": "^0.2.0",
+        "@lanterna-rubra/sdk": "^0.3.0",
         "@types/bun": "latest",
       },
     },
     "packages/cli": {
       "name": "@lanterna-rubra/cli",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "bin": {
         "lr": "./src/bin.ts",
       },
@@ -33,7 +33,7 @@
     },
     "packages/core": {
       "name": "@lanterna-rubra/core",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "diff": "^9.0.0",
         "handlebars": "^4.7.10",
@@ -42,7 +42,7 @@
     },
     "packages/declarative": {
       "name": "@lanterna-rubra/declarative",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@lanterna-rubra/core": "workspace:*",
         "jsonc-parser": "^3.3.1",
@@ -52,14 +52,14 @@
     },
     "packages/provider-github": {
       "name": "@lanterna-rubra/provider-github",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@lanterna-rubra/core": "workspace:*",
       },
     },
     "packages/sdk": {
       "name": "@lanterna-rubra/sdk",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@lanterna-rubra/core": "workspace:*",
         "@lanterna-rubra/declarative": "workspace:*",
@@ -68,7 +68,7 @@
     },
     "packages/server": {
       "name": "@lanterna-rubra/server",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "bin": {
         "lanterna-rubra": "./src/bin.ts",
       },
@@ -87,7 +87,7 @@
     },
     "packages/standard-catalog": {
       "name": "@lanterna-rubra/standard-catalog",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@lanterna-rubra/declarative": "workspace:*",
         "@lanterna-rubra/sdk": "workspace:*",
@@ -98,7 +98,7 @@
     },
     "packages/store": {
       "name": "@lanterna-rubra/store",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@lanterna-rubra/core": "workspace:*",
         "kysely": "^0.29.9",
@@ -111,7 +111,7 @@
     },
     "packages/ui": {
       "name": "@lanterna-rubra/ui",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@solidjs/web": "2.0.5",
         "solid-js": "2.0.5",

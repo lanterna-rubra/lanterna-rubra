@@ -1,7 +1,8 @@
 # Upgrading
 
-How to move an installation to a new version, and what the move from a version without
-policies and scores — 0.1 — to one with them does to what is already stored.
+How to move an installation to a new version, what the move from a version without
+policies and scores — 0.1 — to one with them does to what is already stored, and what
+[the move to 0.3](#to-03) changes.
 
 ## The steps
 
@@ -127,3 +128,44 @@ derived, so it takes no time to speak of.
   new: `campaign` and `preview`.
 - **In a deployment by roles,** add the `remediator` — [`compose.roles.yml`](../deploy/compose/compose.roles.yml)
   has it. Without one, nothing is written.
+
+## To 0.3
+
+`migrate` adds the tables of campaigns and previews and changes nothing that is stored.
+Nothing is derived. Read these four before starting the new version; the first two change
+what an installation does without anyone having asked.
+
+- **Recipes run at the `process` isolation level unless told otherwise.** Until 0.3 a worker
+  that was not given `LR_ISOLATION` used the operating system's sandbox, and refused to start
+  where it could not. From 0.3 it uses a separate process without credentials, and the
+  sandbox is something an installation asks for ([isolation levels](operations.md#isolation-levels)).
+  The Compose files always set `process`, so a Compose deployment that never touched
+  `LR_ISOLATION` runs as before. **An installation that relied on the default to get the
+  sandbox** — the executable on a machine of its own, say — must now set
+  `LR_ISOLATION=sandbox` on its workers. To be told rather than to remember, put
+  `execution.isolation: sandbox` in `lanterna-rubra.yml`: a worker at `process` then refuses
+  its jobs, and the results say why.
+- **`fix.mode: auto` and campaigns open pull requests.** 0.2 recorded `auto` and opened
+  nothing by itself. From 0.3, on a connection that can be written to, every nightly run opens
+  pull requests for the recipes a policy sets to `auto` — within
+  [the limits](fixes.md#limits), from the first night after the upgrade. Before upgrading an
+  installation that has a `read-write` connection, run `lr server remediation`: it says how
+  many pull requests would be opened. Set those entries to `manual` first if that is not what
+  you want, or upgrade with `remediation.dryRun: true`
+  ([Fixes](fixes.md#from-a-read-only-installation-to-the-first-pull-request)). An installation
+  whose connections are read-only opens nothing, as before.
+- **API tokens** made before the upgrade cannot manage campaigns or start a preview:
+  `campaigns:manage` and `preview:run` are permissions of their own. Make a new token for
+  whoever needs them.
+- **Two kinds of run are new**, `campaign` and `preview`, and a run's `health.remediation`
+  says more. Anything that reads runs through the API and switches on their kind should know
+  them.
+
+Nothing else needs doing. Also new, for whoever wants them:
+
+- **A worker waits for its scheduler.** A scheduler that is restarted or replaced in the
+  middle of a run no longer costs a repository one of its attempts.
+- **Kubernetes.** [`deploy/kubernetes`](../deploy/kubernetes) holds the deployment by roles as
+  manifests ([Kubernetes](operations.md#kubernetes)).
+- **`lr preview`** asks the server what a change to the control repo would do, before it is
+  merged ([Reference](reference.md)).

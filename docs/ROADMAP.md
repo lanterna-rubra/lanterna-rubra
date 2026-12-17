@@ -40,7 +40,6 @@ What separates the product as built from a version 1.0.
 | **Metrics and traces** | Planned | Prometheus metrics for runs, jobs, the queue, provider budgets and remediation; OpenTelemetry traces through a run and a job. Today a run's health record and the JSON logs carry this. |
 | **Secrets for recipes** | Planned — committed | A recipe that calls a service of the organization's needs to authenticate to it, and today has nowhere to get a credential from but the control repo. A recipe will declare the secrets it needs by name, and the worker will hand it the values of exactly those, from the worker's own environment — never the rest of that environment, and never a setting of the server's. Values are redacted from everything stored and logged. Where the values come from is the deployment's matter: the engine reads environment variables and integrates with no secret store; an installation that keeps its secrets in one fills the worker's environment from it, or reads it in a recipe's own code. |
 | **Credentials out of reach at the `process` level** | Planned | At the default isolation level the recipe process runs as the worker's operating-system user, and in a single `all` process that user can read the App's private key. The recipe process is to run without access to what the server holds — as a user of its own, or with the key no longer readable once it is loaded — so that the default level keeps its promise in the one-container deployment too. |
-| **Releasing what is on the main line** | Planned | Auto mode, campaigns, the fix figures and previews are built and on the main line, after version 0.2.0. Before the next release tag, the macOS jobs of the CI workflow, switched off for a provider outage, are switched back on. |
 
 ---
 
@@ -147,5 +146,4 @@ the product and a first stable version.
 | Item | Status | What it is |
 |---|---|---|
 | **Checks required on the main line** | Owed | The CI workflow runs on every push; the repository does not yet require it. |
-| **Server tests on macOS in CI** | Planned | Back on before the next release (§1). |
 | **A scale measurement against GitHub** | Deferred | Everything measured at ten thousand repositories was measured against a stand-in. No estate of that size is available to the project. |

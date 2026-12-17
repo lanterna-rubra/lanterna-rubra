@@ -30,6 +30,21 @@ bun run check          # everything CI checks: type-check, formatting, tests
 
 ## How the code is organized
 
+| Path | What it is |
+|---|---|
+| `packages/core` | The engine: recipe model, catalog loading, evaluation, change sets and fix verification. |
+| `packages/declarative` | The YAML recipe format and its compiler. |
+| `packages/sdk` | What recipe authors import: `defineRecipe`, parsers, test helpers. |
+| `packages/standard-catalog` | The recipes that ship with the product. |
+| `packages/cli` | `lr`. |
+| `packages/provider-github` | The GitHub provider, and a stand-in for the GitHub API that the tests run against. |
+| `packages/store` | The PostgreSQL schema and everything that reads or writes it. |
+| `packages/server` | `lanterna-rubra`: scheduler, workers, sandbox, remediator, REST API. |
+| `packages/ui` | The web UI, compiled into the server. |
+| `deploy/compose` | Docker Compose deployments. |
+| `examples/control-repo` | An example of an organization's control repo. |
+| `docs/validations` | Outcomes of the technical spikes the design depends on. |
+
 Dependencies point one way:
 
 ```

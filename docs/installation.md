@@ -11,7 +11,7 @@ You need:
 - About half an hour.
 
 The server only reads. It needs no write permission on any repository, and it opens no pull
-requests in this version.
+request until you let it: [Fixes](fixes.md) says what that takes.
 
 ## 1. Create the control repo
 

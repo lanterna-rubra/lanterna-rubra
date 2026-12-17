@@ -11,36 +11,32 @@ line tool you write, test and run them with. There is no server involved in any 
 
 You need [Bun](https://bun.sh) 1.4 or later, and Git.
 
-Lanterna Rubra is not published yet, so build `lr` and the recipe SDK from source:
+Install `lr` from the npm registry:
 
 ```bash
-git clone https://github.com/lanterna-rubra/lanterna-rubra.git
-cd lanterna-rubra
-bun install
-bun run build:cli      # → dist/lr-<os>-<arch>
-bun run pack           # → dist/packages/*.tgz, the recipe SDK
+bun add --global @lanterna-rubra/cli
 ```
 
-Put the executable on your `PATH` under the name `lr` (for example
-`ln -s "$PWD/dist/lr-darwin-arm64" ~/.local/bin/lr`) and check it:
+and check it:
 
 ```bash
 lr --version
 ```
 
-`lr` is a single self-contained file. It does not need the cloned repository afterwards, apart
-from `dist/packages` until the SDK is on the npm registry.
+`lr` also comes as a single self-contained file for Linux, macOS and Windows, attached to every
+[release](https://github.com/lanterna-rubra/lanterna-rubra/releases/latest) together with its
+checksum: download the one for your machine and put it on your `PATH` under the name `lr`.
+Recipes and their tests run on Bun either way.
 
 ## 2. Create a control repo
 
 ```bash
-lr init acme-standards --sdk /path/to/lanterna-rubra/dist/packages
+lr init acme-standards
 cd acme-standards
 bun install
 ```
 
-`--sdk` points the new control repo at the packed SDK. Once the packages are published it is not
-needed, and `bun install` fetches the SDK like any other dependency.
+`bun install` fetches the recipe SDK, `@lanterna-rubra/sdk`, like any other dependency.
 
 You now have:
 
@@ -371,3 +367,4 @@ lr test
 |---|---|
 | 2026-12-16 | First version. The one-hour walkthrough (M0 exit condition X2) has not been timed by a person yet. |
 | 2026-12-16 | `lr init` writes a baseline policy; `lr run` prints the policies that matched and a score. |
+| 2026-12-17 | `lr` and the recipe SDK are installed from the npm registry or from a release; nothing is built from source. |

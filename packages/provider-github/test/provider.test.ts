@@ -471,17 +471,25 @@ describe("content", () => {
   test("memory stays flat while a large archive is extracted", async () => {
     // 150 MB of content, compressible so that the test stays fast; the extractor sees it in chunks.
     const big = new Uint8Array(15 * 1024 * 1024);
-    const archive = tarGz(Array.from({ length: 10 }, (_, index) => ({ path: `top/big-${index}.bin`, content: big })));
-    Bun.gc(true);
-    const before = process.memoryUsage.rss();
-    let peak = before;
-    const timer = setInterval(() => {
-      peak = Math.max(peak, process.memoryUsage.rss());
-    }, 5);
-    const result = await extractTarGz(stream(archive), join(scratch(), "big"));
-    clearInterval(timer);
-    expect(result).toMatchObject({ files: 10, bytes: 150 * 1024 * 1024 });
-    expect(peak - before).toBeLessThan(80 * 1024 * 1024);
+    const directory = scratch();
+    const archive = join(directory, "big.tar.gz");
+    await Bun.write(archive, tarGz(Array.from({ length: 10 }, (_, index) => ({ path: `top/big-${index}.bin`, content: big }))));
+
+    // Measured in a process of its own, which has never held the content. Here, in the test
+    // runner, the rise depends on what ran before — memory that was freed and kept hides what an
+    // extraction takes, and other work adds to it — and the same code passed and failed.
+    const child = Bun.spawnSync([process.execPath, join(import.meta.dir, "extract-memory.ts"), archive, join(directory, "big")], {
+      env: { ...process.env, BUN_BE_BUN: "1" },
+      stderr: "pipe",
+    });
+    expect(child.exitCode, child.stderr.toString()).toBe(0);
+    const measured = JSON.parse(child.stdout.toString()) as { files: number; bytes: number; growth: number };
+
+    expect(measured).toMatchObject({ files: 10, bytes: 150 * 1024 * 1024 });
+    // An extractor that held the content would rise by all of it, and more. This one rises by
+    // about a seventh of it where it was measured, on macOS and on Linux; half is the line
+    // between the two.
+    expect(measured.growth).toBeLessThan(measured.bytes / 2);
   }, 30_000);
 
   test("path rules", () => {

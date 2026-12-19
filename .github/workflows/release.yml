@@ -229,6 +229,13 @@ jobs:
           digest="$(grep -o 'sha256:[0-9a-f]\{64\}' push.log | head -n 1)"
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # The attestation is written beside the chart with the credentials Docker keeps, and Helm
+      # keeps its own: signing in with Helm alone left the step below with none.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       # As for the image: where it was built, signed and kept beside it in the registry.
       #   gh attestation verify oci://ghcr.io/<owner>/charts/lanterna-rubra:<version> --repo <this repository>
       - name: Attest where the chart was built

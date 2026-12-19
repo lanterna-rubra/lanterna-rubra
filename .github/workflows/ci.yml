@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUN_VERSION: "1.4.5"
+  BUN_VERSION: "1.5.0"
   # A recipe process gives up the file system where the kernel has Landlock, and the suite
   # checks that it did. Insisted on here: a runner whose kernel lacks it fails, and does not
   # quietly test less.

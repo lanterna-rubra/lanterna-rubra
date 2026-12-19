@@ -20,7 +20,7 @@ Lanterna Rubra is a self-hosted, open-source platform for Standards as Code. You
 
 ## Quick start
 
-You'll need [Bun](https://bun.sh) 1.4 or later and Git. The CLI creates a **control repository**
+You'll need [Bun](https://bun.sh) 1.5 or later and Git. The CLI creates a **control repository**
 for your standards, complete with a sample check, tests, and a fix. You can run it without a server.
 
 ```sh

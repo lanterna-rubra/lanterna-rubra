@@ -9,7 +9,7 @@ accepted under the project's [MIT license](LICENSE).
 
 ## Setting up
 
-You need [Bun](https://bun.sh) 1.4 or later and Git.
+You need [Bun](https://bun.sh) 1.5 or later and Git.
 
 ```bash
 bun install

@@ -175,6 +175,10 @@ Nothing else needs doing. Also new, for whoever wants them:
 `migrate` adds to each catalog version where its recipes came from, and changes nothing that
 is stored. Nothing needs doing.
 
+**Bun 1.5.** The server is built on Bun 1.5, and `lr` is tested on it: on the machines where
+recipes are written, `bun upgrade`. The image is some 60 MB larger than it was, which is the
+size of the runtime.
+
 New, for whoever wants it: a control repo can name
 [packages of recipes](configuration.md#recipes-from-packages), and their recipes join its
 catalog. In the API, a recipe's `origin` can now be `package`, and a recipe has a `package`.

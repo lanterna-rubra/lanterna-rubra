@@ -199,6 +199,13 @@ not affected. One that went around it — `readFileSync`, `Bun.spawn` — worked
 until now and ends in an error from this version on. Look at the workers' log once after the
 upgrade: a line at start says what recipe processes can reach on that node.
 
+**The memory limit of recipes is enforced in the container image.** Until this version a
+worker measured its recipe processes with the `ps` program, which the image does not have: in
+a container, `execution.memoryLimitMb` stopped nothing. It is now read from the kernel. A
+repository whose recipes together use more than the limit — 1024 MB unless the control repo
+says otherwise — worked in a container until now and ends in errors that name the limit from
+this version on. Raise the limit, or look at what the recipe holds.
+
 **A package of recipes is held to the SDK versions it names**, from the first version that
 has packages: one whose peer dependency on `@lanterna-rubra/sdk` leaves out the installation's
 version fails the build of the catalog, and the catalog in use stays. Remember it at the next

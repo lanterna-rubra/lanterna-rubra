@@ -219,6 +219,10 @@ describe("roles as separate processes", () => {
         expect(role.lines.some((line) => String(line.message).startsWith("this process could not be closed"))).toBe(false);
       }
     }
+    // Each worker can measure the memory of its recipe processes — also from the executable, in
+    // a container that has no `ps` — so the memory limit is one.
+    for (const worker of workers)
+      expect(worker.lines.some((line) => String(line.message).startsWith("the memory of a recipe process cannot be measured"))).toBe(false);
     if (FILES_GIVEN_UP) {
       // And each worker saw a recipe process give up the file system before taking a job.
       for (const worker of workers)

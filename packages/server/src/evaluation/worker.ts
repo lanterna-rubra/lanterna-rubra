@@ -79,7 +79,7 @@ import type { CoreDeps, ProviderKit, TokenBroker } from "../deps.ts";
 import { changeSetLimits, fixBasis, whyNotFixable } from "../remediation/fixes.ts";
 import { BrokerRefusedError, BrokerUnreachableError, PACED } from "../run/broker.ts";
 import { ENGINE_VERSION } from "../version.ts";
-import { type IsolationLevel, type SandboxLauncher, spawnSandbox, verifyIsolation } from "./isolation.ts";
+import { type IsolationLevel, type SandboxLauncher, spawnSandbox, treeMemory, verifyIsolation } from "./isolation.ts";
 
 export interface WorkerDeps extends CoreDeps {
   kit: ProviderKit;
@@ -210,7 +210,15 @@ export class Worker {
 
   /** Check that sandbox processes can be started at the configured level, then begin claiming jobs. */
   async start(): Promise<void> {
-    if (!this.options.spawn) this.launcher = await verifyIsolation(this.options.isolation);
+    if (!this.options.spawn) {
+      this.launcher = await verifyIsolation(this.options.isolation);
+      // The memory limit is this worker measuring its recipe processes. Where it cannot, the
+      // limit is not there, and nothing else would say so.
+      if ((await treeMemory(process.pid)) === undefined)
+        this.deps.log.warn("the memory of a recipe process cannot be measured here: execution.memoryLimitMb is not enforced", {
+          worker: this.id,
+        });
+    }
     await mkdir(this.deps.workDir, { recursive: true });
     const beat = () =>
       heartbeat(this.deps.db, {

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { SandboxHardening, SandboxProcess } from "@lanterna-rubra/core";
@@ -129,19 +130,66 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncIterable<string>
   if (buffered !== "" && !discarding) yield buffered;
 }
 
-/** Resident memory of a process and everything it started, in bytes. */
-async function treeMemory(pid: number): Promise<number | undefined> {
+/** Every process: its parent and its resident memory in bytes. */
+type ProcessTable = Map<number, { parent: number; rss: number }>;
+
+/**
+ * The process table on Linux, read from `/proc` — where the kernel keeps it — and not from a
+ * program: the image has no `ps`, and a limit that depends on one is no limit there.
+ */
+async function procTable(): Promise<ProcessTable> {
+  const table: ProcessTable = new Map();
+  const entries = await readdir("/proc");
+  await Promise.all(
+    entries.map(async (entry) => {
+      const id = Number(entry);
+      if (!Number.isInteger(id)) return;
+      let status: string;
+      try {
+        status = await Bun.file(`/proc/${entry}/status`).text();
+      } catch {
+        return; // It ended while the directory was being read.
+      }
+      let parent: number | undefined;
+      let kilobytes = 0; // A kernel thread has no line for it, and no memory of its own.
+      for (const line of status.split("\n")) {
+        if (line.startsWith("PPid:")) parent = Number(line.slice(5).trim());
+        else if (line.startsWith("VmRSS:")) kilobytes = Number.parseInt(line.slice(6).trim(), 10);
+      }
+      if (parent === undefined || Number.isNaN(parent) || Number.isNaN(kilobytes)) return;
+      table.set(id, { parent, rss: kilobytes * 1024 });
+    }),
+  );
+  return table;
+}
+
+/** The process table elsewhere, as `ps` prints it. */
+async function psTable(): Promise<ProcessTable> {
+  const table: ProcessTable = new Map();
+  const ps = Bun.spawn(["ps", "-A", "-o", "pid=,ppid=,rss="], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+  const text = await new Response(ps.stdout).text();
+  for (const row of text.split("\n")) {
+    const [id, parent, kilobytes] = row.trim().split(/\s+/).map(Number);
+    if (id === undefined || parent === undefined || kilobytes === undefined || Number.isNaN(kilobytes)) continue;
+    table.set(id, { parent, rss: kilobytes * 1024 });
+  }
+  return table;
+}
+
+/**
+ * Resident memory of a process and everything it started, in bytes; undefined when it cannot
+ * be measured here, or the process is gone.
+ */
+export async function treeMemory(pid: number): Promise<number | undefined> {
   if (process.platform === "win32") return undefined;
   try {
-    const ps = Bun.spawn(["ps", "-A", "-o", "pid=,ppid=,rss="], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-    const text = await new Response(ps.stdout).text();
+    const table = await (process.platform === "linux" ? procTable() : psTable());
+    if (!table.has(pid)) return undefined;
     const children = new Map<number, number[]>();
     const rss = new Map<number, number>();
-    for (const row of text.split("\n")) {
-      const [id, parent, kilobytes] = row.trim().split(/\s+/).map(Number);
-      if (id === undefined || parent === undefined || kilobytes === undefined || Number.isNaN(kilobytes)) continue;
-      rss.set(id, kilobytes * 1024);
-      children.set(parent, [...(children.get(parent) ?? []), id]);
+    for (const [id, one] of table) {
+      rss.set(id, one.rss);
+      children.set(one.parent, [...(children.get(one.parent) ?? []), id]);
     }
     let total = 0;
     for (const stack = [pid]; stack.length > 0;) {

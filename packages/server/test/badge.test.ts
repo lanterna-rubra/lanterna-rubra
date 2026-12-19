@@ -101,7 +101,7 @@ describe("the score badge", () => {
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("set-cookie")).toBeNull();
     const svg = await response.text();
-    expect(svg).toContain('aria-label="hygiene: grade A, 92 of 100"');
+    expect(svg).toContain('aria-label="standards: grade A, 92 of 100"');
     expect(svg).toContain(">A · 92</text>");
     // And nothing of the repository itself.
     expect(svg).not.toContain("acme");
@@ -115,7 +115,7 @@ describe("the score badge", () => {
     for (const name of ["unscored", "new"]) {
       const response = await on.request(`${SITE}${(await asked(on, ids[name] as number)).body.path}`);
       expect([name, response.status]).toEqual([name, 200]);
-      expect(await response.text()).toContain('aria-label="hygiene: not scored"');
+      expect(await response.text()).toContain('aria-label="standards: not scored"');
     }
   });
 

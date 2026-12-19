@@ -7,7 +7,7 @@
 [![npm](https://img.shields.io/npm/v/@lanterna-rubra/cli?label=npm)](https://www.npmjs.com/package/@lanterna-rubra/cli)
 [![License](https://img.shields.io/github/license/lanterna-rubra/lanterna-rubra)](LICENSE)
 
-**Repository hygiene as code.** An organization writes its standards as small, tested
+**Repository standards as code.** An organization writes its standards as small, tested
 _recipes_ — a check and, where it makes sense, a fix — and Lanterna Rubra holds every
 repository it owns to them. It evaluates the repositories every night, scores them, shows how
 they change over time, and fixes what it can through pull requests.

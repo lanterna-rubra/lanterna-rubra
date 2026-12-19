@@ -166,7 +166,7 @@ export function RepositoryPage(props: { id: number }) {
   const badge = createMemo(() => api.call("repositoryBadge", { params: { id: props.id } }));
   /** What goes into a README: the picture, leading to this page. */
   const badgeMarkdown = () =>
-    `[![hygiene](${location.origin}${badge().path})](${location.origin}${hrefOf({ name: "repository", id: props.id })})`;
+    `[![standards](${location.origin}${badge().path})](${location.origin}${hrefOf({ name: "repository", id: props.id })})`;
   const results = createPaged(
     () => props.id,
     (id, cursor) => api.call("repositoryResults", { params: { id }, query: { limit: 200, cursor } }),

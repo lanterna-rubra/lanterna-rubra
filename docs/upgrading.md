@@ -184,3 +184,12 @@ catalog. In the API, a recipe's `origin` can now be `package`, and a recipe has 
 `schedule.cron` is now checked by the parser that runs it. A value out of range — `61 * * * *`,
 `0 24 * * *` — used to pass `lr validate` and stop the scheduler; it is now refused when the
 configuration is read. Names (`MON`, `JAN`) and nicknames (`@daily`) are accepted.
+
+The product says _standards_ where it said _hygiene_. Two things that others may read change
+with it. The score badge is labelled `standards`: the picture changes by itself, and the
+Markdown the UI offers for a README now has `standards` as its alternative text — a README
+that already carries the badge keeps working as it is. And the two standard recipes of the
+category `hygiene`, `gitignore-exists` and `no-large-binaries`, are now of the category
+`contents`. The API gives the new name as those recipes' `category`, and a pull request for
+one of them is labelled `contents` — where the repository has a label of that name — and no
+longer `hygiene`.

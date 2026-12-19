@@ -2330,7 +2330,7 @@ this version, not a defect.
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | Recipes in TypeScript, plus declarative YAML for the common cases. | One runtime for engine, SDK and recipes; the SDK's types are the documentation. Most hygiene rules need no code. |
+| D1 | Recipes in TypeScript, plus declarative YAML for the common cases. | One runtime for engine, SDK and recipes; the SDK's types are the documentation. Most standards need no code. |
 | D2 | Self-hosted, one organization per installation. | Repository content and write access stay inside the organization. |
 | D3 | A policy assigns enforcement per recipe: `enforced`, `advisory`, `off`. | Standards have to be rolled out gradually; "visible but not counted" replaces a warning status. |
 | D4 | The highest-priority policy entry wins whole; entries are never merged. | What applies to a repository can be read off one entry. |

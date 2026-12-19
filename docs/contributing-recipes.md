@@ -25,7 +25,7 @@ Organization-specific rules belong in that organization's control repo, not here
 - [ ] `title` is one line stating what must be true, not what is wrong.
 - [ ] `description` says why it matters, for someone who has never heard of the rule.
 - [ ] `severity` and `category` are set. Existing categories: `documentation`, `ownership`,
-      `security`, `legal`, `ci`, `hygiene`, `supply-chain`.
+      `security`, `legal`, `ci`, `contents`, `conventions`, `supply-chain`.
 
 **Behavior**
 

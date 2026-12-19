@@ -48,4 +48,16 @@ describe("parseCodeowners", () => {
     for (const ok of ["@a", "@alice-b", "@acme/platform", "@acme/team.sub_1", "a.b@example.com"]) expect(isValidOwner(ok)).toBe(true);
     for (const bad of ["alice", "@", "@-x", "@x-", "@a/", "@a b", "a@b"]) expect(isValidOwner(bad)).toBe(false);
   });
+
+  test("isValidOwner: an address is something, an @, and a name with a dot inside it", () => {
+    for (const ok of ["a@b.c", "a@b.c.d", "a.b@c.d", "a@b..c", "a@.b.c"]) expect(isValidOwner(ok)).toBe(true);
+    for (const bad of ["a@b.", "a@.b", "a@.", "@b.c", "a@b@c.d", "a b@c.d", "a@b .c"]) expect(isValidOwner(bad)).toBe(false);
+  });
+
+  test("isValidOwner: a long run of dots is answered at once", () => {
+    const started = performance.now();
+    expect(isValidOwner(`!@!.${"!.".repeat(100_000)}@`)).toBe(false);
+    expect(isValidOwner(`!@!.${"!.".repeat(100_000)}`)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });

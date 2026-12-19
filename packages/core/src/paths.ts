@@ -10,6 +10,18 @@ export function normalizeRepoPath(input: string): string {
   return segments.join("/");
 }
 
+/**
+ * An address without the slashes at its end, so that a path can be joined to it with one.
+ *
+ * By counting, not by a pattern: `/\/+$/` looks again at every run of slashes that is not at
+ * the end, and takes time that grows with the square of their number.
+ */
+export function withoutTrailingSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}
+
 /** Like `normalizeRepoPath`, but the empty path (the repository root) is allowed. */
 export function normalizeRepoDir(input: string | undefined): string {
   if (input === undefined || input === "" || input === "." || input === "./") return "";

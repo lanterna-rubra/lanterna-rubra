@@ -1,4 +1,4 @@
-import { type Identity, SignInError, type SignInProvider, type SignInRequest } from "@lanterna-rubra/core";
+import { type Identity, SignInError, type SignInProvider, type SignInRequest, withoutTrailingSlashes } from "@lanterna-rubra/core";
 
 export interface GitHubSignInOptions {
   /** The client id and secret of the GitHub App — not its App ID. */
@@ -31,8 +31,8 @@ const HEADERS = { accept: "application/vnd.github+json", "x-github-api-version":
  * It carries no permission of its own that this needs: the App's permissions are not touched.
  */
 export function githubSignIn(options: GitHubSignInOptions): SignInProvider {
-  const apiUrl = (options.apiUrl ?? DEFAULT_API).replace(/\/+$/, "");
-  const webUrl = (options.webUrl ?? webUrlForApi(apiUrl)).replace(/\/+$/, "");
+  const apiUrl = withoutTrailingSlashes(options.apiUrl ?? DEFAULT_API);
+  const webUrl = withoutTrailingSlashes(options.webUrl ?? webUrlForApi(apiUrl));
   const call = options.fetch ?? fetch;
   const basic = `Basic ${Buffer.from(`${options.clientId}:${options.clientSecret}`).toString("base64")}`;
 

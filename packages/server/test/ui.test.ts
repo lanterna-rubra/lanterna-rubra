@@ -154,10 +154,13 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
   const count = (selector: string) => page<number>(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
   const text = async (selector: string) => (await texts(selector))[0] ?? "";
   /** Pick a value in the nth filter of the page. */
-  const choose = (index: number, value: string) =>
-    page(
-      `(() => { const control = document.querySelectorAll(".filters select")[${index}]; control.value = ${JSON.stringify(value)}; control.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+  const choose = (index: number, value: string) => {
+    // The value becomes part of code that the page runs, so it is held to what needs no quoting.
+    if (!/^[a-z0-9-]+$/.test(value)) throw new Error(`choose: ${JSON.stringify(value)} is not a plain option value`);
+    return page(
+      `(() => { const control = document.querySelectorAll(".filters select")[${index}]; control.value = "${value}"; control.dispatchEvent(new Event("change", { bubbles: true })); })()`,
     );
+  };
   /** Follow a link wherever on the page it is. */
   const follow = async (selector: string) => {
     await view.scrollTo(selector);
@@ -1268,6 +1271,8 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       // --- Whoever may only read sees all of it and is offered none of the controls.
       await view.click(".who button");
       await signIn(viewer);
+      // Signed in before moving on: a page asked for while the sign-in is on its way cuts it short.
+      await until(`document.querySelector("input[name=token]") === null`, "the sign-in to finish");
       await at("/remediation");
       await heading("Remediation");
       await until(`document.querySelector('[aria-label="Campaigns"] tbody tr') !== null`, "the campaigns");

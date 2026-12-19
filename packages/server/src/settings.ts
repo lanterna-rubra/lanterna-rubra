@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { withoutTrailingSlashes } from "@lanterna-rubra/core";
+
 import type { ApiToken } from "./api/app.ts";
 import type { IsolationLevel } from "./isolation.ts";
 import type { LogLevel } from "./log.ts";
@@ -158,7 +160,7 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     settings.github = { kind: "token", token };
   }
   const githubApiUrl = plain("LR_GITHUB_API_URL");
-  if (githubApiUrl !== undefined) settings.githubApiUrl = githubApiUrl.replace(/\/+$/, "");
+  if (githubApiUrl !== undefined) settings.githubApiUrl = withoutTrailingSlashes(githubApiUrl);
 
   // The remediator writes. It may do so as the same App, or as one of its own — so that the key
   // that can open pull requests is on one machine and nowhere else.
@@ -211,7 +213,7 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     if (
       !parsed ||
       !/^https?:$/.test(parsed.protocol) ||
-      parsed.pathname.replace(/\/+$/, "") !== "" ||
+      withoutTrailingSlashes(parsed.pathname) !== "" ||
       parsed.search !== "" ||
       parsed.hash !== ""
     )

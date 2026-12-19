@@ -1,4 +1,4 @@
-import { formatScore } from "@lanterna-rubra/core";
+import { formatScore, withoutTrailingSlashes } from "@lanterna-rubra/core";
 
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
 
@@ -22,7 +22,8 @@ class ServerError extends Error {}
  * only from `LR_API_TOKEN`, so that it never appears in a command line or a shell history.
  */
 function client(flags: ServerFlags, io: Io) {
-  const base = (flags.server ?? io.env.LR_SERVER_URL)?.replace(/\/+$/, "");
+  const address = flags.server ?? io.env.LR_SERVER_URL;
+  const base = address === undefined ? undefined : withoutTrailingSlashes(address);
   if (!base) throw new UsageError("Which server? Pass --server <url> or set LR_SERVER_URL.");
   if (!/^https?:\/\//.test(base)) throw new UsageError(`--server: ${base} is not an http(s) URL`);
   const token = io.env.LR_API_TOKEN;

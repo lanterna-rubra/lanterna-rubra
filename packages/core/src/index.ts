@@ -52,7 +52,7 @@ export { CatalogError, dependencyClosure, findCycle, topologicalOrder } from "./
 export { createHost, type HostOptions, hostAllowed, type OrgDirectory } from "./host.ts";
 export { readLocalRepoInfo } from "./local.ts";
 export * from "./model/index.ts";
-export { isGlob, matchGlob, normalizeRepoDir, normalizeRepoPath } from "./paths.ts";
+export { isGlob, matchGlob, normalizeRepoDir, normalizeRepoPath, withoutTrailingSlashes } from "./paths.ts";
 export * from "./policy.ts";
 export * from "./provider.ts";
 export { MemoryProvider, type MemoryRepository } from "./provider-memory.ts";

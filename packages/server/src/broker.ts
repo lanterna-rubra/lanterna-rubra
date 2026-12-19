@@ -1,4 +1,4 @@
-import { ProviderError, RateLimitedError, type RepositoryToken } from "@lanterna-rubra/core";
+import { ProviderError, RateLimitedError, type RepositoryToken, withoutTrailingSlashes } from "@lanterna-rubra/core";
 import type { Db } from "@lanterna-rubra/store";
 
 import type { ProviderKit, TokenBroker, TokenRequest } from "./deps.ts";
@@ -133,7 +133,7 @@ export function httpBroker(
   fetchImpl: typeof fetch = fetch,
   options: HttpBrokerOptions = {},
 ): TokenBroker {
-  const url = `${baseUrl.replace(/\/+$/, "")}/internal/v1/token`;
+  const url = `${withoutTrailingSlashes(baseUrl)}/internal/v1/token`;
   const waitMs = options.waitMs ?? 120_000;
   const attemptTimeoutMs = options.attemptTimeoutMs ?? 30_000;
   const sleep = options.sleep ?? abortableSleep;

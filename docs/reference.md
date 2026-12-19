@@ -658,7 +658,7 @@ which it knows by `"lanterna-rubra": { "kind": "recipes" }` in the `package.json
 | `lr run [--repo <path\|url>] [--recipe <id>]… [--all-recipes]` | Evaluate a checkout, or a repository at GitHub, under the control repo's [policies and exemptions](policies.md), and score it. `--recipe` narrows to a recipe and what it depends on; `--all-recipes` evaluates the whole catalog, whatever the policies apply. |
 | `lr fix --recipe <id> [--repo <path\|url>] [--apply]` | Show the verified fix as a diff; write it with `--apply` (checkouts only). |
 | `lr test [id]… [-- <bun test options>]` | Run recipe tests; exits with the test runner's code. |
-| `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults, templates, policies and exemptions. Reports every problem at once. |
+| `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults, policies and exemptions; the packages the control repo names, as a build of the catalog would; and that every template a fix renders exists, for your recipes and for those of the packages. Reports every problem at once. |
 | `lr server status` | What a server is doing: its run, workers, queue and inventory. |
 | `lr server run [--full] [--wait]` | Ask a server to start a run. |
 | `lr server rescan <owner>/<name> [--wait]` | Ask a server to evaluate one repository again. |

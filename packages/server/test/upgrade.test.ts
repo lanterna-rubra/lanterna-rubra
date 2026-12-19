@@ -17,8 +17,8 @@ import { rm } from "node:fs/promises";
 import { calendarDay, MemoryProvider } from "@lanterna-rubra/core";
 import { sql } from "kysely";
 
-import { backfillHistory } from "../src/backfill.ts";
 import { silentLogger } from "../src/log.ts";
+import { backfillHistory } from "../src/run/backfill.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
 import { until } from "./support.ts";
 import { cleanup, config as worldConfig, world } from "./world.ts";

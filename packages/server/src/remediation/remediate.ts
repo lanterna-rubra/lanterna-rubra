@@ -19,10 +19,10 @@ import {
   settleMerged,
 } from "@lanterna-rubra/store";
 
+import type { PlanCatalog } from "../catalog/plan.ts";
+import type { Logger } from "../log.ts";
 import { checkBreakers, type Suspension, suspensions } from "./breaker.ts";
 import { type Choice, choose, findCandidates, type NotCandidates, usedBy } from "./candidates.ts";
-import type { Logger } from "./log.ts";
-import type { PlanCatalog } from "./plan.ts";
 
 /** What a run opened by itself — for `auto` and for campaigns — and what it left for later. */
 export interface OpenedByItself {

@@ -1,6 +1,15 @@
 /** Text of the files `lr init` and `lr recipe new` write. Kept together so the two stay consistent. */
 
-export const SDK_RANGE = "^0.3.0";
+import { releaseOf } from "@lanterna-rubra/core";
+
+import { VERSION } from "./version.ts";
+
+/**
+ * The versions of the recipe SDK a new control repo or package asks for: those compatible with
+ * this `lr`. For a package it is also its statement of the engines it works with, which a
+ * build holds it to.
+ */
+export const SDK_RANGE = `^${releaseOf(VERSION)}`;
 
 export function configFile(): string {
   return `# Lanterna Rubra control repo.

@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { MemoryProvider, type SandboxProcess } from "@lanterna-rubra/core";
 import { sql } from "kysely";
 
-import type { IsolationLevel } from "../src/isolation.ts";
+import type { IsolationLevel } from "../src/evaluation/isolation.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
 import { SANDBOX_AVAILABLE } from "./support.ts";
 import { cleanup, config, ready } from "./world.ts";

@@ -9,7 +9,11 @@ export {
   loadCatalog,
   PACKAGE_NAME,
   type RecipeKind,
+  releaseOf,
   resolveCatalogPackages,
+  SDK_PACKAGE,
+  sdkIncludes,
+  statedSdk,
   validateCatalog,
 } from "./catalog.ts";
 export { type ChangeOperation, type ChangeSet, changeSetHash, gitBlobSha, type ResolvedChanges, resolveChangeSet } from "./changes.ts";

@@ -31,9 +31,9 @@ import {
 } from "@lanterna-rubra/store";
 import type { Selectable } from "kysely";
 
-import type { ConnectionRef, CoreDeps, ProviderKit } from "./deps.ts";
+import { type PlanCatalog, planCatalog, repoInfoFromRow } from "../catalog/plan.ts";
+import type { ConnectionRef, CoreDeps, ProviderKit } from "../deps.ts";
 import { branchFor, commitHash, commitMessage, fixBasis, pullRequestText, readFooter, whyNotFixable, WORKFLOWS } from "./fixes.ts";
-import { type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
 
 export interface RemediatorDeps extends CoreDeps {
   /** The provider, with credentials that may write. Nothing else in the installation holds them. */

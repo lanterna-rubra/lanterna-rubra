@@ -23,6 +23,7 @@ import { standardRecipes, standardTemplates } from "@lanterna-rubra/standard-cat
 import { parse as parseYaml } from "yaml";
 
 import { UsageError } from "./io.ts";
+import { VERSION } from "./version.ts";
 
 export const CONFIG_FILE = "lanterna-rubra.yml";
 
@@ -168,7 +169,8 @@ export async function loadWorkspace(root: string | undefined, options: { standar
   const config = await readConfig(root);
   // The packages of recipes the control repo names, as they are installed beside it — what the
   // server finds after its own install, so that what passes here is what is accepted there.
-  const named = root === undefined ? { packages: [], issues: [] } : await resolveCatalogPackages(root, config.catalog.packages);
+  const named =
+    root === undefined ? { packages: [], issues: [] } : await resolveCatalogPackages(root, config.catalog.packages, { engine: VERSION });
   const catalog = await loadCatalog({
     root,
     standard: options.standard === false ? [] : standardRecipes,

@@ -8,8 +8,8 @@ import type { Configuration } from "@lanterna-rubra/declarative";
 import { type CampaignRow, chunks, type EffectiveMode, effectiveMode, type Querier, remediatorRunning } from "@lanterna-rubra/store";
 import { sql } from "kysely";
 
+import { type PlanCatalog, repoInfoFromRow } from "../catalog/plan.ts";
 import { fixBasis } from "./fixes.ts";
-import { type PlanCatalog, repoInfoFromRow } from "./plan.ts";
 
 export interface Candidate {
   repositoryId: number;

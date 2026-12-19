@@ -19,7 +19,7 @@ import {
 import { type RawBuilder, type Selectable, sql } from "kysely";
 import type { z } from "zod";
 
-import { type PlanCatalog, planCatalog, repoInfoFromRow } from "../plan.ts";
+import { type PlanCatalog, planCatalog, repoInfoFromRow } from "../catalog/plan.ts";
 import { ApiError, attributeConditions, decodeCursor, ofRepository, paged, type Route, route } from "./route.ts";
 import * as s from "./schemas.ts";
 

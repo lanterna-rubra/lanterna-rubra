@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { changeSetDiff, changeSetHash, describeChanges } from "@lanterna-rubra/core";
 
-import { commitHash, readFooter } from "../src/fixes.ts";
+import { commitHash, readFooter } from "../src/remediation/fixes.ts";
 import { type TestInstallation, updateControlRepo } from "../src/testing.ts";
 import { SANDBOX_AVAILABLE, until } from "./support.ts";
 import { cleanup, code, config, described, type Json, license, LR, ready, world } from "./world.ts";

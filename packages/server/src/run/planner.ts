@@ -1,7 +1,7 @@
 import { canCarryForward, type Selector, selectorMatches, sha256Hex } from "@lanterna-rubra/core";
 import { type Db, enqueueJobs, loadStates, type NewJob, type Querier, type RunKind } from "@lanterna-rubra/store";
 
-import { dependentsOf, fingerprints, type PlanCatalog, repoInfoFromRow } from "./plan.ts";
+import { dependentsOf, fingerprints, type PlanCatalog, repoInfoFromRow } from "../catalog/plan.ts";
 
 export interface PlanInput {
   runId: number;

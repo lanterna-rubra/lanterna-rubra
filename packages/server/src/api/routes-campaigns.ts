@@ -19,8 +19,8 @@ import {
   listCampaigns,
 } from "@lanterna-rubra/store";
 
-import { suspensions } from "../breaker.ts";
-import { connectionModes, coverage, findCandidates } from "../candidates.ts";
+import { suspensions } from "../remediation/breaker.ts";
+import { connectionModes, coverage, findCandidates } from "../remediation/candidates.ts";
 import { actorOf, ApiError, type Route, route } from "./route.ts";
 import { activePlan } from "./routes-governance.ts";
 import * as s from "./schemas.ts";

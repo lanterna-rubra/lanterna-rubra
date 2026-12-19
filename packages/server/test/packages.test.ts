@@ -12,9 +12,10 @@ import { MemoryProvider } from "@lanterna-rubra/core";
 import { activeCatalogVersionId, loadCatalogVersion } from "@lanterna-rubra/store";
 
 import { createApp } from "../src/api/app.ts";
-import { buildCatalog } from "../src/catalog-build.ts";
+import { buildCatalog } from "../src/catalog/catalog-build.ts";
 import type { ControlSource } from "../src/deps.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
+import { ENGINE_VERSION } from "../src/version.ts";
 import { API_TOKEN } from "./support.ts";
 
 const recipe = (id: string, check: string) => `apiVersion: lanterna-rubra/v1
@@ -214,7 +215,30 @@ describe("recipes from packages named in the control repo", () => {
     expect(await pairs()).toEqual(snapshot);
     expect(await activeCatalogVersionId(installation.db)).toBe(active);
 
-    await updateControlRepo(control, { "lanterna-rubra.yml": config("@acme/recipes-docs"), "package.json": manifest("1.4.0") });
+    // A package that says it was written for another version of the recipe SDK: refused before
+    // any of its recipes is loaded, with the way to look for one that fits.
+    const docs = (sdk: string) =>
+      `${JSON.stringify({ name: "@acme/recipes-docs", version: "1.5.0", peerDependencies: { "@lanterna-rubra/sdk": sdk } })}\n`;
+    await updateControlRepo(control, {
+      "lanterna-rubra.yml": config("@acme/recipes-docs"),
+      "package.json": manifest("1.5.0"),
+      [`${DOCS}/package.json`]: docs("^0.0.1"),
+    });
+    run = await installation.run();
+    expect([run.status, run.stage]).toEqual(["failed", "catalog"]);
+    expect(run.error).toBe(
+      `catalog.packages: "@acme/recipes-docs" 1.5.0 was written for @lanterna-rubra/sdk ^0.0.1, and this is ${ENGINE_VERSION}. Look for a newer version of "@acme/recipes-docs", one that names ${ENGINE_VERSION}: bun update @acme/recipes-docs.`,
+    );
+    expect(await pairs()).toEqual(snapshot);
+    expect(await activeCatalogVersionId(installation.db)).toBe(active);
+
+    // One that names this version is taken; so is one that says nothing, as before.
+    await updateControlRepo(control, { "package.json": manifest("1.5.1"), [`${DOCS}/package.json`]: docs(`^${ENGINE_VERSION}`) });
+    expect((await installation.run()).status).toBe("completed");
+    await updateControlRepo(control, {
+      "package.json": manifest("1.5.2"),
+      [`${DOCS}/package.json`]: `${JSON.stringify({ name: "@acme/recipes-docs", version: "1.5.2" })}\n`,
+    });
     expect((await installation.run()).status).toBe("completed");
   }, 60_000);
 

@@ -42,7 +42,7 @@ import {
   writeScores,
 } from "@lanterna-rubra/store";
 
-import { govern, type PlanCatalog, repoInfoFromRow } from "./plan.ts";
+import { govern, type PlanCatalog, repoInfoFromRow } from "../catalog/plan.ts";
 
 export interface ResolveInput {
   runId: number;

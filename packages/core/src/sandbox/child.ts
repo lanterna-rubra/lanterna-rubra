@@ -3,7 +3,15 @@ import { type EvaluateOptions, evaluateRepository, type RecipeOutcome } from "..
 import { produceFix } from "../fix.ts";
 import type { DependencyResult, Recipe } from "../model/index.ts";
 import type { ContextTransport } from "../transport.ts";
-import { decodeMessage, encodeMessage, type FromSandbox, type SandboxJob, type SandboxRecipeSpec, type ToSandbox } from "./protocol.ts";
+import {
+  decodeMessage,
+  encodeMessage,
+  type FromSandbox,
+  type SandboxHardening,
+  type SandboxJob,
+  type SandboxRecipeSpec,
+  type ToSandbox,
+} from "./protocol.ts";
 
 export interface SandboxChildOptions {
   /** Lines arriving from the worker. */
@@ -12,6 +20,8 @@ export interface SandboxChildOptions {
   write(line: string): void;
   /** Turn a recipe specification into something that can run. */
   resolveRecipe(spec: SandboxRecipeSpec): Promise<Recipe> | Recipe;
+  /** What the process did to itself before this; passed on to the worker when it reports ready. */
+  hardening?: SandboxHardening;
 }
 
 /**
@@ -51,7 +61,7 @@ export async function runSandboxChild(options: SandboxChildOptions): Promise<voi
     pending.clear();
   })();
 
-  send({ t: "ready" });
+  send(options.hardening === undefined ? { t: "ready" } : { t: "ready", hardening: options.hardening });
   const received = await Promise.race([jobArrived, reading.then(() => undefined)]);
   if (!received) return;
 

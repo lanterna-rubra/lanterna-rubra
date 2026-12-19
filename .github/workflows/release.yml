@@ -17,9 +17,15 @@ jobs:
   executables:
     if: ${{ !inputs.tag }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # For the attestations: an identity to sign with, and leave to store what is signed.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.5"
       - run: bun install --frozen-lockfile
@@ -30,28 +36,58 @@ jobs:
       # The API's contract, generated from the code the release is built from.
       - name: OpenAPI document
         run: bun packages/server/src/bin.ts openapi > dist/openapi.json
+      # What each executable contains: one compiled file tells a scanner nothing by itself.
+      - name: Bills of materials
+        run: bun run sbom
       - name: Checksums
-        run: cd dist && sha256sum lr-* lanterna-rubra-* openapi.json packages/*.tgz > SHA256SUMS
-      - uses: actions/upload-artifact@v7
+        run: cd dist && sha256sum lr-* lanterna-rubra-* openapi.json *.cdx.json packages/*.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: |
             dist/lr-*
             dist/lanterna-rubra-*
             dist/openapi.json
+            dist/*.cdx.json
             dist/packages/*.tgz
             dist/SHA256SUMS
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
           path: dist/packages/*.tgz
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: dist/*.cdx.json
+          if-no-files-found: error
+      # Statements signed with this workflow's identity and kept by GitHub: that each file was
+      # built here, from this commit, and what the executables contain. Anyone checks one with
+      #   gh attestation verify <file> --repo <this repository>
+      # They are made before the release is, so that nothing is released without them.
+      - name: Attest where every file was built
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Attest what the server executables contain
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/lanterna-rubra-*
+          sbom-path: dist/lanterna-rubra.cdx.json
+      - name: Attest what the lr executables contain
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/lr-*
+          sbom-path: dist/lr.cdx.json
       - name: Attach to the GitHub release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/lr-* dist/lanterna-rubra-* dist/openapi.json dist/packages/*.tgz dist/SHA256SUMS --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/lr-* dist/lanterna-rubra-* dist/openapi.json dist/*.cdx.json dist/packages/*.tgz dist/SHA256SUMS --generate-notes --verify-tag
 
   # The packages, to the npm registry, from the tarballs the job above packed and tested.
   # There is no token: npm trusts this workflow file in this repository ("trusted publishing"),
@@ -71,16 +107,16 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.5"
       # Trusted publishing needs Node 22.14 and npm 11.5.1, or later.
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ !inputs.tag }}
         with:
           name: packages
@@ -108,26 +144,55 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-      - uses: docker/build-push-action@v7
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # What the builder itself records beside the image: how it was built, and the
+          # packages of the operating system in it.
+          provenance: mode=max
+          sbom: true
+      # The same statements as for the executables, about the image by its digest, kept in the
+      # registry beside it:
+      #   gh attestation verify oci://ghcr.io/<this repository>:<version> --repo <this repository>
+      - name: Attest where the image was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      # The image holds the server executable, built from the same lockfile with the same Bun.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: dist
+      - name: Attest what the server in the image contains
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: dist/lanterna-rubra.cdx.json
+          push-to-registry: true

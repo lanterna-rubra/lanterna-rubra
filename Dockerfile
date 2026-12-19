@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # The Lanterna Rubra server: one executable on a small base image, run as a non-root user.
 #
@@ -8,7 +8,10 @@
 # The executable is cross-compiled on the build machine's own architecture, so only the small
 # final stage runs under emulation in a multi-platform build.
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS build
+# Every image is named by its digest as well as its tag: the tag says which version was meant,
+# the digest is what is built from. To move one, take the new digest from
+#   docker buildx imagetools inspect <image>:<tag> --format '{{.Manifest.Digest}}'
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
 WORKDIR /src
 COPY . .
 RUN bun install --frozen-lockfile
@@ -21,7 +24,7 @@ RUN case "$TARGETARCH" in \
  && bun run build:server --target "$target" \
  && mv dist/lanterna-rubra-linux-* /lanterna-rubra
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 # bubblewrap confines recipe code at the "sandbox" isolation level; ca-certificates is for TLS
 # to the provider and to the package registry.
 RUN apt-get update \

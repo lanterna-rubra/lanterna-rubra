@@ -10,7 +10,8 @@ it. For bringing one up, see [Installation](installation.md); for every setting,
 - [Roles and deployments](#roles-and-deployments) · [Kubernetes](#kubernetes) · [Isolation levels](#isolation-levels)
 - [The provider's rate limits](#the-providers-rate-limits) · [Sizing](#sizing) ·
   [Storage](#storage)
-- [Upgrading](#upgrading) · [Logs](#logs) · [Troubleshooting](#troubleshooting)
+- [Checking a release](#checking-a-release) · [Upgrading](#upgrading) · [Logs](#logs) ·
+  [Troubleshooting](#troubleshooting)
 
 ## What a run does
 
@@ -453,6 +454,34 @@ leaves space that autovacuum reclaims for reuse rather than returning it to the 
 Back up the database as any PostgreSQL database. Nothing else is state: workers and schedulers
 can be discarded and started afresh at any time. A database that is lost can also be rebuilt
 by a full run — current results come back; the history of when they changed does not.
+
+## Checking a release
+
+From version 0.4, what a release ships can be checked before it is run, with GitHub's command
+line. Each check answers only if the file — or the image — was built by the project's release
+workflow, from the commit of the release.
+
+```bash
+# An executable, downloaded from the release:
+gh attestation verify lanterna-rubra-linux-x64 --repo lanterna-rubra/lanterna-rubra
+
+# The container image, by tag or by digest:
+gh attestation verify oci://ghcr.io/lanterna-rubra/lanterna-rubra:0.4.0 --repo lanterna-rubra/lanterna-rubra
+```
+
+What is inside an executable is listed in a bill of materials attached to the release, in
+CycloneDX: `lanterna-rubra.cdx.json` for the server and the image, `lr.cdx.json` for `lr`.
+An executable is one compiled file, so a vulnerability scanner is given the bill of materials
+and not the executable. That the bill of materials is the workflow's own is attested too:
+
+```bash
+gh attestation verify lanterna-rubra-linux-x64 --repo lanterna-rubra/lanterna-rubra \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+`SHA256SUMS`, attached to every release, covers all of its files. To run the image in a
+network that cannot reach the registry, copy it by digest into a registry of your own; the
+attestations stay verifiable against that digest.
 
 ## Upgrading
 

@@ -7,179 +7,132 @@
 [![npm](https://img.shields.io/npm/v/@lanterna-rubra/cli?label=npm)](https://www.npmjs.com/package/@lanterna-rubra/cli)
 [![License](https://img.shields.io/github/license/lanterna-rubra/lanterna-rubra)](LICENSE)
 
-**Repository standards as code.** An organization writes its standards as small, tested
-_recipes_ — a check and, where it makes sense, a fix — and Lanterna Rubra holds every
-repository it owns to them. It evaluates the repositories every night, scores them, shows how
-they change over time, and fixes what it can through pull requests.
+**Define repository standards in Git. Check them across your GitHub organization. Open pull requests for fixes.**
+
+Lanterna Rubra is a self-hosted, open-source tool that checks your repositories every night.
+It can flag missing licenses, unprotected default branches, or former team members still listed
+in `CODEOWNERS`. The dashboard shows which repositories need attention and how their scores
+change over time.
+
+[Write your first check](docs/getting-started.md) · [Explore the example](examples/control-repo) · [Deploy the server](docs/installation.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.png">
-  <img src="docs/assets/overview-light.png" alt="The overview page of the web UI: the score of an organization, its open findings, the score over time and its repositories by grade.">
+  <img src="docs/assets/overview-light.png" alt="Organization dashboard showing open findings, score history, and repositories grouped by grade.">
 </picture>
 
-## What it does
+## Quick start
 
-- **Standards as recipes.** A recipe checks one thing: that a repository has a license, that
-  its default branch is protected, that everyone in its CODEOWNERS file still works here.
-  Simple recipes are a few lines of YAML; the rest are TypeScript against a small SDK. Recipes
-  are tested against fixtures like any other code, and fourteen come with the product.
-- **Recipes from packages.** Standards that many organizations share need not be written
-  twice: a control repo names packages of recipes, and their recipes join its own. Nothing of a
-  package applies until a policy says so.
-- **Every repository, every night.** The server reads a whole GitHub organization through a
-  GitHub App that the organization owns. After the first run it evaluates again only what
-  changed.
-- **Policies and exemptions.** Policies say which recipes apply to which repositories, and
-  whether a recipe counts yet or is only shown — which is how a new standard is rolled out
-  without surprising anyone. An exemption excuses a repository for a stated reason, until a
-  stated date.
-- **Scores and history.** Every repository has a score and a grade, and so does every group
-  and the organization. Findings are followed from the day they open to the day they are
-  fixed, and the trend says whether things are getting better.
-- **Fixes as pull requests.** Where a recipe knows the fix, a person asks for it, a policy
-  lets every nightly run open it, or a campaign rolls it out across repositories at a set pace.
-  Each is one pull request with one verified commit, and the server follows it afterwards:
-  merged, declined, taken over by a person, or no longer needed.
-- **Try it before it counts.** A change to a recipe is evaluated across the whole estate from
-  a branch of the control repo, before it is merged: which repositories would newly fail, and
-  on how many of them the fix holds.
-- **A web UI and an API.** Everything the server knows is on a page and behind a documented
-  REST API. People sign in through GitHub; scripts use tokens; a repository can carry its
-  score as a badge.
-- **Yours to run.** Self-hosted and open source. The server is one executable and a
-  PostgreSQL database — one container, or a container for each role, on Docker Compose or
-  Kubernetes — and what it learns about your repositories stays with you. It reports nothing
-  to anyone.
+You'll need [Bun](https://bun.sh) 1.4 or later and Git. The CLI creates a **control repository**
+for your standards, complete with a sample check, tests, and a fix. You can run it without a server.
 
-## How it works
+```sh
+bun add --global @lanterna-rubra/cli@0.4
+lr init acme-standards
+cd acme-standards
+bun install
+lr test
+lr validate
+```
 
-1. **The control repo.** The organization keeps its recipes, policies and exemptions in a Git
-   repository of its own. Changing a standard is a pull request there, reviewed like any other
-   change.
-2. **The nightly run.** The server reads the control repo, discovers the organization's
-   repositories, and evaluates each of them against the recipes its policies apply — in a
-   process of their own, because a recipe is code.
-3. **The results.** Statuses become findings, scores and trends, kept in the database and
-   shown in the web UI and through the API.
-4. **The fixes.** For a failing recipe that knows its fix, the server makes the change on a
-   copy, checks that the recipe passes with it, and only then delivers it as a pull request —
-   when a person, a policy or a campaign asked for it.
+Run the checks against a local Git checkout. Replace the path with one of your repositories.
 
-## Built to be trusted with an organization
+```sh
+lr run --repo ~/code/my-service
+```
 
-- **Read-only until told otherwise.** An installation writes nothing to any repository until
-  it is given the permission and says that it will use it.
-- **It never merges.** It does not approve, merge, push to a default branch, or overwrite a
-  person's commits. What is merged is decided by people and by each repository's own rules.
-- **A fix is never taken on trust.** Every change is applied to a copy and checked before
-  anyone is shown it, and delivered as a commit that GitHub marks as verified.
-- **Recipes run apart.** In a process of their own, without the server's credentials and held
-  to limits of time and memory — and, where an installation asks for it, inside the operating
-  system's sandbox, with no network and no file system.
-- **Credentials are kept apart.** Deployed by roles, the processes that run recipes hold no
-  key, the one that people reach holds no credential of the provider's, and the key that can
-  write lives in a single process.
-- **It knows when to stop.** Pull requests that a policy or a campaign opens are limited for
-  each run, recipe and repository, and a recipe whose pull requests keep being declined stops
-  opening them until a person has looked.
-- **One switch stops it.** Remediation can be paused for the whole installation, from the
-  control repo or by an operator.
-- **Releases can be checked.** Every release carries checksums, a bill of materials of the
-  server, and signed attestations that tie the container image, the Helm chart and every file
-  of the release to the commit they were built from; the npm packages carry provenance that
-  does the same.
+If the repository has no `CHANGELOG.md`, look for `FAIL changelog-exists` in the output.
+The sample check is advisory, so the finding won't lower the score.
 
-More in [What it never does](docs/fixes.md#what-it-never-does) and
-[The GitHub App](docs/github-app.md). What it was designed against, and where its limits are,
-is the [security model](docs/SPEC.md#12-security-model) of the specification; how to report a
-vulnerability is in the [security policy](SECURITY.md).
+## Anatomy of a recipe
 
-## Get it
+A **recipe** checks one standard and can include a fix. Here's the `spec` section of
+[the changelog recipe](examples/control-repo/recipes/changelog-exists/recipe.yml).
 
-| | For | Comes as |
-|---|---|---|
-| **`lr`, the command line** | People who write and test recipes, on their own machine. | The npm package [`@lanterna-rubra/cli`](https://www.npmjs.com/package/@lanterna-rubra/cli), which runs on [Bun](https://bun.sh): installed once, or run with `bunx`. |
-| **The recipe SDK** | Recipes written in TypeScript, and their tests. | The npm package [`@lanterna-rubra/sdk`](https://www.npmjs.com/package/@lanterna-rubra/sdk). A new control repo already depends on it. |
-| **The server** | Whoever runs Lanterna Rubra for an organization. | The container image [`ghcr.io/lanterna-rubra/lanterna-rubra`](https://github.com/lanterna-rubra/lanterna-rubra/pkgs/container/lanterna-rubra). It needs PostgreSQL; [`deploy/`](deploy) has it on Docker Compose and on Kubernetes, as manifests and as a Helm chart. |
+```yaml
+spec:
+  check:
+    fileExists: CHANGELOG.md
+  failureMessage: No CHANGELOG.md found at the repository root.
+  fix:
+    title: Add a changelog
+    createFile:
+      path: CHANGELOG.md
+      template: changelog.md.hbs
+```
 
-Start with [Getting started](docs/getting-started.md) to write a first recipe, or with
-[Installation](docs/installation.md) to bring up a server.
+The check looks for a file at the repository root. The fix creates it from a template.
+The included test fixtures cover both a repository with a changelog and one without it.
 
-## Documentation
+Use YAML for file and configuration checks, or the [TypeScript SDK](https://www.npmjs.com/package/@lanterna-rubra/sdk)
+for custom logic. You can also [share recipes as packages](docs/configuration.md).
+Adding a package makes its recipes available. A policy determines where they run.
 
-### Writing standards
+## Roll out a standard
 
-| Guide | What it covers |
-|---|---|
-| [Getting started](docs/getting-started.md) | From nothing to a recipe of your own, tested and running against a repository on your machine. |
-| [Reference](docs/reference.md) | Recipes, the declarative format, the SDK, the test helpers, and the `lr` command line — in a control repo and in a package of recipes. |
-| [Policies, exemptions and scores](docs/policies.md) | Which recipes apply where, how a standard is rolled out, how a repository is excused, and what the score is. |
-| [Example control repo](examples/control-repo) | A small, complete set of recipes and policies to read or to start from. |
-| [Contributing a standard recipe](docs/contributing-recipes.md) | What a recipe needs to be accepted into the catalog that ships with the product. |
+Suppose you want every library your organization publishes to include a changelog.
 
-### Running the server
+1. **Choose the repositories.** In the control repository, write a policy that applies the
+   changelog recipe to your libraries. Keep it advisory while teams review the findings.
+2. **Preview the change.** Before merging, run a preview from your branch to see which
+   repositories would newly fail and where the proposed fix would pass.
+3. **Give teams time to adopt it.** Merge the policy and track findings on the dashboard.
+   If a library needs an exemption, record the reason and an expiration date in Git.
+4. **Make it count.** When teams are ready, change the policy so failures affect scores.
+   Track progress by repository, group, or organization.
 
-| Guide | What it covers |
-|---|---|
-| [Installation](docs/installation.md) | From nothing to a first completed run, with Docker Compose. |
-| [The GitHub App](docs/github-app.md) | The App the server reads through, its permissions, and what it takes to let it open pull requests. |
-| [Signing in](docs/sign-in.md) | Sign-in through GitHub, sessions, and API tokens for automation. |
-| [Configuration](docs/configuration.md) | Every setting, in the environment and in the control repo; packages of recipes, and how to write one. |
-| [Operations](docs/operations.md) | How a running installation behaves and how to read what it tells you; deploying by roles and on Kubernetes, with Helm or without; isolation levels; sizing; checking a release. |
-| [Upgrading](docs/upgrading.md) | Moving an installation to a new version, and what that does to what is stored. |
+The server discovers repositories through your own GitHub App. After the first full run,
+nightly checks re-evaluate only what changed. You can follow progress in the [web UI](docs/ui.md),
+display a score badge in a repository, or query the [REST API](docs/api.md).
 
-### Using it
+## Fixes go through pull requests
 
-| Guide | What it covers |
-|---|---|
-| [The web UI](docs/ui.md) | Where to find which answer, how to read the charts, and the score badge. |
-| [Fixes](docs/fixes.md) | From a read-only installation to a first pull request, what happens to it afterwards, pull requests opened by policy, campaigns, limits, and how to stop everything. |
-| [The API](docs/api.md) | The REST API: what it answers, who may ask, and its OpenAPI document. |
+Lanterna Rubra is **read-only by default**. To let it open pull requests, grant the GitHub App
+write access and enable remediation. You can request a single fix, let a policy open pull
+requests during nightly runs, or use a campaign to roll out fixes at a controlled pace.
 
-### The project
+For each fix, Lanterna Rubra applies the change to a copy of the repository and reruns the
+check. Only if the check passes does it open a pull request with a single verified commit.
+It tracks the pull request until it is merged, declined, taken over by a person, or no longer needed.
 
-| Document | What it covers |
-|---|---|
-| [Specification](docs/SPEC.md) | The contract: what the product does, its architecture, its data model and what it guarantees — as built. |
-| [Roadmap](docs/ROADMAP.md) | What is planned, deferred or considered, and not built. |
-| [Technical validations](docs/validations/README.md) | The questions that were answered by trying rather than by reasoning, and their outcomes. |
-| [Contributing](CONTRIBUTING.md) | Setting up, how the code is organized, and how a release is made. |
-| [Security policy](SECURITY.md) | How to report a vulnerability privately, what is in scope, and which versions are fixed. |
+- Lanterna Rubra never approves or merges pull requests, pushes to a default branch, or overwrites human commits.
+- Limits cap automated pull requests per run, recipe, and repository. Repeated declines pause the recipe for review.
+- Operators can pause all fixes across the installation. You can also pause them in the control repository.
 
-## Status
+See [Fixes and campaigns](docs/fixes.md) and [GitHub App permissions](docs/github-app.md).
 
-Version 0.3 is the latest release. Before 1.0, formats and the API can still change between
-versions; [Upgrading](docs/upgrading.md) says what each change asks of an installation.
+## Self-hosting
 
-| | |
-|---|---|
-| Recipes in YAML and TypeScript, the SDK, `lr`, the standard catalog | Available |
-| Nightly, incremental evaluation of a GitHub organization | Available |
-| Policies, exemptions, scores, findings and trends | Available |
-| Web UI, REST API, sign-in through GitHub | Available |
-| Fixes as pull requests: asked for by a person, opened by policy, rolled out as a campaign | Available |
-| Trying a recipe on the whole estate before it counts | Available |
-| Deployment by roles, on Docker Compose and Kubernetes | Available |
-| Recipes from packages, and `lr` for writing a package | Merged, in 0.4 |
-| Bills of materials and signed attestations of a release | Merged, in 0.4 |
-| A Helm chart | Merged, in 0.4 |
-| Secrets for recipes that call a service of yours | Merged, in 0.4 |
-| A community library of recipes | Planned |
-| Metrics, notifications | Planned |
-| Azure DevOps | Planned |
-| Sign-in through OpenID Connect | Deferred |
-| Roles for the people who sign in — today everyone who signs in can do everything | Considered |
+Run the [server image](https://github.com/lanterna-rubra/lanterna-rubra/pkgs/container/lanterna-rubra)
+with PostgreSQL. Follow the [Docker Compose guide](docs/installation.md) for your first run,
+or deploy to Kubernetes with the [Helm chart](deploy/helm/lanterna-rubra) or
+[manifests](deploy/kubernetes). Run the server in one container or split it into roles to
+keep write credentials separate from the web UI and recipe workers.
 
-The [roadmap](docs/ROADMAP.md) has all of what is planned, deferred or considered, and what is
-built and still owes a verification.
+- **Access.** Use [GitHub sign-in](docs/sign-in.md) for people and [API tokens](docs/api.md) for automation.
+- **Recipe isolation.** Recipes run in separate processes with time and memory limits.
+  Review the [isolation options](docs/operations.md#isolation-levels) before running third-party recipes.
+- **Recipe secrets.** Recipes can declare secrets to query internal services. Give workers only
+  read-only credentials you trust the entire catalog to use. See [secrets for recipes](docs/operations.md#secrets-for-recipes).
+- **Release verification.** Check [checksums, signed attestations, and the server SBOM](docs/operations.md#checking-a-release)
+  to verify the artifacts and inspect their dependencies. The npm packages include provenance.
+
+## Documentation for v0.4
+
+| Task | Guides |
+| --- | --- |
+| Write and test checks | [Recipe, SDK, and CLI reference](docs/reference.md) · [Example control repository](examples/control-repo) |
+| Manage standards | [Policies, exemptions, and scoring](docs/policies.md) · [Configuration](docs/configuration.md) |
+| Run the server | [Operations](docs/operations.md) · [Upgrading](docs/upgrading.md) |
+| Review security | [Security model](docs/SPEC.md#12-security-model) · [Report a vulnerability](SECURITY.md) |
+| Explore the design | [Specification](docs/SPEC.md) · [Technical validations](docs/validations/README.md) · [Roadmap](docs/ROADMAP.md) |
 
 ## Contributing
 
-Recipes for the standard catalog, bug reports with a failing fixture, and feedback on the
-authoring experience are the most useful contributions today. [CONTRIBUTING.md](CONTRIBUTING.md)
-says how to set up and how the code is organized; participation is covered by the
-[code of conduct](CODE_OF_CONDUCT.md).
+We welcome [new recipes for the standard catalog](docs/contributing-recipes.md), bug reports
+with a failing fixture, and feedback on writing and testing recipes.
+See the [contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)

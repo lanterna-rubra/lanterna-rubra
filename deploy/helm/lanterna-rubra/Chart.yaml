@@ -1,0 +1,16 @@
+apiVersion: v2
+name: lanterna-rubra
+description: Repository standards as code — the server of Lanterna Rubra, deployed by roles.
+type: application
+# A release sets both to its own version when it packages the chart.
+version: 0.3.0
+appVersion: "0.3.0"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/lanterna-rubra/lanterna-rubra
+icon: https://avatars.githubusercontent.com/u/369867622?s=200
+sources:
+  - https://github.com/lanterna-rubra/lanterna-rubra
+keywords:
+  - repositories
+  - standards
+  - github

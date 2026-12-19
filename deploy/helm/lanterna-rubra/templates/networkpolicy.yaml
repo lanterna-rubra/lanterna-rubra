@@ -1,0 +1,76 @@
+{{- if .Values.networkPolicy.enabled }}
+# Nobody connects to a pod of the release, but for the two below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "lanterna-rubra.fullname" . }}
+  labels:
+    {{- include "lanterna-rubra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "lanterna-rubra.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+---
+# Workers ask the scheduler for tokens.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "lanterna-rubra.fullname" . }}-scheduler
+  labels:
+    {{- include "lanterna-rubra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "lanterna-rubra.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: scheduler
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "lanterna-rubra.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: worker
+      ports:
+        - { port: http }
+---
+# People, and whatever stands in front of the API, reach the API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "lanterna-rubra.fullname" . }}-api
+  labels:
+    {{- include "lanterna-rubra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "lanterna-rubra.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { port: http }
+{{- if .Values.trialDatabase.enabled }}
+---
+# The pods of the release reach the trial database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "lanterna-rubra.fullname" . }}-postgres
+  labels:
+    {{- include "lanterna-rubra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "lanterna-rubra.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "lanterna-rubra.selectorLabels" . | nindent 14 }}
+      ports:
+        - { port: postgres }
+{{- end }}
+{{- end }}

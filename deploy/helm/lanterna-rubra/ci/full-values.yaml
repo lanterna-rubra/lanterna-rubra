@@ -1,0 +1,55 @@
+# Everything switched on, for the checks of the chart. Nothing here is a real secret.
+controlRepo:
+  url: https://github.com/example/control
+  ref: main
+github:
+  appId: 1234567
+  installationId: 7654321
+  apiUrl: https://github.example.com/api/v3
+  write:
+    appId: "99"
+    installationId: 42
+publicUrl: https://lanterna.example.com
+signIn:
+  github:
+    clientId: Iv1.0123456789abcdef
+  users: [alice, bob]
+  organizationMembers: false
+  sessionIdleMinutes: 60
+  sessionMaxHours: 24
+badges: true
+logLevel: debug
+secrets:
+  internalToken: not-a-secret
+  apiTokens: "admin:not-a-secret"
+  githubPrivateKey: not-a-key
+  githubWritePrivateKey: not-a-key
+  signinGithubClientSecret: not-a-secret
+scheduler:
+  replicas: 2
+  providerPointsPerMinute: 300
+worker:
+  replicas: 5
+  concurrency: 8
+  extraEnv:
+    - name: HTTPS_PROXY
+      value: http://proxy.example.com:3128
+remediator:
+  writeRequestsPerMinute: 10
+  writeRequestsPerHour: 100
+ingress:
+  enabled: true
+  className: nginx
+  tls:
+    - secretName: lanterna-tls
+      hosts: [lanterna.example.com]
+networkPolicy:
+  enabled: true
+trialDatabase:
+  enabled: true
+podAnnotations:
+  example.com/team: platform
+nodeSelector:
+  kubernetes.io/os: linux
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

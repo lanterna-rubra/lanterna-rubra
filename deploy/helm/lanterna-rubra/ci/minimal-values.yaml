@@ -1,0 +1,6 @@
+# The least an installation gives: where its standards are, its App, and its Secret.
+controlRepo:
+  url: https://github.com/example/control
+github:
+  appId: 1234567
+existingSecret: lanterna-rubra

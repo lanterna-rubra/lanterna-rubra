@@ -1,0 +1,32 @@
+{{- if .Values.migration.beforeUpgrade }}
+# Before an upgrade replaces any pod, the database is brought to the new version's schema. If
+# that fails, the upgrade stops here and the pods that run are left as they are. A first
+# installation is migrated by the pods' own init containers: this Job is not part of it,
+# because nothing of the release — its Secret, the trial database — exists before it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "lanterna-rubra.fullname" . }}-migrate
+  labels:
+    {{- include "lanterna-rubra.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  # Tried again in the same pod, not in a new one: where a network policy is enforced, a pod
+  # that has just started may be refused for its first moments, and a new pod each time would
+  # meet that every time.
+  backoffLimit: 4
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        {{- include "lanterna-rubra.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      {{- include "lanterna-rubra.podSpec" . | nindent 6 }}
+      restartPolicy: OnFailure
+      containers:
+        {{- include "lanterna-rubra.migrateContainer" . | nindent 8 }}
+{{- end }}

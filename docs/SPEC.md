@@ -2027,6 +2027,24 @@ of the API.
 - PostgreSQL, and whatever makes the API reachable from outside the cluster, are the
   installation's own. A second set of manifests adds a throwaway PostgreSQL, for a trial.
 
+The same deployment is a Helm chart, configured by values in place of edited files. It keeps
+all of the above, and differs in this:
+
+- A release carries the chart at its own version: attached to the release, and in the
+  registry beside the image. Installed without naming a version of the image, the chart runs
+  the one it was released with; an image may be named by digest.
+- The secrets are read from a Secret the installation names, under the same keys as the
+  manifests read; or they are given as values and the chart makes the Secret. Settings are
+  written into each role's own Deployment, so a change to one starts that role's pods again
+  and no others.
+- An upgrade migrates first, as a step of its own, before any pod is replaced: if the
+  migration fails, the upgrade stops and the pods that run are left as they are. The pods
+  still migrate for themselves, which is what a first installation relies on.
+- Values that are missing, unknown or out of range are refused before anything is installed.
+- Optional: an Ingress in front of the API; network policies that let workers reach the
+  scheduler, anyone the API and nobody the rest, without limiting what the pods may reach;
+  no remediator at all; the throwaway PostgreSQL.
+
 ### 13.2 Scaling
 
 - **Workers** scale horizontally and need no registration. Add them when recipes are slow or
@@ -2309,6 +2327,12 @@ this version, not a defect.
   schedulers and a busy worker deleted in the middle of a run. Not tried: a cluster of several
   nodes, an upgrade from one version to the next, a control repo fetched from the provider,
   and an Ingress.
+- The Helm chart has been installed on the same single-node cluster with its throwaway
+  PostgreSQL and its network policies: every role became ready, the API answered through its
+  Service, an upgrade ran its migration step and replaced the pods, and a pod outside the
+  release was refused by the database while one inside was not. It ran with an App that does
+  not exist, so no run got past reading the control repo. Not tried: its Ingress, an upgrade
+  between two versions of the product, and the chart as a release publishes it.
 - Recipes from packages have run through whole runs with a package placed beside a control repo
   that is a directory, and through a build that installs a package from the lockfile of a
   fetched control repo — a package that is a directory of that control repo. The authoring

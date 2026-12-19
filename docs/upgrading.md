@@ -185,6 +185,12 @@ catalog. In the API, a recipe's `origin` can now be `package`, and a recipe has 
 `0 24 * * *` — used to pass `lr validate` and stop the scheduler; it is now refused when the
 configuration is read. Names (`MON`, `JAN`) and nicknames (`@daily`) are accepted.
 
+A [Helm chart](operations.md#with-helm) deploys the server on Kubernetes, configured by values.
+It reads the same Secret as the manifests of `deploy/kubernetes`, which stay as they are. An
+installation made from the manifests is not taken over by the chart: its Deployments and
+Services have other names, so install the chart beside it on the same database, then remove
+the old ones.
+
 The product says _standards_ where it said _hygiene_. Two things that others may read change
 with it. The score badge is labelled `standards`: the picture changes by itself, and the
 Markdown the UI offers for a README now has `standards` as its alternative text — a README

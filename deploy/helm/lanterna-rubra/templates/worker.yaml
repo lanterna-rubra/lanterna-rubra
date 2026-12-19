@@ -1,0 +1,1 @@
+{{ include "lanterna-rubra.deployment" (dict "root" . "role" "worker") }}

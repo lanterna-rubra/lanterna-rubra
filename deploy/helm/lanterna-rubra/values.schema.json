@@ -1,0 +1,178 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "The values of the Lanterna Rubra chart",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "id": { "type": ["string", "integer"] },
+    "count": { "type": ["integer", "null"], "minimum": 1 },
+    "role": {
+      "type": "object",
+      "required": ["replicas"],
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 0 },
+        "resources": { "type": "object" },
+        "extraEnv": { "type": "array", "items": { "type": "object", "required": ["name"] } }
+      }
+    }
+  },
+  "properties": {
+    "global": { "type": "object" },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "digest": { "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "imagePullSecrets": { "type": "array" },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "controlRepo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "url": { "type": "string" }, "ref": { "type": "string" } }
+    },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "appId": { "$ref": "#/definitions/id" },
+        "installationId": { "$ref": "#/definitions/id" },
+        "apiUrl": { "type": "string" },
+        "write": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "appId": { "$ref": "#/definitions/id" },
+            "installationId": { "$ref": "#/definitions/id" }
+          }
+        }
+      }
+    },
+    "publicUrl": { "type": "string", "pattern": "^(https?://[^/]+)?$" },
+    "signIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "github": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "clientId": { "type": "string" } }
+        },
+        "users": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "organizationMembers": { "type": "boolean" },
+        "sessionIdleMinutes": { "$ref": "#/definitions/count" },
+        "sessionMaxHours": { "$ref": "#/definitions/count" }
+      }
+    },
+    "badges": { "type": "boolean" },
+    "isolation": { "enum": ["process", "sandbox"] },
+    "logLevel": { "enum": ["", "debug", "info", "warn", "error"] },
+    "existingSecret": { "type": "string" },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "databaseUrl": { "type": "string" },
+        "internalToken": { "type": "string" },
+        "apiTokens": { "type": "string" },
+        "githubPrivateKey": { "type": "string" },
+        "githubWritePrivateKey": { "type": "string" },
+        "signinGithubClientSecret": { "type": "string" }
+      }
+    },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "beforeUpgrade": { "type": "boolean" } }
+    },
+    "scheduler": {
+      "allOf": [{ "$ref": "#/definitions/role" }],
+      "properties": {
+        "providerPointsPerMinute": { "$ref": "#/definitions/count" }
+      }
+    },
+    "worker": {
+      "allOf": [{ "$ref": "#/definitions/role" }],
+      "properties": {
+        "concurrency": { "type": "integer", "minimum": 1 },
+        "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "remediator": {
+      "allOf": [{ "$ref": "#/definitions/role" }],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "writeRequestsPerMinute": { "$ref": "#/definitions/count" },
+        "writeRequestsPerHour": { "$ref": "#/definitions/count" }
+      }
+    },
+    "api": {
+      "allOf": [{ "$ref": "#/definitions/role" }],
+      "properties": {
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "annotations": { "type": "object" }
+          }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "annotations": { "type": "object" },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["host", "paths"],
+            "properties": {
+              "host": { "type": "string" },
+              "paths": {
+                "type": "array",
+                "items": { "type": "object", "required": ["path"] }
+              }
+            }
+          }
+        },
+        "tls": { "type": "array" }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "type": "object" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "podAnnotations": { "type": "object" },
+    "podLabels": { "type": "object" },
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" },
+    "trialDatabase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" }, "image": { "type": "string" } }
+    }
+  }
+}

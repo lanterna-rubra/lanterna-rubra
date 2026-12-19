@@ -11,10 +11,10 @@ import { githubSignIn } from "@lanterna-rubra/provider-github";
 import { FakeGitHub } from "@lanterna-rubra/provider-github/fake";
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
-import { type ApiToken, createApp } from "../src/api/app.ts";
 import { AUTH_OPERATIONS, localPath, type SignInSettings } from "../src/api/auth.ts";
 import { openApiDocument } from "../src/api/openapi.ts";
 import { silentLogger } from "../src/log.ts";
+import { type ApiToken, createApp } from "./app.ts";
 import { API_TOKEN } from "./support.ts";
 
 // Responses are checked by the assertions, not by the compiler.
@@ -300,9 +300,9 @@ describe("signing in", () => {
     const verifier = "v".repeat(43);
     const stolen = await begin(verifier);
     // Whoever intercepts the code cannot use it without the verifier.
-    expect(provider.identify({ code: stolen, verifier: "x".repeat(43), redirectUri: CALLBACK })).rejects.toBeInstanceOf(SignInError);
+    await expect(provider.identify({ code: stolen, verifier: "x".repeat(43), redirectUri: CALLBACK })).rejects.toBeInstanceOf(SignInError);
     // And the attempt spent it.
-    expect(provider.identify({ code: stolen, verifier, redirectUri: CALLBACK })).rejects.toThrow(/bad_verification_code/);
+    await expect(provider.identify({ code: stolen, verifier, redirectUri: CALLBACK })).rejects.toThrow(/bad_verification_code/);
 
     const code = await begin(verifier);
     fake.failNext(/DELETE \/applications/, 500);

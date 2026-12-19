@@ -5,11 +5,11 @@ import { MemoryProvider } from "@lanterna-rubra/core";
 import { FakeGitHub, generateEstate } from "@lanterna-rubra/provider-github/fake";
 import { createRun, getRun, type RunRow } from "@lanterna-rubra/store";
 
-import { createApp } from "../src/api/app.ts";
 import { BrokerRefusedError, BrokerUnreachableError, httpBroker, issueToken, Pacer } from "../src/run/broker.ts";
 import { Scheduler } from "../src/run/scheduler.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
 import { githubKit, rateLimitReporter } from "../src/wiring.ts";
+import { createApp } from "./app.ts";
 import { appKeys, INTERNAL_TOKEN, until } from "./support.ts";
 
 const slow = (ms: number) => `export default {
@@ -111,16 +111,20 @@ describe("a run survives what goes wrong around it", () => {
     });
     const run = await createRun(installation.db, { kind: "incremental", trigger: "api" });
     const driver = drive(installation);
-    await until(async () => (await doneJobs(installation as TestInstallation, run.id)) >= 3);
     const victim = installation.workers[0] as TestInstallation["workers"][number];
+    const heldByVictim = () =>
+      (installation as TestInstallation).db
+        .selectFrom("job")
+        .select("id")
+        .where("run_id", "=", run.id)
+        .where("worker_id", "=", victim.id)
+        .where("status", "=", "active")
+        .execute();
+    // Mid-run, and while the victim holds a job: a moment picked by the count of finished jobs
+    // alone is, now and then, one in which it holds none, and then nothing is being tested.
+    await until(async () => (await doneJobs(installation as TestInstallation, run.id)) >= 3 && (await heldByVictim()).length > 0);
     await victim.kill();
-    const inFlight = await installation.db
-      .selectFrom("job")
-      .select("id")
-      .where("run_id", "=", run.id)
-      .where("worker_id", "=", victim.id)
-      .where("status", "=", "active")
-      .execute();
+    const inFlight = await heldByVictim();
 
     const finished = await finishedRun(installation, run.id);
     await driver.stop();
@@ -414,7 +418,7 @@ describe("the token broker", () => {
       fetch(`${brokerUrl}/internal/v1/token`, init)) as typeof fetch);
     installation = await testInstallation({ control, kit, broker, workers: 1, worker: { concurrency: 1 } });
     const app = createApp({ db: installation.db, log: installation.log, broker: { kit, internalToken: INTERNAL_TOKEN } });
-    const http = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
+    const http = app.serve({ hostname: "127.0.0.1", port: 0 });
     cleanup.push(() => http.stop(true));
     brokerUrl = `http://127.0.0.1:${http.port}`;
 
@@ -440,7 +444,7 @@ describe("the token broker", () => {
     expect((await ask({ jobId: 999_999, workerId: active.worker_id })).status).toBe(403);
     expect((await ask({ repository: "acme/repo-01" })).status).toBe(400);
     const direct = httpBroker(brokerUrl, INTERNAL_TOKEN);
-    expect(direct.tokenFor({ id: active.id, workerId: "someone-else" })).rejects.toBeInstanceOf(BrokerRefusedError);
+    await expect(direct.tokenFor({ id: active.id, workerId: "someone-else" })).rejects.toBeInstanceOf(BrokerRefusedError);
     // The API is not served by this app, and the broker is not reachable with an API token.
     expect((await fetch(`${brokerUrl}/api/v1/status`)).status).toBe(404);
 
@@ -514,7 +518,7 @@ describe("the token broker", () => {
       }) as never,
       options,
     );
-    expect(refused.tokenFor({ id: 1, workerId: "w" })).rejects.toBeInstanceOf(BrokerRefusedError);
+    await expect(refused.tokenFor({ id: 1, workerId: "w" })).rejects.toBeInstanceOf(BrokerRefusedError);
     expect(asked).toBe(1);
 
     // A worker that is leaving does not wait.
@@ -552,7 +556,7 @@ describe("the token broker", () => {
     );
     installation = await testInstallation({ control, kit, broker, workers: 2, worker: { concurrency: 1, schedulerRetryMs: 200 } });
     const app = createApp({ db: installation.db, log: installation.log, broker: { kit, internalToken: INTERNAL_TOKEN } });
-    const http = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
+    const http = app.serve({ hostname: "127.0.0.1", port: 0 });
     cleanup.push(() => http.stop(true));
     brokerUrl = `http://127.0.0.1:${http.port}`;
 

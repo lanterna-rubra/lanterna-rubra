@@ -509,7 +509,7 @@ describe("results", () => {
       });
       throw new Error("the job was taken over");
     });
-    expect(attempt).rejects.toThrow("taken over");
+    await expect(attempt).rejects.toThrow("taken over");
     await attempt.catch(() => {});
     expect(await state("readme")).toEqual(before);
     expect(await t.db.selectFrom("result_state").select("recipe_id").where("recipe_id", "=", "new-recipe").execute()).toEqual([]);

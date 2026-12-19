@@ -11,11 +11,11 @@ import { join } from "node:path";
 import { MemoryProvider } from "@lanterna-rubra/core";
 import { activeCatalogVersionId, loadCatalogVersion } from "@lanterna-rubra/store";
 
-import { createApp } from "../src/api/app.ts";
 import { buildCatalog } from "../src/catalog/catalog-build.ts";
 import type { ControlSource } from "../src/deps.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
 import { ENGINE_VERSION } from "../src/version.ts";
+import { createApp } from "./app.ts";
 import { API_TOKEN } from "./support.ts";
 
 const recipe = (id: string, check: string) => `apiVersion: lanterna-rubra/v1

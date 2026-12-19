@@ -75,7 +75,9 @@ async function startEmbedded(): Promise<TestServer> {
     await server.initialise();
     await server.start();
   } catch (error) {
-    throw new Error(`The test PostgreSQL server could not be started: ${(error as Error).message}\n${errors.slice(-5).join("\n")}`);
+    throw new Error(`The test PostgreSQL server could not be started: ${(error as Error).message}\n${errors.slice(-5).join("\n")}`, {
+      cause: error,
+    });
   }
   // The server must not outlive the test run, however the run ends. A watchdog process waits
   // for this process to disappear, then stops the server and removes its directory; a normal

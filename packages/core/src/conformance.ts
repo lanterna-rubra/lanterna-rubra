@@ -152,7 +152,7 @@ export function providerConformance(name: string, setup: (estate: ConformanceEst
     test("a branch resolves to the head commit; something that is not a ref is refused", async () => {
       const api = (await provider.getRepository(fullName("api"))) as ProviderRepository;
       expect(await provider.resolveCommit(fullName("api"), api.defaultBranch as string)).toBe(api.headSha as string);
-      expect(provider.resolveCommit(fullName("api"), "no-such-branch")).rejects.toThrow();
+      await expect(provider.resolveCommit(fullName("api"), "no-such-branch")).rejects.toThrow();
     });
 
     test("content is exactly the files of the commit, fetched by commit only", async () => {
@@ -161,7 +161,7 @@ export function providerConformance(name: string, setup: (estate: ConformanceEst
       const result = await provider.materialize({ fullName: api.fullName, sha: api.headSha as string }, directory);
       expect(await filesUnder(directory)).toEqual(CONFORMANCE_ESTATE.repositories[0]?.files as Record<string, string>);
       expect(result.files).toBe(3);
-      expect(provider.materialize({ fullName: api.fullName, sha: "main" }, join(scratch, "api-branch"))).rejects.toThrow(/by commit/);
+      await expect(provider.materialize({ fullName: api.fullName, sha: "main" }, join(scratch, "api-branch"))).rejects.toThrow(/by commit/);
     });
 
     test("a push changes the head commit and the content, and nothing else about identity", async () => {
@@ -289,8 +289,8 @@ export function writeConformance(name: string, setup: () => Promise<WriteConform
       expect(head).toEqual({ sha, message: "A test commit\n\nlanterna-rubra-change-set: sha256:test", parents: [base] });
 
       // The branch exists now: making it again is refused, and so is moving it from somewhere it is not.
-      expect(writer.commit({ branch: name, base, message: "again", changes })).rejects.toMatchObject({ name: "BranchMovedError" });
-      expect(writer.commit({ branch: name, base, message: "again", changes, replace: base })).rejects.toMatchObject({
+      await expect(writer.commit({ branch: name, base, message: "again", changes })).rejects.toMatchObject({ name: "BranchMovedError" });
+      await expect(writer.commit({ branch: name, base, message: "again", changes, replace: base })).rejects.toMatchObject({
         name: "BranchMovedError",
       });
       expect((await writer.readBranch(name))?.sha).toBe(sha);
@@ -327,7 +327,9 @@ export function writeConformance(name: string, setup: () => Promise<WriteConform
       expect(opened.number).toBeGreaterThan(0);
 
       // A second one for the same branch is refused; the first is found.
-      expect(writer.openPullRequest({ branch: name, base: harness.defaultBranch, title: "again", body: "again" })).rejects.toMatchObject({
+      await expect(
+        writer.openPullRequest({ branch: name, base: harness.defaultBranch, title: "again", body: "again" }),
+      ).rejects.toMatchObject({
         name: "ProviderError",
         status: 422,
       });

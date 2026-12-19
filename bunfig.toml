@@ -13,3 +13,10 @@ ignorePatterns = [
   "packages/declarative/schema/*.json",
   "docs/validations/**/*.json",
 ]
+
+[lint]
+ignorePatterns = ["**/fixtures/**"]
+
+[lint.rules]
+# Test helpers index freely into parsed JSON, and a route's handler is typed where it is written.
+"@typescript-eslint/no-explicit-any" = "off"

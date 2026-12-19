@@ -20,12 +20,11 @@ import {
   membershipOf,
   type SessionRow,
 } from "@lanterna-rubra/store";
-import type { Context, Hono } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 
 import type { Logger } from "../log.ts";
 import type { ApiToken } from "./app.ts";
+import { cookieOf, empty, json, queryOf, redirect, type Register, type Req } from "./http.ts";
 import { actorOf, ApiError } from "./route.ts";
 import { hashSecret, sameSecret } from "./secrets.ts";
 
@@ -52,8 +51,9 @@ const SIGN_IN_MS = 10 * 60_000;
 
 /** A place inside this site to go back to: a path, and nothing that a browser could read as another site. */
 export function localPath(value: string | undefined): string {
-  if (value === undefined || !value.startsWith("/") || value.startsWith("//") || value.includes("\\") || /[\u0000-\u001f]/.test(value))
-    return "/";
+  if (value === undefined || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
+  // No control character either: a browser drops some of them, and what is left can be another site.
+  for (let index = 0; index < value.length; index++) if (value.charCodeAt(index) < 0x20) return "/";
   return value;
 }
 
@@ -64,11 +64,11 @@ export interface Session {
 
 export interface Auth {
   /** The session of the request's cookie, if it has a good one. */
-  session(c: Context): Promise<Session | undefined>;
-  /** `GET /api/v1/session`, to be registered behind the API's authentication. */
-  whoAmI(c: Context): Promise<Response>;
+  session(request: Req): Promise<Session | undefined>;
+  /** `GET /api/v1/session`, to be registered behind the API's authentication: who that found. */
+  whoAmI(who: { subject: Subject; session?: Session }): Promise<Response>;
   /** Whether a request that would change something comes from this site's own pages. */
-  sameOrigin(c: Context): boolean;
+  sameOrigin(request: Request): boolean;
 }
 
 const sessionBody = z.object({
@@ -134,14 +134,14 @@ export const AUTH_OPERATIONS = [
 ] as const;
 
 export function registerAuth(
-  app: Hono<any>,
+  register: Register,
   options: {
     db: Db;
     log: Logger;
     tokens: ApiToken[];
     policy: AccessPolicy;
     signIn?: SignInSettings;
-    fail: (c: Context, error: ApiError) => Response;
+    fail: (error: ApiError) => Response;
   },
 ): Auth {
   const { db, log, tokens, policy, fail } = options;
@@ -156,14 +156,17 @@ export function registerAuth(
   const secure = publicOrigin?.startsWith("https://") ?? false;
   const SESSION = secure ? "__Host-lr_session" : "lr_session";
   const PENDING = secure ? "__Host-lr_signin" : "lr_signin";
-  const cookie = { httpOnly: true, secure, sameSite: "Lax", path: "/" } as const;
+  const cookie = { httpOnly: true, secure, sameSite: "lax", path: "/" } as const;
+  // A cookie is taken back by setting it again, empty and already over, with the attributes it
+  // was set with: a browser keeps a `__Host-` cookie that is taken back without `Secure`.
+  const forget = (request: Req, name: string) => request.cookies.set(name, "", { ...cookie, maxAge: 0 });
 
-  const originOf = (c: Context) => publicOrigin ?? new URL(c.req.url).origin;
-  const sameOrigin = (c: Context): boolean => {
-    const origin = c.req.header("origin");
-    if (origin !== undefined) return origin === originOf(c);
+  const originOf = (request: Request) => publicOrigin ?? new URL(request.url).origin;
+  const sameOrigin = (request: Request): boolean => {
+    const origin = request.headers.get("origin");
+    if (origin !== null) return origin === originOf(request);
     // A browser that sends no Origin still says where the request was made from.
-    return c.req.header("sec-fetch-site") === "same-origin";
+    return request.headers.get("sec-fetch-site") === "same-origin";
   };
   const crossSite = () =>
     new ApiError(
@@ -190,9 +193,9 @@ export function registerAuth(
     };
   };
 
-  const session = async (c: Context): Promise<Session | undefined> => {
-    const value = getCookie(c, SESSION);
-    if (value === undefined || value === "") return undefined;
+  const session = async (request: Req): Promise<Session | undefined> => {
+    const value = cookieOf(request, SESSION);
+    if (value === undefined) return undefined;
     const row = await findSession(db, hashSecret(value), now(), idleMs);
     if (!row) return undefined;
     if (row.provider === "token") {
@@ -210,16 +213,16 @@ export function registerAuth(
     return { subject: subjectOf(row), row };
   };
 
-  const open = async (c: Context, values: Omit<Parameters<typeof createSession>[1], "idHash" | "at" | "expiresAt">) => {
+  const open = async (request: Req, values: Omit<Parameters<typeof createSession>[1], "idHash" | "at" | "expiresAt">) => {
     const at = now();
     const value = randomBytes(32).toString("base64url");
     await deleteExpiredSessions(db, at, idleMs);
     await createSession(db, { ...values, idHash: hashSecret(value), at, expiresAt: new Date(at.getTime() + maxMs) });
-    setCookie(c, SESSION, value, { ...cookie, maxAge: Math.floor(maxMs / 1000) });
+    request.cookies.set(SESSION, value, { ...cookie, maxAge: Math.floor(maxMs / 1000) });
   };
 
-  app.get("/auth/methods", (c) =>
-    c.json({
+  register("GET", "/auth/methods", () =>
+    json({
       methods: [
         ...[...providers.values()].map((provider) => ({
           id: provider.id,
@@ -232,37 +235,40 @@ export function registerAuth(
     }),
   );
 
-  app.get("/auth/:provider/start", (c) => {
-    const provider = providers.get(c.req.param("provider"));
-    if (!provider) return fail(c, new ApiError(404, "not_found", `There is no sign-in through "${c.req.param("provider")}" here`));
+  const providerOf = (request: Req) => (request.params as { provider: string }).provider;
+  const noSuchProvider = (request: Req) =>
+    fail(new ApiError(404, "not_found", `There is no sign-in through "${providerOf(request)}" here`));
+
+  register("GET", "/auth/:provider/start", (request) => {
+    const provider = providers.get(providerOf(request));
+    if (!provider) return noSuchProvider(request);
     const state = randomBytes(24).toString("base64url");
     const verifier = randomBytes(32).toString("base64url");
-    const pending = { provider: provider.id, state, verifier, returnTo: localPath(c.req.query("returnTo")) };
-    setCookie(c, PENDING, Buffer.from(JSON.stringify(pending)).toString("base64url"), { ...cookie, maxAge: SIGN_IN_MS / 1000 });
-    return c.redirect(
+    const pending = { provider: provider.id, state, verifier, returnTo: localPath(queryOf(request, "returnTo")) };
+    request.cookies.set(PENDING, Buffer.from(JSON.stringify(pending)).toString("base64url"), { ...cookie, maxAge: SIGN_IN_MS / 1000 });
+    return redirect(
       provider.authorizeUrl({
-        redirectUri: `${originOf(c)}/auth/${provider.id}/callback`,
+        redirectUri: `${originOf(request)}/auth/${provider.id}/callback`,
         state,
         challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
       }),
-      302,
     );
   });
 
-  app.get("/auth/:provider/callback", async (c) => {
-    const provider = providers.get(c.req.param("provider"));
-    if (!provider) return fail(c, new ApiError(404, "not_found", `There is no sign-in through "${c.req.param("provider")}" here`));
+  register("GET", "/auth/:provider/callback", async (request) => {
+    const provider = providers.get(providerOf(request));
+    if (!provider) return noSuchProvider(request);
     // Whatever happens, the person lands on a page of this site that can say what happened.
-    const back = (error: string) => c.redirect(`/sign-in?error=${error}`, 302);
-    const raw = getCookie(c, PENDING);
-    deleteCookie(c, PENDING, cookie);
+    const back = (error: string) => redirect(`/sign-in?error=${error}`);
+    const raw = cookieOf(request, PENDING);
+    forget(request, PENDING);
     let pending: { provider?: unknown; state?: unknown; verifier?: unknown; returnTo?: unknown } = {};
     try {
       if (raw !== undefined) pending = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
     } catch {
       // Treated like no cookie at all.
     }
-    const state = c.req.query("state");
+    const state = queryOf(request, "state");
     // The answer must belong to a sign-in this browser began: otherwise someone else's
     // authorization could be planted here.
     if (
@@ -274,12 +280,16 @@ export function registerAuth(
     ) {
       return back("expired");
     }
-    const code = c.req.query("code");
-    if (code === undefined) return back(c.req.query("error") === "access_denied" ? "cancelled" : "provider");
+    const code = queryOf(request, "code");
+    if (code === undefined) return back(queryOf(request, "error") === "access_denied" ? "cancelled" : "provider");
 
     let identity: Awaited<ReturnType<SignInProvider["identify"]>>;
     try {
-      identity = await provider.identify({ code, verifier: pending.verifier, redirectUri: `${originOf(c)}/auth/${provider.id}/callback` });
+      identity = await provider.identify({
+        code,
+        verifier: pending.verifier,
+        redirectUri: `${originOf(request)}/auth/${provider.id}/callback`,
+      });
     } catch (error) {
       if (!(error instanceof SignInError)) throw error;
       log.warn("sign-in failed at the provider", { provider: provider.id, error: error.message });
@@ -297,7 +307,7 @@ export function registerAuth(
       });
       return back("not_allowed");
     }
-    await open(c, {
+    await open(request, {
       provider: identity.provider,
       subjectKind: "user",
       subjectId,
@@ -312,22 +322,22 @@ export function registerAuth(
       action: "signin",
       detail: { provider: identity.provider, organizations: membership.organizations, ...(named ? { named: true } : {}) },
     });
-    return c.redirect(localPath(typeof pending.returnTo === "string" ? pending.returnTo : undefined), 302);
+    return redirect(localPath(typeof pending.returnTo === "string" ? pending.returnTo : undefined));
   });
 
-  app.post("/auth/token", async (c) => {
-    if (!sameOrigin(c)) return fail(c, crossSite());
-    const body = z.object({ token: z.string().min(1) }).safeParse(await c.req.json().catch(() => undefined));
-    if (!body.success) return fail(c, new ApiError(400, "invalid_request", 'Expected {"token": "…"}'));
+  register("POST", "/auth/token", async (request) => {
+    if (!sameOrigin(request)) return fail(crossSite());
+    const body = z.object({ token: z.string().min(1) }).safeParse(await request.json().catch(() => undefined));
+    if (!body.success) return fail(new ApiError(400, "invalid_request", 'Expected {"token": "…"}'));
     // Every configured token is compared, so that timing says nothing about which one matched.
     let match: ApiToken | undefined;
     for (const candidate of tokens) if (sameSecret(body.data.token, candidate.token)) match = candidate;
     if (!match) {
       // Not one of the deployment's: perhaps one that was made here.
       const made = await findApiToken(db, hashSecret(body.data.token), now());
-      if (!made) return fail(c, new ApiError(401, "unauthorized", "This is not a token the installation knows"));
+      if (!made) return fail(new ApiError(401, "unauthorized", "This is not a token the installation knows"));
       const subjectId = `token:${made.id}`;
-      await open(c, {
+      await open(request, {
         provider: "token",
         subjectKind: "token",
         subjectId,
@@ -337,9 +347,9 @@ export function registerAuth(
         permissions: made.permissions,
       });
       await audit(db, { actor: `${made.name} (${subjectId})`, action: "signin", detail: { provider: "token" } });
-      return c.body(null, 204);
+      return empty();
     }
-    await open(c, {
+    await open(request, {
       provider: "token",
       subjectKind: "token",
       subjectId: match.name,
@@ -348,29 +358,27 @@ export function registerAuth(
       ...(match.permissions ? { permissions: match.permissions } : {}),
     });
     await audit(db, { actor: match.name, action: "signin", detail: { provider: "token" } });
-    return c.body(null, 204);
+    return empty();
   });
 
-  app.post("/auth/sign-out", async (c) => {
-    if (!sameOrigin(c)) return fail(c, crossSite());
-    const value = getCookie(c, SESSION);
-    deleteCookie(c, SESSION, cookie);
-    if (value !== undefined && value !== "") {
+  register("POST", "/auth/sign-out", async (request) => {
+    if (!sameOrigin(request)) return fail(crossSite());
+    const value = cookieOf(request, SESSION);
+    forget(request, SESSION);
+    if (value !== undefined) {
       const ended = await endSession(db, hashSecret(value));
       if (ended) await audit(db, { actor: actorOf(subjectOf(ended)), action: "signout", detail: { provider: ended.provider } });
     }
-    return c.body(null, 204);
+    return empty();
   });
 
-  const whoAmI = async (c: Context): Promise<Response> => {
-    const subject = c.get("subject") as Subject;
-    const current = c.get("session") as Session | undefined;
+  const whoAmI = async ({ subject, session: current }: { subject: Subject; session?: Session }): Promise<Response> => {
     const permissions: string[] = [];
     for (const permission of Object.keys(PERMISSIONS)) {
       if (await policy.can(subject, permission, { type: "installation" })) permissions.push(permission);
     }
     const row = current?.row;
-    return c.json({
+    return json({
       subject: {
         kind: subject.kind === "user" ? "user" : "token",
         id: subject.id,

@@ -9,10 +9,10 @@ import { rm } from "node:fs/promises";
 import { type AccessPolicy, calendarDay, daysBetween, MemoryProvider, PERMISSIONS } from "@lanterna-rubra/core";
 import { createCampaign, createFixAttempt, createPreview, listCampaigns, liveAttempt, movers, statusAt } from "@lanterna-rubra/store";
 
-import { createApp } from "../src/api/app.ts";
 import { openApiDocument } from "../src/api/openapi.ts";
 import { routes } from "../src/api/routes.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
+import { createApp } from "./app.ts";
 
 const recipe = (id: string, severity: string, spec: string, metadata = "") => `apiVersion: lanterna-rubra/v1
 kind: Recipe

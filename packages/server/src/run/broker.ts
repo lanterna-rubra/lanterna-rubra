@@ -142,8 +142,8 @@ export function httpBroker(
     async tokenFor(job) {
       const startedAt = now();
       let response: Response | undefined;
-      let reason = "";
       for (let attempt = 0; ; attempt++) {
+        let reason: string;
         try {
           const timeout = AbortSignal.timeout(attemptTimeoutMs);
           response = await fetchImpl(url, {

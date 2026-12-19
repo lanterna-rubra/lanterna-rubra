@@ -1,5 +1,3 @@
-import { createTwoFilesPatch } from "diff";
-
 import type { ResolvedChanges } from "./changes.ts";
 
 export type ChangeAction = "create" | "modify" | "delete";
@@ -25,17 +23,16 @@ export async function describeChanges(
   return out;
 }
 
-/** The unified diff of one file, as `lr fix` prints it and as the server stores it. */
+/**
+ * The unified diff of one file, as `lr fix` prints it and as the server stores it: what
+ * `diff -u` and git write, three lines of context. Empty for a file that does not change.
+ */
 export function unifiedDiff(change: Pick<DescribedChange, "path" | "before" | "after">): string {
-  return createTwoFilesPatch(
-    change.before === null ? "/dev/null" : `a/${change.path}`,
-    change.after === null ? "/dev/null" : `b/${change.path}`,
-    change.before ?? "",
-    change.after ?? "",
-    undefined,
-    undefined,
-    { context: 3 },
-  ).replace(/^=+\n/, "");
+  return Bun.diff.createPatch(change.before ?? "", change.after ?? "", {
+    oldFileName: change.before === null ? "/dev/null" : `a/${change.path}`,
+    newFileName: change.after === null ? "/dev/null" : `b/${change.path}`,
+    context: 3,
+  });
 }
 
 /** The diff of a whole change set: the diffs of its files, one after the other. */

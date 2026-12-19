@@ -5,8 +5,6 @@
  * travel: named by their content and kept forever by the browser, under a policy that lets the
  * page load nothing from anywhere else and run nothing that is not one of these files.
  */
-import type { Context } from "hono";
-
 /** The UI's files by the path they are served at: `index.html`, `assets/…`. */
 export type UiFiles = Record<string, string>;
 
@@ -42,10 +40,10 @@ interface Stored {
 }
 
 export interface Ui {
-  /** `GET /assets/*`. */
-  asset(c: Context): Response | undefined;
+  /** `GET /assets/*`; `undefined` for a file the UI does not have. */
+  asset(request: Request): Response | undefined;
   /** The page, for an address no route of the server answers; `undefined` when it is not the UI's to answer. */
-  page(c: Context): Response | undefined;
+  page(request: Request): Response | undefined;
 }
 
 export function createUi(files: UiFiles): Ui | undefined {
@@ -59,10 +57,10 @@ export function createUi(files: UiFiles): Ui | undefined {
       gzip: Bun.gzipSync(plain),
     });
   }
-  const send = (c: Context, file: Stored, headers: Record<string, string>): Response => {
-    const gzip = /\bgzip\b/i.test(c.req.header("accept-encoding") ?? "");
+  const send = (request: Request, file: Stored, headers: Record<string, string>): Response => {
+    const gzip = /\bgzip\b/i.test(request.headers.get("accept-encoding") ?? "");
     const body = gzip ? file.gzip : file.plain;
-    return new Response(c.req.method === "HEAD" ? null : body, {
+    return new Response(request.method === "HEAD" ? null : body, {
       headers: {
         "content-type": file.type,
         "content-length": String(body.byteLength),
@@ -73,17 +71,17 @@ export function createUi(files: UiFiles): Ui | undefined {
       },
     });
   };
-  const browsing = (c: Context) => c.req.method === "GET" || c.req.method === "HEAD";
+  const browsing = (request: Request) => request.method === "GET" || request.method === "HEAD";
   return {
-    asset(c) {
-      const file = browsing(c) ? stored.get(c.req.path.slice(1)) : undefined;
+    asset(request) {
+      const file = browsing(request) ? stored.get(new URL(request.url).pathname.slice(1)) : undefined;
       // An asset's name carries a hash of its content: the same name is the same bytes, always.
-      return file && send(c, file, { "cache-control": "public, max-age=31536000, immutable" });
+      return file && send(request, file, { "cache-control": "public, max-age=31536000, immutable" });
     },
-    page(c) {
-      if (!browsing(c) || RESERVED.test(c.req.path)) return undefined;
+    page(request) {
+      if (!browsing(request) || RESERVED.test(new URL(request.url).pathname)) return undefined;
       // The page names the current assets, so it is asked for again every time.
-      return send(c, stored.get("index.html") as Stored, {
+      return send(request, stored.get("index.html") as Stored, {
         "cache-control": "no-cache",
         "content-security-policy": CONTENT_SECURITY_POLICY,
         "referrer-policy": "same-origin",

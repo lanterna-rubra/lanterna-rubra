@@ -14,10 +14,10 @@ import { MemoryProvider } from "@lanterna-rubra/core";
 import { recipeSwitch, setSwitch } from "@lanterna-rubra/store";
 import { OPERATIONS } from "@lanterna-rubra/ui/lib/api";
 
-import { createApp } from "../src/api/app.ts";
 import { openApiDocument } from "../src/api/openapi.ts";
 import { CONTENT_SECURITY_POLICY } from "../src/api/ui.ts";
 import { configYaml, providerKit, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
+import { createApp } from "./app.ts";
 import { type UiEstate, uiEstate } from "./ui-estate.ts";
 import { cleanup, config as writingConfig, ready } from "./world.ts";
 
@@ -244,6 +244,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       throw new Error(
         `The web UI's browser tests need a browser: the system's WebKit on macOS, an installed Chrome elsewhere (BUN_CHROME_PATH names one). ` +
           `LR_BROWSER_TESTS=off leaves them out. (${(error as Error).message})`,
+        { cause: error },
       );
     }
   }, 60_000);
@@ -477,7 +478,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     expect(await text(".diff .section-note")).toBe("1 file: 1 line added, 0 removed.");
     // The mark, the words a screen reader is given for it, and the line. Browsers differ in the space between the first two.
     expect((await texts(".diff-line")).map((line) => line.replace(/^\+\s*added:/, "+added:"))).toEqual([
-      "@@ -0,0 +1,1 @@",
+      "@@ -0,0 +1 @@",
       "+added: * @acme/platform",
     ]);
     expect(await count('.diff-scroll[role=region][tabindex="0"][aria-label="The change to CODEOWNERS"]')).toBe(1);
@@ -957,7 +958,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     });
     const token = randomUUID();
     const app = createApp({ db: fresh.db, log: fresh.log, api: { tokens: [{ name: "admin", token }] }, ui: estate.ui });
-    const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    const http = app.serve({ hostname: "127.0.0.1", port: 0 });
     try {
       await view.navigate(`http://127.0.0.1:${http.port}/`);
       await signIn(token);
@@ -1005,7 +1006,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
       },
       ui: estate.ui,
     });
-    const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    const http = app.serve({ hostname: "127.0.0.1", port: 0 });
     const at = async (path: string) => {
       await view.navigate(`http://127.0.0.1:${http.port}${path}`);
       await until(`document.querySelector("main") !== null`, `the page ${path}`);

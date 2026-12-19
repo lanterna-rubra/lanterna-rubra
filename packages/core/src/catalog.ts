@@ -130,7 +130,7 @@ async function loadCodeRecipe(file: string, cacheDir: string): Promise<{ recipe:
     if (!output) throw new Error("bundling produced no output");
     bundle = await output.text();
   } catch (error) {
-    throw new Error(`could not bundle: ${errorMessage(error)}`);
+    throw new Error(`could not bundle: ${errorMessage(error)}`, { cause: error });
   }
   const digest = sha256Hex(bundle);
   await mkdir(cacheDir, { recursive: true });

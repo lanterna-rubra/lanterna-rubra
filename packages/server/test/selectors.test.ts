@@ -9,9 +9,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { repositoryAttributes, selectorMatches } from "@lanterna-rubra/core";
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
-import { createApp } from "../src/api/app.ts";
 import { repoInfoFromRow } from "../src/catalog/plan.ts";
 import { silentLogger } from "../src/log.ts";
+import { createApp } from "./app.ts";
 import { API_TOKEN } from "./support.ts";
 
 interface Fixture {

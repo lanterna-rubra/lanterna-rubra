@@ -163,12 +163,12 @@ export class FakeGitHub {
     this.options = options;
     this.owner = options.owner ?? "acme";
     // The slug is read when it is asked for, so a test may change it.
-    const self = this;
+    const appSlug = () => this.appSlug;
     const filesOf = (files: FakeFiles | (() => FakeFiles) | undefined): GitFiles => (typeof files === "function" ? files() : (files ?? {}));
     this.git = new FakeGit({
       owner: this.owner,
       get appSlug() {
-        return self.appSlug;
+        return appSlug();
       },
       repository: (name) => this.repositories.get(name),
       nameOf: (id) => [...this.repositories.values()].find((repository) => repository.id === id)?.name,

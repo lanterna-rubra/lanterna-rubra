@@ -7,7 +7,6 @@ import {
   type Subject,
 } from "@lanterna-rubra/core";
 import { type Db, findApiToken, pendingMigrations, ping } from "@lanterna-rubra/store";
-import { type Context, Hono } from "hono";
 import { z } from "zod";
 
 import type { ProviderKit } from "../deps.ts";
@@ -15,9 +14,10 @@ import type { Logger } from "../log.ts";
 import { BrokerRefusedError, issueToken, type Pacer } from "../run/broker.ts";
 import { registerAuth, type Session, type SignInSettings } from "./auth.ts";
 import { registerBadges } from "./badge.ts";
+import { type App, type Handler, json, type Method, pathOf, queriesOf, queryOf, type Register, type Req, type Routes } from "./http.ts";
 import { openApiDocument } from "./openapi.ts";
 import { MANAGED_TOKEN_PREFIX } from "./routes-tokens.ts";
-import { ApiError, routes } from "./routes.ts";
+import { ApiError, routes as operations } from "./routes.ts";
 import { hashSecret, sameSecret } from "./secrets.ts";
 import { createUi, type UiFiles } from "./ui.ts";
 
@@ -47,8 +47,8 @@ export interface AppOptions {
   ready?: () => Promise<string | undefined> | string | undefined;
 }
 
-function bearer(c: Context): string | undefined {
-  const header = c.req.header("authorization");
+function bearer(request: Request): string | undefined {
+  const header = request.headers.get("authorization");
   const match = header ? /^Bearer\s+(\S+)$/i.exec(header) : null;
   return match?.[1];
 }
@@ -57,7 +57,11 @@ function issuesOf(error: z.ZodError, prefix: string): Array<{ path: string; mess
   return error.issues.map((issue) => ({ path: [prefix, ...issue.path.map(String)].filter(Boolean).join("."), message: issue.message }));
 }
 
-type Env = { Variables: { subject: Subject; session?: Session } };
+/** Who a request of the API was found to come from. */
+interface Who {
+  subject: Subject;
+  session?: Session;
+}
 
 /** Methods that change nothing, and so need no proof of where they come from. */
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -86,37 +90,60 @@ export function toCsv(items: ReadonlyArray<Record<string, unknown>>): string {
 }
 
 /** The HTTP surface of a server process: health for every role, the API and the broker where enabled. */
-export function createApp(options: AppOptions): Hono<Env> {
-  const app = new Hono<Env>();
-  const fail = (c: Context, error: ApiError) =>
-    c.json({ error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) } }, error.status);
+export function createApp(options: AppOptions): App {
+  const fail = (error: ApiError, headers: Record<string, string> = {}) =>
+    json(
+      { error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) } },
+      error.status,
+      headers,
+    );
+  const notPartOfThis = (request: Request) =>
+    fail(new ApiError(404, "not_found", `${request.method} ${pathOf(request)} is not part of this API`));
 
-  app.onError((error, c) => {
-    if (error instanceof ApiError) return fail(c, error);
-    options.log.error("request failed", { method: c.req.method, path: c.req.path, error: (error as Error).message });
-    return fail(c, new ApiError(500, "internal", "The server could not answer this request"));
-  });
+  /** Whatever a handler throws is answered here: what it meant to say, or that the server could not. */
+  const guarded =
+    (handler: Handler): Handler =>
+    async (request) => {
+      try {
+        return await handler(request);
+      } catch (error) {
+        if (error instanceof ApiError) return fail(error);
+        options.log.error("request failed", { method: request.method, path: pathOf(request), error: (error as Error).message });
+        return fail(new ApiError(500, "internal", "The server could not answer this request"));
+      }
+    };
+
+  const routes: Routes = {};
+  const register: Register = (method, path, handler) => {
+    const methods = (routes[path] ??= {}) as Partial<Record<Method, Handler>>;
+    methods[method] = guarded(handler);
+  };
+
   const ui = options.ui ? createUi(options.ui) : undefined;
   // The UI finds its own way among its pages: every address that is not the server's is its page.
-  app.notFound((c) => ui?.page(c) ?? fail(c, new ApiError(404, "not_found", `${c.req.method} ${c.req.path} is not part of this API`)));
-  if (ui) app.on(["GET", "HEAD"], "/assets/*", (c) => ui.asset(c) ?? c.notFound());
+  const fallback = (request: Request) => ui?.page(request) ?? notPartOfThis(request);
+  if (ui) {
+    const asset: Handler = (request) => ui.asset(request) ?? notPartOfThis(request);
+    register("GET", "/assets/*", asset);
+    register("HEAD", "/assets/*", asset);
+  }
 
   // Liveness: the process is up. Readiness: it can do its work.
-  app.get("/healthz", (c) => c.json({ status: "ok" }));
-  app.get("/readyz", async (c) => {
+  register("GET", "/healthz", () => json({ status: "ok" }));
+  register("GET", "/readyz", async () => {
     try {
       await ping(options.db);
       const pending = await pendingMigrations(options.db);
       if (pending.length > 0)
-        return c.json(
+        return json(
           { status: "unavailable", reason: `the database schema is behind: run the "migrate" role (${pending.join(", ")})` },
           503,
         );
       const reason = await options.ready?.();
-      if (reason !== undefined) return c.json({ status: "unavailable", reason }, 503);
-      return c.json({ status: "ok" });
+      if (reason !== undefined) return json({ status: "unavailable", reason }, 503);
+      return json({ status: "ok" });
     } catch {
-      return c.json({ status: "unavailable", reason: "the database cannot be reached" }, 503);
+      return json({ status: "unavailable", reason: "the database cannot be reached" }, 503);
     }
   });
 
@@ -124,11 +151,11 @@ export function createApp(options: AppOptions): Hono<Env> {
     const { tokens } = options.api;
     const policy = options.api.policy ?? byPermissions;
     const document = openApiDocument();
-    app.get("/api/v1/openapi.json", (c) => c.json(document));
+    register("GET", "/api/v1/openapi.json", () => json(document));
     const badges = options.api.badges ?? false;
-    registerBadges(app, { db: options.db, enabled: badges, fail });
+    registerBadges(register, { db: options.db, enabled: badges, fail });
 
-    const auth = registerAuth(app, {
+    const auth = registerAuth(register, {
       db: options.db,
       log: options.log,
       tokens,
@@ -137,11 +164,11 @@ export function createApp(options: AppOptions): Hono<Env> {
       ...(options.api.signIn ? { signIn: options.api.signIn } : {}),
     });
 
-    // Nothing below this line is reached without a known token or a session.
-    app.use("/api/v1/*", async (c, next) => {
-      if (c.req.path === "/api/v1/openapi.json") return next();
-      const presented = bearer(c);
+    /** Who a request comes from: by its token, or by the session of its cookie. Or the refusal. */
+    const identify = async (request: Req): Promise<Who | Response> => {
+      const presented = bearer(request);
       let subject: Subject | undefined;
+      let session: Session | undefined;
       if (presented !== undefined) {
         // Every configured token is compared, so that timing says nothing about which one matched.
         for (const candidate of tokens) {
@@ -155,120 +182,137 @@ export function createApp(options: AppOptions): Hono<Env> {
           if (row) subject = { id: `token:${row.id}`, kind: "token", name: row.name, permissions: row.permissions };
         }
       } else {
-        const session = await auth.session(c);
+        session = await auth.session(request);
         if (session) {
           // A browser sends its cookie along with whatever a page of another site makes it
           // request. What changes something must come from this site's own pages.
-          if (!SAFE.has(c.req.method) && !auth.sameOrigin(c)) {
-            return fail(c, new ApiError(403, "forbidden", "This request did not come from the site's own pages"));
+          if (!SAFE.has(request.method) && !auth.sameOrigin(request)) {
+            return fail(new ApiError(403, "forbidden", "This request did not come from the site's own pages"));
           }
           subject = session.subject;
-          c.set("session", session);
         }
       }
       if (!subject) {
-        c.header("www-authenticate", 'Bearer realm="lanterna-rubra"');
-        return fail(c, new ApiError(401, "unauthorized", "Sign in, or send a valid token as Authorization: Bearer <token>"));
+        return fail(new ApiError(401, "unauthorized", "Sign in, or send a valid token as Authorization: Bearer <token>"), {
+          "www-authenticate": 'Bearer realm="lanterna-rubra"',
+        });
       }
-      c.set("subject", subject);
-      await next();
-    });
-    app.get("/api/v1/session", auth.whoAmI);
+      return { subject, ...(session ? { session } : {}) };
+    };
+    /** Nothing registered through this is reached without a known token or a session. */
+    const authenticated =
+      (handler: (request: Req, who: Who) => Response | Promise<Response>): Handler =>
+      async (request) => {
+        const who = await identify(request);
+        return who instanceof Response ? who : handler(request, who);
+      };
 
-    for (const route of routes) {
-      app.on(route.method.toUpperCase(), `/api/v1${route.path.replace(/\{(\w+)\}/g, ":$1")}`, async (c) => {
-        const subject = c.get("subject");
-        const params = route.params ? route.params.safeParse(c.req.param()) : undefined;
-        if (params && !params.success) throw new ApiError(404, "not_found", `${c.req.path} does not exist`, issuesOf(params.error, ""));
-        // One question per thing and request, however many items name it.
-        const answers = new Map<string, Promise<boolean>>();
-        const allowed = (resource: AccessResource): Promise<boolean> => {
-          const key = `${resource.type}\n${resource.id ?? ""}`;
-          let answer = answers.get(key);
-          if (answer === undefined) {
-            answer = Promise.resolve(policy.can(subject, route.permission, resource));
-            answers.set(key, answer);
-          }
-          return answer;
-        };
-        // First the kind of thing: may this subject do this at all.
-        if (!(await allowed({ type: route.resource }))) {
-          throw new ApiError(403, "forbidden", `Not permitted: ${route.permission}`);
-        }
-        // Then the one thing. What may not be seen is answered like what does not exist, so
-        // that a refusal says nothing about what is there.
-        const resourceId = (params?.data as { id?: unknown } | undefined)?.id;
-        if (resourceId !== undefined && !(await allowed({ type: route.resource, id: String(resourceId) }))) {
-          throw new ApiError(404, "not_found", `${c.req.path} does not exist`);
-        }
-        let query: unknown;
-        if (route.query) {
-          const raw: Record<string, string | string[]> = {};
-          for (const [name, values] of Object.entries(c.req.queries())) {
-            if (values !== undefined) raw[name] = values.length === 1 ? (values[0] as string) : values;
-          }
-          const parsed = route.query.safeParse(raw);
-          if (!parsed.success) throw new ApiError(400, "invalid_request", "The query is not valid", issuesOf(parsed.error, ""));
-          query = parsed.data;
-        }
-        let body: unknown;
-        if (route.body) {
-          const text = await c.req.text();
-          let json: unknown = {};
-          if (text.trim() !== "") {
-            try {
-              json = JSON.parse(text);
-            } catch {
-              throw new ApiError(400, "invalid_request", "The body is not valid JSON");
+    // An address under the API that is no operation is answered like one: only to whoever is
+    // let in, so that nobody else learns which addresses exist.
+    const unknown = guarded(authenticated((request) => notPartOfThis(request)));
+    routes["/api/v1"] = unknown;
+    routes["/api/v1/*"] = unknown;
+
+    register(
+      "GET",
+      "/api/v1/session",
+      authenticated((_request, who) => auth.whoAmI(who)),
+    );
+
+    for (const route of operations) {
+      register(
+        route.method.toUpperCase() as Method,
+        `/api/v1${route.path.replace(/\{(\w+)\}/g, ":$1")}`,
+        authenticated(async (request, { subject }) => {
+          const path = pathOf(request);
+          const params = route.params ? route.params.safeParse(request.params) : undefined;
+          if (params && !params.success) throw new ApiError(404, "not_found", `${path} does not exist`, issuesOf(params.error, ""));
+          // One question per thing and request, however many items name it.
+          const answers = new Map<string, Promise<boolean>>();
+          const allowed = (resource: AccessResource): Promise<boolean> => {
+            const key = `${resource.type}\n${resource.id ?? ""}`;
+            let answer = answers.get(key);
+            if (answer === undefined) {
+              answer = Promise.resolve(policy.can(subject, route.permission, resource));
+              answers.set(key, answer);
             }
+            return answer;
+          };
+          // First the kind of thing: may this subject do this at all.
+          if (!(await allowed({ type: route.resource }))) {
+            throw new ApiError(403, "forbidden", `Not permitted: ${route.permission}`);
           }
-          const parsed = route.body.safeParse(json);
-          if (!parsed.success) throw new ApiError(400, "invalid_request", "The body is not valid", issuesOf(parsed.error, ""));
-          body = parsed.data;
-        }
-        const may = async (permission: Permission) => Boolean(await policy.can(subject, permission, { type: "installation" }));
-        let result = await route.handler({ db: options.db, subject, may, badges, params: params?.data, query, body });
-        // A list is asked about item by item: what the policy hides from the subject is left out
-        // of every list, whatever the list is of.
-        const listed = (result as { items?: unknown }).items;
-        if (route.itemResource && Array.isArray(listed)) {
-          const visible: unknown[] = [];
-          for (const item of listed) {
-            const resource = route.itemResource(item);
-            if (resource === undefined || (await allowed(resource))) visible.push(item);
+          // Then the one thing. What may not be seen is answered like what does not exist, so
+          // that a refusal says nothing about what is there.
+          const resourceId = (params?.data as { id?: unknown } | undefined)?.id;
+          if (resourceId !== undefined && !(await allowed({ type: route.resource, id: String(resourceId) }))) {
+            throw new ApiError(404, "not_found", `${path} does not exist`);
           }
-          if (visible.length !== listed.length) result = { ...(result as object), items: visible };
-        }
-        if (route.redact) result = await route.redact(result, allowed);
-        // Every list is also a table: the same operation, asked for as CSV.
-        const items = (result as { items?: unknown }).items;
-        if (Array.isArray(items) && wantsCsv(c.req.query("format"), c.req.header("accept"))) {
-          const next = (result as { nextCursor?: string | null }).nextCursor;
-          if (typeof next === "string") c.header("x-next-cursor", next);
-          c.header("content-type", "text/csv; charset=utf-8");
-          return c.body(toCsv(items as Array<Record<string, unknown>>));
-        }
-        return c.json(result as object, route.status ?? 200);
-      });
+          let query: unknown;
+          if (route.query) {
+            const parsed = route.query.safeParse(queriesOf(request));
+            if (!parsed.success) throw new ApiError(400, "invalid_request", "The query is not valid", issuesOf(parsed.error, ""));
+            query = parsed.data;
+          }
+          let body: unknown;
+          if (route.body) {
+            const text = await request.text();
+            let sent: unknown = {};
+            if (text.trim() !== "") {
+              try {
+                sent = JSON.parse(text);
+              } catch {
+                throw new ApiError(400, "invalid_request", "The body is not valid JSON");
+              }
+            }
+            const parsed = route.body.safeParse(sent);
+            if (!parsed.success) throw new ApiError(400, "invalid_request", "The body is not valid", issuesOf(parsed.error, ""));
+            body = parsed.data;
+          }
+          const may = async (permission: Permission) => Boolean(await policy.can(subject, permission, { type: "installation" }));
+          let result = await route.handler({ db: options.db, subject, may, badges, params: params?.data, query, body });
+          // A list is asked about item by item: what the policy hides from the subject is left out
+          // of every list, whatever the list is of.
+          const listed = (result as { items?: unknown }).items;
+          if (route.itemResource && Array.isArray(listed)) {
+            const visible: unknown[] = [];
+            for (const item of listed) {
+              const resource = route.itemResource(item);
+              if (resource === undefined || (await allowed(resource))) visible.push(item);
+            }
+            if (visible.length !== listed.length) result = { ...(result as object), items: visible };
+          }
+          if (route.redact) result = await route.redact(result, allowed);
+          // Every list is also a table: the same operation, asked for as CSV.
+          const items = (result as { items?: unknown }).items;
+          if (Array.isArray(items) && wantsCsv(queryOf(request, "format"), request.headers.get("accept") ?? undefined)) {
+            const next = (result as { nextCursor?: string | null }).nextCursor;
+            return new Response(toCsv(items as Array<Record<string, unknown>>), {
+              headers: { "content-type": "text/csv; charset=utf-8", ...(typeof next === "string" ? { "x-next-cursor": next } : {}) },
+            });
+          }
+          return json(result, route.status ?? 200);
+        }),
+      );
     }
   }
 
   if (options.broker) {
     const { kit, internalToken, pacer } = options.broker;
-    const request = z.object({
+    const asked = z.object({
       jobId: z.number().int().positive(),
       workerId: z.string().min(1).max(200),
       kind: z.enum(["job", "fix"]).optional(),
     });
-    app.post("/internal/v1/token", async (c) => {
-      const presented = bearer(c);
+    register("POST", "/internal/v1/token", async (request) => {
+      const presented = bearer(request);
       if (presented === undefined || !sameSecret(presented, internalToken))
-        return fail(c, new ApiError(401, "unauthorized", "The internal token is missing or wrong"));
-      const parsed = request.safeParse(await c.req.json().catch(() => undefined));
-      if (!parsed.success) return fail(c, new ApiError(400, "invalid_request", "Expected { jobId, workerId }"));
+        return fail(new ApiError(401, "unauthorized", "The internal token is missing or wrong"));
+      const parsed = asked.safeParse(await request.json().catch(() => undefined));
+      if (!parsed.success) return fail(new ApiError(400, "invalid_request", "Expected { jobId, workerId }"));
       try {
         // The answer is a credential: it is returned and never logged.
-        return c.json(
+        return json(
           await issueToken(
             options.db,
             kit,
@@ -277,16 +321,21 @@ export function createApp(options: AppOptions): Hono<Env> {
           ),
         );
       } catch (error) {
-        if (error instanceof BrokerRefusedError) return fail(c, new ApiError(403, "forbidden", error.message));
+        if (error instanceof BrokerRefusedError) return fail(new ApiError(403, "forbidden", error.message));
         if (error instanceof RateLimitedError)
-          return c.json(
+          return json(
             { error: { code: "rate_limited", message: error.message, resource: error.resource, resetAt: error.resetAt.toISOString() } },
             429,
           );
         options.log.warn("token could not be issued", { job: parsed.data.jobId, error: (error as Error).message });
-        return fail(c, new ApiError(503, "unavailable", `The provider did not issue a token: ${(error as Error).message}`));
+        return fail(new ApiError(503, "unavailable", `The provider did not issue a token: ${(error as Error).message}`));
       }
     });
   }
-  return app;
+
+  return {
+    routes,
+    fallback,
+    serve: ({ hostname, port }) => Bun.serve({ hostname, port, routes: routes as never, fetch: fallback }),
+  };
 }

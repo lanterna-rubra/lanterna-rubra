@@ -12,8 +12,8 @@ import { rm } from "node:fs/promises";
 
 import { calendarDay, MemoryProvider } from "@lanterna-rubra/core";
 
-import { createApp } from "../src/api/app.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
+import { createApp } from "./app.ts";
 
 type Enforcement = "enforced" | "advisory" | "off";
 type Severity = "critical" | "high" | "medium" | "low";

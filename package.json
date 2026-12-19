@@ -7,11 +7,12 @@
     "examples/*"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/ui",
+    "typecheck": "bun check --no-script && bun check --no-script -p packages/ui",
+    "lint": "bun lint --no-script --max-warnings=0",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "test": "bun test",
-    "check": "bun run typecheck && bun run format:check && bun test",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun test --parallel",
     "build:cli": "bun run scripts/build-cli.ts",
     "build:ui": "bun run packages/ui/build.ts",
     "ui:demo": "bun run packages/server/scripts/ui-demo.ts",
@@ -23,8 +24,7 @@
     "publish:npm": "bun run scripts/publish.ts"
   },
   "devDependencies": {
-    "@types/bun": "^1.5.0",
-    "typescript": "^7.0.2"
+    "@types/bun": "^1.5.0"
   },
   "license": "MIT",
   "trustedDependencies": [

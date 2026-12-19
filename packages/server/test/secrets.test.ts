@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
-import { MemoryProvider } from "@lanterna-rubra/core";
+import { MemoryProvider, type SandboxProcess } from "@lanterna-rubra/core";
 import { sql } from "kysely";
 
 import type { IsolationLevel } from "../src/isolation.ts";
@@ -184,6 +184,74 @@ for (const level of levels) {
     });
   });
 }
+
+describe("a recipe process that fails with a secret in its last words", () => {
+  test("the failure is recorded and logged without the value, on every attempt", async () => {
+    const control = await writeControlRepo({
+      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nexecution:\n  maxAttempts: 2\n"),
+      "recipes/uses.ts": recipe("uses", `\n  secrets: ["SERVICE_TOKEN"],`, `    return { status: "pass" };`),
+    });
+    let started = 0;
+    // A process that asks for the secret in the recipe's name, says it aloud, and ends before evaluating anything.
+    const spawn = (): SandboxProcess => {
+      started++;
+      let last = "";
+      let wake: (() => void) | undefined;
+      const out: string[] = [`@lr ${JSON.stringify({ t: "ready" })}`];
+      let closed = false;
+      return {
+        write(line) {
+          const message = JSON.parse(line.slice(4)) as { t: string; value?: string };
+          if (message.t === "job")
+            out.push(`@lr ${JSON.stringify({ t: "call", id: 1, recipeId: "uses", method: "secrets.get", args: ["SERVICE_TOKEN"] })}`);
+          else if (message.t === "result") {
+            last = `last words: ${message.value}`;
+            closed = true;
+          }
+          wake?.();
+        },
+        lines: {
+          async *[Symbol.asyncIterator]() {
+            for (;;) {
+              while (out.length > 0) yield out.shift() as string;
+              if (closed) return;
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            }
+          },
+        },
+        kill() {
+          closed = true;
+          wake?.();
+        },
+        diagnostics: () => last,
+      };
+    };
+    const installation = await testInstallation({
+      control,
+      kit: providerKit({ main: new MemoryProvider("acme", { repositories: [{ name: "one", files: { "README.md": "# one" } }] }) }),
+      worker: { secrets: { SERVICE_TOKEN: TOKEN } },
+      spawn,
+    });
+    try {
+      const run = await installation.run();
+      expect(run.status).toBe("completed");
+      // Twice in each of two attempts: the process was handed the value every time.
+      expect(started).toBe(4);
+      const result = await installation.db.selectFrom("result_state").select(["raw_status", "error"]).executeTakeFirstOrThrow();
+      expect(result).toMatchObject({ raw_status: "error", error: { kind: "infrastructure" } });
+      expect(result.error?.message).toContain("last words: [REDACTED]");
+      const retried = installation.logs.find((line) => line.message === "the sandbox failed; the job will be retried");
+      expect(String(retried?.error)).toContain("last words: [REDACTED]");
+      const everywhere = `${await everythingStored(installation)}\n${JSON.stringify(installation.logs)}`;
+      for (const form of forms(TOKEN)) expect(everywhere.includes(form)).toBe(false);
+    } finally {
+      await installation.close();
+      await rm(control, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
 
 describe("secrets and fixes", () => {
   afterAll(cleanup);

@@ -65,12 +65,21 @@ import {
   writeResults,
 } from "@lanterna-rubra/store";
 
-import { BrokerRefusedError, BrokerUnreachableError, PACED } from "./broker.ts";
-import type { CoreDeps, ProviderKit, TokenBroker } from "./deps.ts";
-import { changeSetLimits, fixBasis, whyNotFixable } from "./fixes.ts";
-import { type IsolationLevel, type SandboxLauncher, spawnSandbox, verifyIsolation } from "./isolation.ts";
-import { ALL_INPUTS, closureOf, dependentsOf, fingerprints, govern, type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
-import { ENGINE_VERSION } from "./version.ts";
+import {
+  ALL_INPUTS,
+  closureOf,
+  dependentsOf,
+  fingerprints,
+  govern,
+  type PlanCatalog,
+  planCatalog,
+  repoInfoFromRow,
+} from "../catalog/plan.ts";
+import type { CoreDeps, ProviderKit, TokenBroker } from "../deps.ts";
+import { changeSetLimits, fixBasis, whyNotFixable } from "../remediation/fixes.ts";
+import { BrokerRefusedError, BrokerUnreachableError, PACED } from "../run/broker.ts";
+import { ENGINE_VERSION } from "../version.ts";
+import { type IsolationLevel, type SandboxLauncher, spawnSandbox, treeMemory, verifyIsolation } from "./isolation.ts";
 
 export interface WorkerDeps extends CoreDeps {
   kit: ProviderKit;
@@ -178,9 +187,38 @@ export class Worker {
     return out;
   }
 
+  /**
+   * Say what a recipe process can still reach of this user's, where it runs as this user. At the
+   * `process` level on Linux a recipe process gives up the file system by itself; a kernel that
+   * does not let it is a fact the operator has to see, since nothing else will tell them.
+   */
+  private reportHardening(): void {
+    const hardening = this.launcher?.hardening;
+    if (hardening === undefined) return;
+    const fields = { worker: this.id, files: hardening.files.detail, memory: hardening.closed.detail };
+    if (hardening.files.done && hardening.closed.done) {
+      this.deps.log.info("recipe processes open no file, start no program, and are closed to each other", fields);
+    } else if (process.platform === "linux" && this.options.isolation === "process") {
+      this.deps.log.warn(
+        hardening.files.done
+          ? "recipe processes could not be closed to each other"
+          : "recipe processes can read the files this worker's user can read: the kernel did not let them give up the file system",
+        fields,
+      );
+    }
+  }
+
   /** Check that sandbox processes can be started at the configured level, then begin claiming jobs. */
   async start(): Promise<void> {
-    if (!this.options.spawn) this.launcher = await verifyIsolation(this.options.isolation);
+    if (!this.options.spawn) {
+      this.launcher = await verifyIsolation(this.options.isolation);
+      // The memory limit is this worker measuring its recipe processes. Where it cannot, the
+      // limit is not there, and nothing else would say so.
+      if ((await treeMemory(process.pid)) === undefined)
+        this.deps.log.warn("the memory of a recipe process cannot be measured here: execution.memoryLimitMb is not enforced", {
+          worker: this.id,
+        });
+    }
     await mkdir(this.deps.workDir, { recursive: true });
     const beat = () =>
       heartbeat(this.deps.db, {
@@ -196,6 +234,7 @@ export class Worker {
     this.beat = setInterval(beat, this.options.heartbeatMs ?? 15_000);
     this.slots = Array.from({ length: this.concurrency }, () => this.loop());
     this.deps.log.info("worker started", { worker: this.id, concurrency: this.concurrency, isolation: this.options.isolation });
+    this.reportHardening();
   }
 
   private readonly startedAt = new Date();

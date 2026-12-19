@@ -64,8 +64,16 @@ export type ToSandbox =
   | { t: "result"; id: number; ok: true; value: unknown }
   | { t: "result"; id: number; ok: false; error: { name: string; message: string } };
 
+/** What a recipe process did to itself before it took a job. Told to the worker, for its log. */
+export interface SandboxHardening {
+  /** Other processes of its user cannot read its memory. */
+  closed: { done: boolean; detail: string };
+  /** It can open no file and start no program. */
+  files: { done: boolean; detail: string };
+}
+
 export type FromSandbox =
-  | { t: "ready" }
+  | { t: "ready"; hardening?: SandboxHardening }
   | { t: "start"; recipeId: string }
   | { t: "outcome"; outcome: RecipeOutcome }
   | { t: "fixing"; recipeId: string }

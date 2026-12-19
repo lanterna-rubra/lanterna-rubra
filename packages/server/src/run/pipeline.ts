@@ -19,13 +19,13 @@ import {
 } from "@lanterna-rubra/store";
 import { sql } from "kysely";
 
-import { buildCatalog, CatalogBuildError, type CatalogBuildOptions } from "./catalog-build.ts";
-import type { ConnectionRef, ControlSource, CoreDeps, ProviderKit } from "./deps.ts";
+import { buildCatalog, CatalogBuildError, type CatalogBuildOptions } from "../catalog/catalog-build.ts";
+import { planCatalog } from "../catalog/plan.ts";
+import type { ConnectionRef, ControlSource, CoreDeps, ProviderKit } from "../deps.ts";
+import { type RemediateResult, remediateRun } from "../remediation/remediate.ts";
 import { type InventoryResult, syncConnection, syncRepository } from "./inventory.ts";
-import { planCatalog } from "./plan.ts";
 import { type PlanResult, planRun } from "./planner.ts";
 import { executePreview, failPreview } from "./preview.ts";
-import { type RemediateResult, remediateRun } from "./remediate.ts";
 import { type ResolveResult, resolveRun } from "./resolve.ts";
 
 export interface PipelineDeps extends CoreDeps {

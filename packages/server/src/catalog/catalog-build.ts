@@ -6,8 +6,8 @@ import { compileRecipe, type Configuration, ConfigurationError, loadGovernance, 
 import { standardRecipes, standardTemplates } from "@lanterna-rubra/standard-catalog";
 import { findCatalogVersion, insertCatalogVersion, type RecipeManifestRecord, type StoredRecipe } from "@lanterna-rubra/store";
 
-import type { ControlSource, CoreDeps } from "./deps.ts";
-import { ENGINE_VERSION } from "./version.ts";
+import type { ControlSource, CoreDeps } from "../deps.ts";
+import { ENGINE_VERSION } from "../version.ts";
 
 export const CONFIG_FILE = "lanterna-rubra.yml";
 const LOCKFILES = ["bun.lock", "bun.lockb"];
@@ -203,8 +203,11 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
 
     // The packages of recipes the control repo names, where the install above put them: at the
     // versions of the lockfile, and nothing that is merely installed.
-    const named = await resolveCatalogPackages(root, config.catalog.packages);
-    if (named.issues.length > 0) throw new CatalogBuildError(named.issues.map((issue) => issue.message));
+    // A package written for another version of the recipe SDK is refused here, before any of its
+    // recipes is loaded: what they would do on this engine is anybody's guess.
+    const named = await resolveCatalogPackages(root, config.catalog.packages, { engine: ENGINE_VERSION });
+    const unusable = named.issues.filter((issue) => issue.severity === "error");
+    if (unusable.length > 0) throw new CatalogBuildError(unusable.map((issue) => issue.message));
 
     const catalog = await loadCatalog({
       root,

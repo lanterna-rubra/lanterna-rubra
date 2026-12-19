@@ -2,13 +2,15 @@
  * The `sandbox` role: the process recipe code runs in. It reads one job from standard input,
  * evaluates it, and asks the worker — over the same pipe — for every file, setting and request
  * a recipe wants. It is started with an empty environment, holds no credentials, and needs
- * nothing from the filesystem.
+ * nothing from the filesystem — which, on Linux, it gives up before it is handed a recipe.
  *
  * Keep this module's imports small: it is loaded once per job.
  */
 import { defineRecipe, type Recipe, runSandboxChild, type SandboxRecipeSpec } from "@lanterna-rubra/core";
 import { compileRecipe } from "@lanterna-rubra/declarative";
 import { standardRecipes } from "@lanterna-rubra/standard-catalog";
+
+import { closeToOthers, giveUpFiles } from "./confine.ts";
 
 export async function resolveRecipe(spec: SandboxRecipeSpec): Promise<Recipe> {
   if (spec.kind === "standard") {
@@ -33,6 +35,10 @@ export async function runSandboxRole(): Promise<never> {
   // The worker starts this process with no environment, but a launcher may add to it (bubblewrap
   // sets PWD). Recipe code gets none of it, whoever started the process and however.
   for (const name of Object.keys(process.env)) delete process.env[name];
+  // Before any recipe code is here: no other process of this user — a recipe process of another
+  // job, say — reads this one's memory, and this one opens no file and starts no program,
+  // whatever the worker's user may. Where the kernel cannot, the worker is told and says so.
+  const hardening = { closed: closeToOthers(), files: giveUpFiles() };
   const writer = Bun.stdout.writer();
   // Standard output is the channel to the worker. What recipes print goes to standard error
   // instead, where the worker keeps the last few lines for diagnostics and drops the rest.
@@ -56,6 +62,7 @@ export async function runSandboxRole(): Promise<never> {
       void writer.flush();
     },
     resolveRecipe,
+    hardening,
   });
   await writer.flush();
   await writer.end();

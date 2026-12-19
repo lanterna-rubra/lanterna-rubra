@@ -25,10 +25,10 @@ import {
 } from "@lanterna-rubra/store";
 import { sql } from "kysely";
 
-import { resumeRecipe, suspensions } from "../breaker.ts";
-import { choose, connectionModes, findCandidates, usedBy } from "../candidates.ts";
-import { type FixRefusal, whyNotFixable } from "../fixes.ts";
-import { repoInfoFromRow } from "../plan.ts";
+import { repoInfoFromRow } from "../catalog/plan.ts";
+import { resumeRecipe, suspensions } from "../remediation/breaker.ts";
+import { choose, connectionModes, findCandidates, usedBy } from "../remediation/candidates.ts";
+import { type FixRefusal, whyNotFixable } from "../remediation/fixes.ts";
 import { actorOf, ApiError, decodeCursor, ofRepository, paged, type Route, route } from "./route.ts";
 import { activePlan, repositoryOr404 } from "./routes-governance.ts";
 import * as s from "./schemas.ts";

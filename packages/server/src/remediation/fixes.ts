@@ -6,7 +6,7 @@ import { type ChangeSetLimits, matchGlob, redactText } from "@lanterna-rubra/cor
 import type { Configuration } from "@lanterna-rubra/declarative";
 import type { FixAttemptRow, StoredChange } from "@lanterna-rubra/store";
 
-import type { PlanCatalog, ResolvedPlan } from "./plan.ts";
+import type { PlanCatalog, ResolvedPlan } from "../catalog/plan.ts";
 
 const MB = 1024 * 1024;
 

@@ -25,10 +25,10 @@ import {
   updateRun,
 } from "@lanterna-rubra/store";
 
-import { buildCatalog, CatalogBuildError, type CatalogBuildOptions } from "./catalog-build.ts";
-import type { ControlSource, CoreDeps } from "./deps.ts";
-import type { Logger } from "./log.ts";
-import { planCatalog } from "./plan.ts";
+import { buildCatalog, CatalogBuildError, type CatalogBuildOptions } from "../catalog/catalog-build.ts";
+import { planCatalog } from "../catalog/plan.ts";
+import type { ControlSource, CoreDeps } from "../deps.ts";
+import type { Logger } from "../log.ts";
 import { type PlanResult, planRun } from "./planner.ts";
 
 /** The most failures a preview tries the recipe's fix on. Each is a job of its own. */

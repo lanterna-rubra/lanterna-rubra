@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { inert } from "../src/fixes.ts";
+import { inert } from "../src/remediation/fixes.ts";
 
 describe("text made inert for a pull request", () => {
   test("it neither begins a comment nor ends one, in either of the ways a comment ends", () => {

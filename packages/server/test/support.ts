@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import type { FakeFiles } from "@lanterna-rubra/provider-github/fake";
 
+import { landlockVersion } from "../src/evaluation/confine.ts";
 import { updateControlRepo } from "../src/testing.ts";
 
 /**
@@ -26,6 +27,13 @@ function sandboxWorks(): boolean {
 export const SANDBOX_AVAILABLE =
   process.env.LR_TEST_ISOLATION === "sandbox" || (process.env.LR_TEST_ISOLATION !== "process" && sandboxWorks());
 export const TEST_ISOLATION: "process" | "sandbox" = SANDBOX_AVAILABLE ? "sandbox" : "process";
+
+/**
+ * Whether a recipe process gives up the file system here: on Linux, where the kernel has
+ * Landlock. `LR_TEST_HARDENING=required` (set in CI) insists, so that a runner whose kernel
+ * lacks it fails instead of testing less.
+ */
+export const FILES_GIVEN_UP = process.platform === "linux" && (process.env.LR_TEST_HARDENING === "required" || landlockVersion() > 0);
 
 export const API_TOKEN = "test-token-0123456789abcdef";
 export const INTERNAL_TOKEN = "internal-0123456789abcdef";

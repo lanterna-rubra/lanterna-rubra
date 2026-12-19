@@ -1,0 +1,28 @@
+# Keeps what the builds pin current: actions are named by commit and base images by digest,
+# and nothing else moves them. Each update arrives as a pull request, which CI checks.
+#
+# Not covered: the Dockerfile's `# syntax=` line, and the version of Bun outside the
+# Dockerfile — both workflows name it too. A pull request that moves Bun in the Dockerfile
+# alone fails the check that holds the three together (scripts/pins.test.ts), which says
+# where else to move it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "ci(deps)"
+    # One pull request for all of them: they are checked by the same CI run anyway.
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "build(deps)"

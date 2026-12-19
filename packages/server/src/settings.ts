@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { readSecrets, SECRET_ENV_PREFIX, type Secrets, withoutTrailingSlashes } from "@lanterna-rubra/core";
 
 import type { ApiToken } from "./api/app.ts";
-import type { IsolationLevel } from "./isolation.ts";
+import type { IsolationLevel } from "./evaluation/isolation.ts";
 import type { LogLevel } from "./log.ts";
 
 export const ROLES = ["api", "scheduler", "worker", "remediator", "all", "migrate"] as const;

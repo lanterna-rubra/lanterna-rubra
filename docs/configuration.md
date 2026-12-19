@@ -229,6 +229,11 @@ Recipes page says of each which package it came from and at which version.
   recipe of your own with the id of a package's recipe replaces it, and `lr validate` says so.
 - **A name must be a dependency.** A package that is named and is not in `package.json`, is
   not installed, or has no `recipes/` fails the build, and the catalog in use stays.
+- **A package is held to the versions it was written for.** One that says it works with other
+  versions of the recipe SDK than your installation's fails the build before any of its
+  recipes is loaded; the error says whether to look for a newer version of the package or an
+  older one. After upgrading the server, `bun update` the packages. One that says nothing is
+  loaded as it is, and `lr validate` remarks on it.
 - **The server needs the registry.** It installs from the registry the lockfile points to;
   `NPM_CONFIG_REGISTRY` and the proxy variables of the server's environment are passed on.
 - **It is somebody else's code.** A package's recipes run in your workers, at the
@@ -236,7 +241,9 @@ Recipes page says of each which package it came from and at which version.
   changes to your repositories. Read what you name, as you would any dependency.
 
 `lr validate` and `lr run` read the same packages from the control repo's `node_modules`, so
-run `bun install` there first.
+run `bun install` there first. `lr validate` refuses what a build would refuse, and also
+checks that every template a package's fix renders is there — in the package, or among your
+own.
 
 ### Writing a package of recipes
 
@@ -253,7 +260,9 @@ Valid. 1 recipe in the package @your-scope/recipes-node@0.1.0.
 ```
 
 `lr init --package` writes a `package.json` that says what the directory is —
-`"lanterna-rubra": { "kind": "recipes" }` — and that publishes `recipes/` and `templates/`.
+`"lanterna-rubra": { "kind": "recipes" }` — that publishes `recipes/` and `templates/`, and
+that says which versions of the recipe SDK the package works with: a peer dependency on
+`@lanterna-rubra/sdk`.
 From there `lr` works as in a control repo: `lr recipe new` scaffolds a recipe, `lr test` runs
 the tests, `lr run --repo <checkout>` evaluates a repository with the package's recipes, and
 `lr fix` shows what a recipe's fix would change.
@@ -271,6 +280,11 @@ Two things to keep in mind when writing for others:
   `node-changelog.md.hbs` — as the scaffold does.
 - **A version is a promise.** A change that can turn a passing repository into a failing one is
   a major version of the recipe, and of the package: whoever updates should have to decide to.
+- **Say which versions of the SDK you tested with.** An installation at a version your peer
+  dependency leaves out refuses the package — which is the point: it is told to look for
+  another version of yours, and does not find out from a recipe that fails at night. Widen
+  the range (`">=0.4.0 <0.6.0"`) when you have run your tests against the newer SDK, and
+  publish. `lr validate` warns when the range leaves out the `lr` you run it with.
 
 Publish it as any npm package. `lr` does not publish.
 

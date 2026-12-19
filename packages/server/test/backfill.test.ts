@@ -13,8 +13,8 @@ import { rm } from "node:fs/promises";
 import { calendarDay, MemoryProvider } from "@lanterna-rubra/core";
 import { sql } from "kysely";
 
-import { backfillHistory } from "../src/backfill.ts";
 import { silentLogger } from "../src/log.ts";
+import { backfillHistory } from "../src/run/backfill.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
 
 const recipe = (id: string, severity: string, file: string, extra = "") => `apiVersion: lanterna-rubra/v1

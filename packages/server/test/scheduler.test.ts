@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { MemoryProvider } from "@lanterna-rubra/core";
 import { createRun } from "@lanterna-rubra/store";
 
-import { lastDue, Scheduler } from "../src/scheduler.ts";
+import { lastDue, Scheduler } from "../src/run/scheduler.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
 
 const RECIPE = `apiVersion: lanterna-rubra/v1

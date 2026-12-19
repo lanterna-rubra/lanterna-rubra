@@ -12,7 +12,7 @@ import {
 import { type Expression, type Selectable, sql, type SqlBool } from "kysely";
 import type { z } from "zod";
 
-import { SCHEDULER_LEASE } from "../scheduler.ts";
+import { SCHEDULER_LEASE } from "../run/scheduler.ts";
 import { ENGINE_VERSION } from "../version.ts";
 import { badgeRoutes } from "./badge.ts";
 import {

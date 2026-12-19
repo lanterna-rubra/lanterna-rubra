@@ -38,6 +38,8 @@ export interface CatalogIssue {
     | "shadows_standard"
     | "shadows_package"
     | "package_unavailable"
+    | "package_incompatible"
+    | "package_engine_unstated"
     | "duplicate_template";
   message: string;
   file?: string;
@@ -57,6 +59,8 @@ export interface CatalogPackage {
   version: string;
   /** The directory the package is installed in. It is laid out like a control repo: `recipes/`, `templates/`. */
   root: string;
+  /** The versions of the recipe SDK the package says it works with, as it states them. */
+  sdk?: string;
 }
 
 export interface LoadCatalogOptions {
@@ -190,14 +194,62 @@ async function fileNames(directory: string): Promise<string[]> {
 /** The names a control repo may give in `catalog.packages`: those of the npm registry. */
 export const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
 
+/** The package recipes are written against. A package of recipes says which versions of it, as a peer dependency. */
+export const SDK_PACKAGE = "@lanterna-rubra/sdk";
+
+/**
+ * The versions of the recipe SDK a package says it works with — a range, as npm writes one — if
+ * it says. What names no version (`latest`, `workspace:*`, a slip of the hand) says nothing: the
+ * runtime reads such text as "any version", and a check that anything passes is no check.
+ */
+export function statedSdk(manifest: Record<string, unknown> | undefined): string | undefined {
+  const peers = manifest?.peerDependencies;
+  const stated = typeof peers === "object" && peers !== null ? (peers as Record<string, unknown>)[SDK_PACKAGE] : undefined;
+  if (typeof stated !== "string") return undefined;
+  const range = stated.trim();
+  return /\d/.test(range) || range === "*" ? range : undefined;
+}
+
+/** The release a version is, or leads to: `0.4.0-rc.1` and `0.4.0+build` are both `0.4.0`. */
+export function releaseOf(version: string): string {
+  const marks = [version.indexOf("-"), version.indexOf("+")].filter((at) => at >= 0);
+  return marks.length === 0 ? version : version.slice(0, Math.min(...marks));
+}
+
+/**
+ * Whether a package that states `range` works with the engine at `version`. A version before a
+ * release — `0.4.0-rc.1` — counts as the release it leads to.
+ */
+export function sdkIncludes(range: string, version: string): boolean {
+  return Bun.semver.satisfies(releaseOf(version), range);
+}
+
+/**
+ * Which way to look for a version of a package that works with the engine: `newer` when the
+ * engine is past every version the package names, `older` when it is before every one of them.
+ */
+function whereToLook(range: string, version: string): "newer" | "older" | undefined {
+  const named = [...range.matchAll(/(\d+)(?:\.(\d+))?(?:\.(\d+))?/g)].map((match) => `${match[1]}.${match[2] ?? 0}.${match[3] ?? 0}`);
+  if (named.length === 0) return undefined;
+  const engine = releaseOf(version);
+  if (named.every((one) => Bun.semver.order(engine, one) > 0)) return "newer";
+  if (named.every((one) => Bun.semver.order(engine, one) < 0)) return "older";
+  return undefined;
+}
+
 /**
  * Find the packages a control repo names, where its dependencies are installed. A package
  * must be a dependency in the control repo's `package.json`, be installed, and have recipes:
  * a name that is none of these is a mistake, and is reported as one.
+ *
+ * With `engine`, the version of the engine that will run the recipes, a package that says it
+ * was written for other versions of the recipe SDK is refused; one that says nothing is let
+ * in with a warning.
  */
 export async function resolveCatalogPackages(
   root: string,
   names: readonly string[],
+  options: { engine?: string } = {},
 ): Promise<{ packages: CatalogPackage[]; issues: CatalogIssue[] }> {
   const packages: CatalogPackage[] = [];
   const issues: CatalogIssue[] = [];
@@ -243,7 +295,33 @@ export async function resolveCatalogPackages(
       unavailable(`"${name}" has no recipes: a package of recipes keeps them under recipes/, as a control repo does.`);
       continue;
     }
-    packages.push({ name, version: installed.version, root: directory });
+    const sdk = statedSdk(installed);
+    if (options.engine !== undefined) {
+      if (sdk === undefined) {
+        issues.push({
+          severity: "warning",
+          code: "package_engine_unstated",
+          file: "lanterna-rubra.yml",
+          message: `catalog.packages: "${name}" does not say which versions of the recipe SDK it works with (peerDependencies["${SDK_PACKAGE}"] in its package.json), so that is not checked.`,
+        });
+      } else if (!sdkIncludes(sdk, options.engine)) {
+        const where = whereToLook(sdk, options.engine);
+        const advice =
+          where === "newer"
+            ? `Look for a newer version of "${name}", one that names ${options.engine}: bun update ${name}.`
+            : where === "older"
+              ? `Look for an older version of "${name}", one that names ${options.engine} — or upgrade this installation.`
+              : `Look for a version of "${name}" that names ${options.engine}.`;
+        issues.push({
+          severity: "error",
+          code: "package_incompatible",
+          file: "lanterna-rubra.yml",
+          message: `catalog.packages: "${name}" ${installed.version} was written for ${SDK_PACKAGE} ${sdk}, and this is ${options.engine}. ${advice}`,
+        });
+        continue;
+      }
+    }
+    packages.push({ name, version: installed.version, root: directory, ...(sdk === undefined ? {} : { sdk }) });
   }
   return { packages, issues };
 }

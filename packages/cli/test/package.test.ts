@@ -4,9 +4,10 @@
  * with, and then named by a control repo — the whole way from one to the other.
  */
 import { describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { VERSION } from "../src/version.ts";
 import { controlRepo, linkSdk, lr, tempDir, write } from "./helpers.ts";
 
 const NAME = "@acme/recipes-node";
@@ -220,5 +221,63 @@ describe("from a package to the control repo that names it", () => {
     expect(fix.code, fix.stderr).toBe(0);
     expect(fix.stdout).toContain("+++ b/CHANGELOG.md");
     expect(fix.stdout).toContain("+# Changelog");
+
+    // The package says which versions of the recipe SDK it works with, and this one is among them.
+    const stated = manifest(installed).peerDependencies as Record<string, string>;
+    expect(stated["@lanterna-rubra/sdk"]).toBe(`^${VERSION}`);
+
+    // A template the package's fix renders and the package did not bring: found here, where the
+    // package is named, and not on the first night a fix is asked for.
+    const templates = readdirSync(join(installed, "templates"));
+    expect(templates.length).toBe(1);
+    const template = templates[0] as string;
+    const kept = readFileSync(join(installed, "templates", template), "utf8");
+    rmSync(join(installed, "templates", template));
+    const missing = await lr(["validate"], root);
+    expect(missing.code).toBe(1);
+    expect(missing.stderr + missing.stdout).toContain(
+      `${NAME}/recipes/node-changelog-exists/recipe.yml: the fix renders template "${template}", which is in neither the templates/ of the package ${NAME} nor those of this control repo`,
+    );
+    // The control repo's own template of that name serves the package's fix, as it does on the server.
+    write(root, { [`templates/${template}`]: kept });
+    expect((await lr(["validate"], root)).code).toBe(0);
+
+    // A package written for another version of the recipe SDK is refused here as it is by a build.
+    setManifest(installed, (data) => {
+      data.peerDependencies = { "@lanterna-rubra/sdk": "^99.0.0" };
+    });
+    const other = await lr(["validate"], root);
+    expect(other.code).toBe(1);
+    expect(other.stderr + other.stdout).toContain(
+      `catalog.packages: "${NAME}" 0.1.0 was written for @lanterna-rubra/sdk ^99.0.0, and this is ${VERSION}. Look for an older version of "${NAME}", one that names ${VERSION} — or upgrade this installation.`,
+    );
+    // One that says nothing is remarked on, and let in.
+    setManifest(installed, (data) => {
+      delete data.peerDependencies;
+    });
+    const unstated = await lr(["validate"], root);
+    expect(unstated.code).toBe(0);
+    expect(unstated.stderr + unstated.stdout).toContain(`"${NAME}" does not say which versions of the recipe SDK it works with`);
+  }, 90_000);
+
+  test("lr validate, in a package, remarks on a statement of SDK versions that is missing or leaves this lr out", async () => {
+    const pack = await newPackage();
+    expect((await lr(["validate"], pack)).code).toBe(0);
+    setManifest(pack, (data) => {
+      data.peerDependencies = { "@lanterna-rubra/sdk": "^99.0.0" };
+    });
+    const other = await lr(["validate"], pack);
+    expect(other.code).toBe(0);
+    expect(other.stderr + other.stdout).toContain(
+      `warning  package.json: the package says it works with @lanterna-rubra/sdk ^99.0.0, which leaves out this lr (${VERSION}): an installation at this version would refuse it`,
+    );
+    setManifest(pack, (data) => {
+      delete data.peerDependencies;
+    });
+    const unstated = await lr(["validate"], pack);
+    expect(unstated.code).toBe(0);
+    expect(unstated.stderr + unstated.stdout).toContain(
+      `warning  package.json: "peerDependencies" does not name @lanterna-rubra/sdk: say which versions of the recipe SDK the package works with, for example "^${VERSION}"`,
+    );
   }, 90_000);
 });

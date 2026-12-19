@@ -39,7 +39,7 @@ bun run check          # everything CI checks: type-check, formatting, tests
 | `packages/cli` | `lr`. |
 | `packages/provider-github` | The GitHub provider, and a stand-in for the GitHub API that the tests run against. |
 | `packages/store` | The PostgreSQL schema and everything that reads or writes it. |
-| `packages/server` | `lanterna-rubra`: scheduler, workers, sandbox, remediator, REST API. |
+| `packages/server` | `lanterna-rubra`: scheduler, workers, sandbox, remediator, REST API. Its source is in folders by subject — `catalog`, `run`, `evaluation`, `remediation`, `api` — and what starts the process is at the root. |
 | `packages/ui` | The web UI, compiled into the server. |
 | `deploy/compose` | Docker Compose deployments. |
 | `deploy/kubernetes` | The deployment by roles as Kubernetes manifests. |
@@ -91,7 +91,9 @@ builds and starts both on every change.
 
 What a build is made from is named exactly: the base images of the `Dockerfile` by digest
 beside their tag, and every action of the workflows by commit, with its version in a comment.
-To move one, change both — the digest of an image is
+Dependabot proposes the newer ones each week (`.github/dependabot.yml`). When it moves Bun in
+the `Dockerfile`, move it in both workflows in the same pull request: a test fails until the
+three agree. To move one by hand, change both — the digest of an image is
 `docker buildx imagetools inspect <image>:<tag> --format '{{.Manifest.Digest}}'`, and the commit
 of an action is the one its release tag points at.
 

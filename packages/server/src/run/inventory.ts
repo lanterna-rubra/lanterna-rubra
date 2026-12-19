@@ -12,7 +12,7 @@ import {
 } from "@lanterna-rubra/core";
 import { completeInventory, failInventory, type RepositoryUpsert, saveDirectory, upsertRepositories } from "@lanterna-rubra/store";
 
-import type { ConnectionRef, CoreDeps } from "./deps.ts";
+import type { ConnectionRef, CoreDeps } from "../deps.ts";
 
 export interface InventoryResult {
   connectionId: string;

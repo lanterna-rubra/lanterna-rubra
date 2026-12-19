@@ -78,14 +78,11 @@ export function secretMask(values: Iterable<string>): Mask {
   const forms = new Set<string>();
   for (const value of values) {
     if (value === "") continue;
-    const base64 = Buffer.from(value, "utf8").toString("base64");
-    for (const form of [
-      value,
-      base64,
-      base64.replace(/=+$/, ""),
-      Buffer.from(value, "utf8").toString("base64url"),
-      encodeURIComponent(value),
-    ]) {
+    const bytes = Buffer.from(value, "utf8");
+    const base64 = bytes.toString("base64");
+    // Base64 pads to a multiple of four with one `=` or two, by the number of bytes.
+    const padding = (3 - (bytes.length % 3)) % 3;
+    for (const form of [value, base64, base64.slice(0, base64.length - padding), bytes.toString("base64url"), encodeURIComponent(value)]) {
       forms.add(form);
     }
   }

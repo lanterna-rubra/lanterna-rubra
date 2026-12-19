@@ -182,10 +182,26 @@ describe("keeping a secret out of what is reported", () => {
     expect(mask(`a ${TOKEN} b ${base64} c ${encodeURIComponent(TOKEN)} d ${OTHER}`)).toBe(
       "a [REDACTED] b [REDACTED] c [REDACTED] d [REDACTED]",
     );
-    expect(mask(`${base64.replace(/=+$/, "")}!`)).toBe("[REDACTED]!");
     expect(mask("nothing of the kind")).toBe("nothing of the kind");
     expect(secretMask([])("left as it is")).toBe("left as it is");
     expect(secretMask([""])("left as it is")).toBe("left as it is");
+  });
+
+  test("the mask removes base64 without its padding, whatever the padding was", () => {
+    // Values of three, four and five bytes end in no `=`, in two and in one.
+    for (const [value, padding] of [
+      ["abcdefghi", ""],
+      ["abcdefghij", "=="],
+      ["abcdefghijk", "="],
+    ] as const) {
+      const base64 = Buffer.from(value).toString("base64");
+      expect(base64.endsWith(padding) && !base64.endsWith(`${padding}=`)).toBe(true);
+      const bare = base64.slice(0, base64.length - padding.length);
+      const mask = secretMask([value]);
+      expect(mask(`x${base64}x`)).toBe("x[REDACTED]x");
+      expect(mask(`x${bare}x`)).toBe("x[REDACTED]x");
+      expect(mask(`x${bare}`)).toBe("x[REDACTED]");
+    }
   });
 
   test("a value that contains another is removed whole", () => {

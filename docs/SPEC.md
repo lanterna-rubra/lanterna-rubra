@@ -2074,6 +2074,10 @@ installation from recipes, not recipes from each other.
 | Attestations | Statements signed with the identity of the release workflow and kept by GitHub — for the image, in the registry beside it as well: that each file of the release, the image and the chart were built by that workflow from the release's commit, and that the image contains what the bill of materials lists. |
 | Provenance of the npm packages | As the registry records it for a package published by a trusted workflow. |
 
+The executable carries its code compiled to bytecode, so that a process parses nothing when it
+starts: about half the time to start, for some megabytes of size. It counts most for the
+recipe process, of which one is started for every job.
+
 The build itself names what it is made from exactly: the base images by digest, and every
 action of the workflows by commit. Dependabot proposes the newer ones each week, as pull
 requests that CI checks like any other. The version of Bun is named in the `Dockerfile` and in
@@ -2329,7 +2333,10 @@ this version, not a defect.
 
 - On Linux the sandbox does not stop a recipe from forking copies of itself. The copies are as
   confined as the original, and the time and memory limits apply to all of them together.
-- The memory limit is enforced by sampling; a recipe can exceed it briefly.
+- The memory limit is enforced by sampling; a recipe can exceed it briefly. The worker reads
+  what a recipe process and its children hold from the kernel's process table on Linux, and
+  from `ps` elsewhere. A worker that can measure neither way says at start that the limit is
+  not enforced.
 - What a recipe process is kept from at the `process` level depends on the kernel. Closing the
   server's environment and memory needs Linux; giving up the file system needs Landlock, which
   a kernel older than 5.13 lacks and which a kernel or a container's system-call filter can

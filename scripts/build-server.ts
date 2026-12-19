@@ -31,11 +31,24 @@ export function outputPath(target: string): string {
 
 async function build(target: string): Promise<string> {
   const outfile = outputPath(target);
-  const child = Bun.spawn([process.execPath, "build", "--compile", "--minify-syntax", `--target=${target}`, entry, "--outfile", outfile], {
-    cwd: root,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  // Bytecode is compiled here and carried in the executable, so that a start parses nothing:
+  // a process starts in about half the time, and a recipe process is started for every job.
+  // The format is named because bytecode alone means CommonJS, which has no top-level await.
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "build",
+      "--compile",
+      "--bytecode",
+      "--format=esm",
+      "--minify-syntax",
+      `--target=${target}`,
+      entry,
+      "--outfile",
+      outfile,
+    ],
+    { cwd: root, stdout: "pipe", stderr: "pipe" },
+  );
   const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   if (code !== 0) throw new Error(`Building ${target} failed:\n${stdout}${stderr}`);
   return outfile;

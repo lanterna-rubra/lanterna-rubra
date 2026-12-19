@@ -39,7 +39,7 @@ export default defineRecipe({
   title: "Default branch is called main",
   description: "One name for the default branch means scripts and documentation work everywhere.",
   severity: "low",
-  category: "hygiene",
+  category: "conventions",
   tags: ["git"],
   docsUrl: "https://example.com/standards/branch-naming",
 
@@ -393,7 +393,7 @@ metadata:
   title: package.json declares the Node version it needs
   description: Tools warn about an unsupported Node.js version only if the package says which it supports.
   severity: low            # low | medium | high | critical
-  category: hygiene        # optional, as are tags and docsUrl
+  category: conventions    # optional, as are tags and docsUrl
 spec:
   appliesTo:
     fileExists: package.json

@@ -100,7 +100,7 @@ export function SignIn() {
           </Show>
         </Async>
       </main>
-      <p class="sign-in-foot">Repository hygiene, by the recipes of your own control repo.</p>
+      <p class="sign-in-foot">Repository standards, by the recipes of your own control repo.</p>
     </div>
   );
 }

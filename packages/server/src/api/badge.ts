@@ -24,7 +24,7 @@ const GRADES: Record<string, { fill: string; ink: string }> = {
   F: { fill: "#0e3d7e", ink: "#ffffff" },
 };
 const UNSCORED = { fill: "#6b7280", ink: "#ffffff" };
-const LABEL = "hygiene";
+const LABEL = "standards";
 
 /** Roughly how wide a text is at 11 px in a sans-serif face; the picture then holds the text to it. */
 const widthOf = (text: string) =>

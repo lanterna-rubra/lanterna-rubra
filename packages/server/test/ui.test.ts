@@ -391,7 +391,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
     await until(`document.querySelector(".badge-preview")?.naturalWidth > 0`, "the badge, loaded");
     const readme = await text(".secret code");
     expect(readme).toMatch(
-      new RegExp(`^\\[!\\[hygiene\\]\\(${estate.url}/badges/[0-9a-f]{32}\\.svg\\)\\]\\(${estate.url}/repositories/\\d+\\)$`),
+      new RegExp(`^\\[!\\[standards\\]\\(${estate.url}/badges/[0-9a-f]{32}\\.svg\\)\\]\\(${estate.url}/repositories/\\d+\\)$`),
     );
     const served = await fetch(/\((http[^)]+\.svg)\)/.exec(readme)?.[1] as string);
     expect(await served.text()).toContain(">D · 55</text>");

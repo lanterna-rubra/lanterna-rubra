@@ -10,7 +10,7 @@ export default defineRecipe({
     "Large files make every clone and every CI run slower, forever: Git keeps each version. " +
     "Build output belongs in an artifact store and large assets in Git LFS.",
   severity: "low",
-  category: "hygiene",
+  category: "contents",
   params: z.object({
     maxSizeMb: z.number().positive().default(5).describe("Largest file size allowed, in megabytes."),
   }),

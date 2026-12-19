@@ -142,7 +142,7 @@ metadata:
     An .editorconfig makes every editor agree on indentation and line endings, so that
     diffs show changes and not reformatting.
   severity: low
-  category: hygiene
+  category: conventions
 spec:
   check:
     allOf:

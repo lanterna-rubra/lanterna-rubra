@@ -227,7 +227,7 @@ function Shell() {
             </Async>
           </main>
           <footer class="bottom">
-            <p class="muted">Lanterna Rubra — repository hygiene, by the recipes of your own control repo.</p>
+            <p class="muted">Lanterna Rubra — repository standards, by the recipes of your own control repo.</p>
           </footer>
         </div>
       </div>

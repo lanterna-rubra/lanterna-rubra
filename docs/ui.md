@@ -115,7 +115,7 @@ beside a grade means it is held at C because a critical recipe fails
 
 A README can show its repository's grade:
 
-![hygiene: B · 84](assets/badge-example.svg)
+![standards: B · 84](assets/badge-example.svg)
 
 Badges are off until the installation sets `LR_BADGES=true`. Then the page of every repository
 has a **Badge** section with the picture and the line of Markdown to paste into the README.

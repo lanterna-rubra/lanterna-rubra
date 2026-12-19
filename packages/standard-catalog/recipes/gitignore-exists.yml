@@ -8,7 +8,7 @@ metadata:
     A .gitignore keeps build output, dependencies, editor files and local secrets out of
     version control.
   severity: low
-  category: hygiene
+  category: contents
 spec:
   check:
     fileExists: .gitignore

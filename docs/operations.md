@@ -295,12 +295,11 @@ With the manifests, the same `env` entry on the `worker` Deployment; with Docker
 The engine reads no secret store itself: where yours is one, let the platform fill the
 variable from it.
 
-What a secret is worth to a recipe that was made hostile depends on the
-[isolation level](#isolation-levels). At `process`, recipe code that goes around the engine
-runs as the worker's user and can read the worker's environment. At `sandbox` it cannot — but
-the recipes of one repository share a process, and one of them can be handed what another
-declares. Give the workers only secrets you would give the catalog as a whole, scoped to
-reading.
+What a secret is worth to a recipe that was made hostile: on Linux, recipe code cannot read
+the worker's environment, at either [isolation level](#isolation-levels) — but the recipes of
+one repository share a process, and one of them can be handed what another declares. And at
+`process` it can send what it was handed over the network. Give the workers only secrets you
+would give the catalog as a whole, scoped to reading.
 
 ## Remediation
 
@@ -380,18 +379,38 @@ What differs is what the operating system lets that process do besides.
 | | `process` | `sandbox` |
 |---|---|---|
 | Open network connections | **yes** | no |
-| Read files outside the recipe protocol | **whatever the worker's user can read** | system libraries and the executable only |
-| Write files | **wherever the worker's user can write** | nowhere |
-| Start other programs | **yes** | no |
+| Read the server's environment or memory | no, on Linux | no |
+| Read files outside the recipe protocol | no, on Linux with Landlock | system libraries and the executable only |
+| Write files | no, on Linux with Landlock | nowhere |
+| Start other programs | no, on Linux with Landlock | no |
 
 **`process` is the default,** and what it assumes is that recipes are your organization's own
-code, reviewed like the rest of it — as a CI pipeline is. The separate process keeps
-credentials out of a recipe's reach by accident, bounds its time and memory, and keeps a crash
-to itself. **It is not a security boundary:** a hostile recipe, a dependency of one that was
-tampered with, or a recipe tricked by a hostile repository can open connections and read what
-the worker's operating-system user can read. What that is depends on the deployment: a
-`worker` container in `compose.roles.yml` holds no key, only tokens that read one repository
-for an hour; an `all` container holds the App's key, in a file its user can read.
+code, reviewed like the rest of it — as a CI pipeline is. The separate process bounds a
+recipe's time and memory and keeps a crash to itself, and it keeps credentials out of a
+recipe's reach — on Linux, which is where the image runs, also from recipe code that goes
+looking for them:
+
+- every server process closes itself, at start, to the other processes of its user: none can
+  read its environment or its memory;
+- the recipe process gives up the file system before it is handed a recipe: it can open no
+  file — a key given as a file among them — and start no program.
+
+Both are done by the processes themselves, need no privilege, and work in a pod as it is. The
+second needs a kernel with Landlock: Linux 5.13 or later, with Landlock switched on, which the
+common distributions do. A worker says at start which holds:
+
+```json
+{"level":"info","message":"recipe processes open no file, start no program, and are closed to each other","files":"landlock 4","memory":"not dumpable"}
+```
+
+Where the kernel lets a recipe process do less, that line is a warning that says what recipe
+processes can read, and the worker goes on. Look for it once on each kind of node.
+
+**What `process` does not confine is the network.** A hostile recipe, a dependency of one
+that was tampered with, or a recipe tricked by a hostile repository can open connections —
+and so send what it was handed, the repository it evaluates and the secrets it declares,
+wherever the worker's network lets it. Restrict what the workers can reach in your network,
+or use `sandbox`.
 
 **`sandbox`** is for installations that want more: `LR_ISOLATION=sandbox`. It uses the
 operating system's own mechanism: `sandbox-exec` on macOS, and

@@ -300,7 +300,7 @@ flowchart LR
 | Validation | Zod, for recipe parameters, configuration files and API payloads. |
 | Provider client | A thin typed client over `fetch`. Rate-limit state is shared across processes through the database. |
 | Web UI | SolidJS, bundled by Bun, embedded in the server executable and served from memory. |
-| Recipe isolation | A separate process without credentials. Optionally the operating system's sandbox: bubblewrap on Linux, `sandbox-exec` on macOS. |
+| Recipe isolation | A separate process without credentials, which on Linux gives up the file system before it is handed a recipe. Optionally the operating system's sandbox: bubblewrap on Linux, `sandbox-exec` on macOS. |
 
 ---
 
@@ -614,6 +614,18 @@ repo and never by itself. A package that is installed and not named contributes 
 The build fails, and the catalog in use stays, when a named package is not a dependency, is not
 installed, or has no recipes.
 
+**The engine a package was written for.** A package says which versions of the recipe SDK it
+works with as a peer dependency on `@lanterna-rubra/sdk` in its `package.json` — a range, as
+npm writes one. The recipe SDK and the engine have one version.
+
+| The package's statement | |
+|---|---|
+| includes the installation's version | The package is loaded. |
+| leaves it out | The build fails before any recipe of the package is loaded. The error names the package, its version, its statement and the installation's version, and says whether a newer or an older version of the package is the one to look for. |
+| is absent, or names no version (`latest`, `workspace:*`) | The package is loaded, unchecked. `lr validate` reports it as a warning. |
+
+A version on the way to a release — `0.4.0-rc.1` — is held to what the release will be.
+
 **One set of ids.**
 
 | The same id in | |
@@ -651,10 +663,10 @@ In a package of recipes:
 
 | Command | What it does there |
 |---|---|
-| `lr init --package [--name <name>]` | Creates one: a `package.json` with the statement, a name and a version, `files` that publish `recipes/` and `templates/`, and one worked example. |
+| `lr init --package [--name <name>]` | Creates one: a `package.json` with the statement, a name and a version, `files` that publish `recipes/` and `templates/`, the versions of the recipe SDK it works with — those compatible with the `lr` that made it — and one worked example. |
 | `lr recipe new` | Scaffolds a recipe as in a control repo, and writes to no policy. |
 | `lr test` | Runs the recipes' tests. |
-| `lr validate` | Checks the recipes as in a control repo, the templates their fixes render, and the package: a name it can be published under, a version, at least one recipe, `files` that leaves out neither `recipes/` nor a `templates/` that exists, and no recipe id or template name that the standard catalog has. `policies/` or `exemptions/` in a package are reported as a warning and not read. |
+| `lr validate` | Checks the recipes as in a control repo, the templates their fixes render, and the package: a name it can be published under, a version, at least one recipe, `files` that leaves out neither `recipes/` nor a `templates/` that exists, and no recipe id or template name that the standard catalog has. A statement of SDK versions that is missing, or that leaves out this `lr`, is reported as a warning; so are `policies/` or `exemptions/`, which are not read. |
 | `lr run`, `lr fix` | Evaluate a checkout with the package's own recipes, each enforced, and with no others unless `--recipe` or `--all-recipes` asks for them. |
 | `lr policy new` | Refused: it needs a control repo. |
 
@@ -1594,7 +1606,7 @@ and it is a client of a server's API. It works in a control repo, found by its
 | `lr run [--repo <path\|url>]` | Evaluate a checkout, or a repository at GitHub, under the control repo's policies and exemptions, and score it. |
 | `lr fix --recipe <id> [--apply]` | Show the verified fix as a diff; write it with `--apply` — checkouts only. |
 | `lr test [id]…` | Run recipe tests. |
-| `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults, templates, policies and exemptions. Reports every problem at once. |
+| `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults, policies and exemptions; the packages the control repo names, as a build would; and that every template a fix renders exists — for the control repo's own recipes and for those of the packages it names. Reports every problem at once. |
 | `lr server status \| run \| rescan \| results` | What a server is doing; ask it for a run or a rescan; a repository's results as the server has them. |
 | `lr server fix \| fixes` | Ask a server for a fix, or only its change; list fixes and what became of them. |
 | `lr server remediation [status\|pause\|resume]` | What a server may write and why not, what the next nightly run would open, and the switch that stops every write. |
@@ -1947,7 +1959,7 @@ never done twice.
 |---|---|
 | A hostile repository: content crafted to attack whatever reads it | Content is unpacked by the engine's own reader, which never writes outside the target directory and drops links that point outside it. Recipes read content only through the context, which refuses absolute paths, `..`, `.git/` and outward links. Size limits bound archives and files. |
 | A buggy recipe | It runs in a separate process with no credentials and an empty environment, under time and memory limits. Its output is validated, cut to size and redacted. A crash is its own. |
-| A recipe made hostile: a dependency that was tampered with, or content that exploits a bug in a recipe | At every level it finds no credential in its process. At the `sandbox` level the operating system also denies it the network, the file system and other programs. At the default level, `process`, it can open connections and read what the worker's user can read (§12.3). |
+| A recipe made hostile: a dependency that was tampered with, or content that exploits a bug in a recipe | At every level it finds no credential in its process. At the `sandbox` level the operating system also denies it the network, the file system and other programs. At the default level, `process`, it can open connections; on Linux it can read no file and nothing of the server's, and elsewhere it can read what the worker's user can read (§12.3). |
 | A recipe sending repository content elsewhere | `ctx.http` requests are made by the worker, only to hosts the recipe's manifest declares; the manifest is reviewed in the control repo. Code that goes around `ctx.http` is stopped at the `sandbox` level only. |
 | A fix smuggling in an unwanted change | The change set is verified on the trusted side, bounded in files and size, refused on forbidden paths and workflow files, delivered as a pull request that people review, on the exact commit it was verified on. |
 | Text from a recipe abusing a pull request | Mentions and issue-closing keywords are made inert before anything is posted. |
@@ -1996,22 +2008,41 @@ for the job and ends with it. At every level:
 - the worker enforces the time and memory limits;
 - what a recipe returns is validated, cut to size and scanned for secrets.
 
-What the operating system lets that process do besides is the **isolation level**, set per
-worker with `LR_ISOLATION`:
+**What the processes do to themselves, on Linux.** The recipe process runs as the worker's
+operating-system user. Two things keep what that user holds from recipe code, at either level,
+with no privilege and no program besides the server:
+
+- **Every server process closes itself to the other processes of its user** when it starts.
+  From then on none of them — a recipe process least of all — can read its environment or its
+  memory, or attach to it. This is what keeps the database address, a provider key and the
+  secrets for recipes where they are. The recipe process does the same, so that the recipe
+  processes of different jobs are closed to each other.
+- **The recipe process gives up the file system** before it is handed a recipe, with Landlock
+  (Linux 5.13 and later): it and whatever it starts can open, create, remove or execute no
+  file. It needs none: its code is loaded, and what a recipe reads arrives over the pipe.
+
+Neither can be undone by the process that did it. A kernel that lets a process do neither is
+not an error: the worker says at start what its recipe processes can reach, as a warning, and
+goes on. On other systems nothing of this is done.
+
+What the operating system lets the recipe process do besides is the **isolation level**, set
+per worker with `LR_ISOLATION`:
 
 | | `process` (default) | `sandbox` |
 |---|---|---|
 | Open network connections | yes | **no** |
-| Read files outside the recipe protocol | whatever the worker's user can read | **system libraries and the executable only** |
-| Write files | wherever the worker's user can write | **nowhere** |
-| Start other programs | yes | **no** |
+| Read the server's environment or memory | on Linux: **no** · elsewhere: yes | **no** |
+| Read files outside the recipe protocol | on Linux with Landlock: **no** · elsewhere: whatever the worker's user can read | **system libraries and the executable only** |
+| Write files | on Linux with Landlock: **no** · elsewhere: wherever the worker's user can write | **nowhere** |
+| Start other programs | on Linux with Landlock: **no** · elsewhere: yes | **no** |
+| See or signal other processes | yes | **no** |
 
-- **`process`** is the ordinary level. It keeps credentials out of a recipe's reach, bounds its
-  time and memory and keeps a crash to itself. **It is not a security boundary:** code in the
-  recipe process that sets out to can open connections and read what the worker's
-  operating-system user can read. What that is depends on the deployment (§13.1): a `worker`
-  process holds no key, only tokens that read one repository for an hour; an `all` process
-  holds the App's key.
+- **`process`** is the ordinary level. It keeps credentials out of a recipe's reach — on Linux
+  also from code that goes around `ctx` to look for them, in one `all` process as much as in
+  a worker — bounds its time and memory and keeps a crash to itself. **It does not confine
+  the network:** code in the recipe process that sets out to can open connections, and so
+  send what it was handed — the repository it is evaluating, a secret it declared — anywhere
+  the worker's network lets it.
 - **`sandbox`** is the hardening, for installations that want the operating system to confine
   recipe code as well: bubblewrap on Linux — new namespaces, no network, a read-only view of
   the system libraries and the executable, no capabilities — and `sandbox-exec` on macOS.
@@ -2044,7 +2075,10 @@ installation from recipes, not recipes from each other.
 | Provenance of the npm packages | As the registry records it for a package published by a trusted workflow. |
 
 The build itself names what it is made from exactly: the base images by digest, and every
-action of the workflows by commit.
+action of the workflows by commit. Dependabot proposes the newer ones each week, as pull
+requests that CI checks like any other. The version of Bun is named in the `Dockerfile` and in
+both workflows; a test holds the three together, so that a pull request that moves one of
+them alone fails and says where the others are.
 
 Two Compose deployments are provided:
 
@@ -2296,15 +2330,23 @@ this version, not a defect.
 - On Linux the sandbox does not stop a recipe from forking copies of itself. The copies are as
   confined as the original, and the time and memory limits apply to all of them together.
 - The memory limit is enforced by sampling; a recipe can exceed it briefly.
-- At the default level, `process`, the recipe process runs as the worker's operating-system
-  user. In a single `all` process that user can read the App's private key.
+- What a recipe process is kept from at the `process` level depends on the kernel. Closing the
+  server's environment and memory needs Linux; giving up the file system needs Landlock, which
+  a kernel older than 5.13 lacks and which a kernel or a container's system-call filter can
+  leave switched off. Where either is missing the worker warns at start, and the recipe
+  process can read what the worker's user can read — in a single `all` process, a key given
+  as a file. Nothing makes a worker refuse to start for it.
+- At the `process` level the recipe process can open network connections, on every system.
+- The calls to the kernel are made through the runtime's foreign-function interface, which its
+  authors call experimental. They are made once per process, at start; a failure there is
+  the warning above, and never a recipe that does not run.
 - The `sandbox` level inside a container usually needs a change to the container's security
   settings, and that combination has not been validated by the project.
 - A recipe reaches other systems through `ctx.http` only: HTTP and HTTPS, to declared hosts,
   without following redirects.
-- A secret for recipes is as confined as the recipe process is. At the `process` level that
-  process runs as the worker's user, and code that goes around `ctx` can read the worker's
-  environment, secrets included, whatever it declared.
+- A secret for recipes is as confined as the recipe process is. Off Linux, at the `process`
+  level, code that goes around `ctx` can read the worker's environment, secrets included,
+  whatever it declared.
 - The recipes of one job share a recipe process, at either level. A recipe that was made
   hostile can ask the worker in the name of another recipe of its job, and so be handed what
   that one declares. What the workers are given is therefore given to the catalog: a
@@ -2358,11 +2400,13 @@ this version, not a defect.
 
 - Every recipe of a named package enters the catalog; a part of a package cannot be named.
 - Ids are not qualified by their package. Two packages that use one id cannot both be named.
-- A package does not say which version of the engine it was written for. One that does not
-  suit the installed version fails as any recipe that does not load.
-- Validation checks that the templates a fix renders exist for the recipes of the directory it
-  runs in: a package's own, in the package. In a control repo that names a package, the
-  templates of that package's recipes are not checked.
+- A package that says nothing of the versions of the recipe SDK it works with is loaded
+  unchecked. One that does not suit the installed version then fails as any recipe that does
+  not load.
+- A package that is refused for its statement is told which way to look, not which version:
+  a build asks no registry what other versions exist.
+- Validation finds the templates a code recipe's fix renders where their names are written as
+  text in a call to `ctx.templates.render`. A name that is computed is not checked.
 - `lr validate` in a package checks what its `package.json` says is published. It does not
   build the package or look inside what a registry holds.
 - Nothing requires the recipe ids or the template names of a package to begin with its subject.
@@ -2438,3 +2482,4 @@ this version, not a defect.
 | D23 | Bun as runtime, bundler, formatter and test runner. | One tool; the server and `lr` compile to self-contained executables. |
 | D24 | Open source under MIT, with no telemetry. | The product reads everything an organization writes; it has to be inspectable and silent. |
 | D25 | A secret for recipes is an environment variable of the workers under a prefix of its own, declared by name in the recipe's manifest; no secret store is integrated. | A recipe cannot name a setting of the server's; what a recipe may have is reviewed with the recipe; and every platform already has its way of putting a secret in an environment. |
+| D26 | On Linux the processes confine themselves — closed to others of their user, and the recipe process without a file system — by asking the kernel directly. | The recipe process runs as the worker's user, and a user of its own would need a privilege the locked-down container does not have; a helper program would be one more thing to build, sign and trust. Both calls need no privilege, work inside a pod, and cannot be undone. |

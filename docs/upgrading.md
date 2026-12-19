@@ -192,6 +192,19 @@ uses none. A token that was written in the control repo for want of this can now
 the API a recipe's manifest gains `secrets`; in the JSON of `lr run` a skipped recipe may have
 the reason `secret_unavailable`, with `missingSecrets`.
 
+**On Linux a recipe process can open no file and start no program**, at the `process` level
+as at `sandbox`, and no process of the server's lets another of its user read its environment
+([isolation levels](operations.md#isolation-levels)). A recipe that reads through `ctx` is
+not affected. One that went around it — `readFileSync`, `Bun.spawn` — worked at `process`
+until now and ends in an error from this version on. Look at the workers' log once after the
+upgrade: a line at start says what recipe processes can reach on that node.
+
+**A package of recipes is held to the SDK versions it names**, from the first version that
+has packages: one whose peer dependency on `@lanterna-rubra/sdk` leaves out the installation's
+version fails the build of the catalog, and the catalog in use stays. Remember it at the next
+upgrade of the server — `bun update` the packages the control repo names, and run
+`lr validate`, before the server meets them.
+
 **A release no longer carries executables.** Until 0.3 a release had `lanterna-rubra` for Linux
 and `lr` for Linux, macOS and Windows attached to it. From 0.4 the server comes as its container
 image and `lr` as its npm package — `bun add --global @lanterna-rubra/cli`, or `bunx`. An

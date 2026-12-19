@@ -4,6 +4,7 @@
  * limit there.
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 
 import { treeMemory } from "../src/evaluation/isolation.ts";
 
@@ -47,15 +48,20 @@ describe.skipIf(process.platform === "win32")("the memory of a process and what 
     expect(await treeMemory(child.pid)).toBeUndefined();
   });
 
+  // In a process of its own, started with a path that leads to no program: the one this test
+  // runs in has `ps` wherever the tests are run, and a path changed after start is not the one
+  // programs are looked up on.
   test.skipIf(process.platform !== "linux")("on Linux needs no program: it is measured where there is no ps", async () => {
     const pid = await holding(64);
-    const path = process.env.PATH;
-    process.env.PATH = "/nowhere";
-    try {
-      expect(Bun.which("ps")).toBeNull();
-      expect(await treeMemory(pid)).toBeGreaterThan(64 * MB);
-    } finally {
-      process.env.PATH = path;
-    }
+    const script = `
+      import { treeMemory } from ${JSON.stringify(join(import.meta.dir, "../src/evaluation/isolation.ts"))};
+      console.log(JSON.stringify({ ps: Bun.which("ps"), bytes: await treeMemory(${pid}) }));
+    `;
+    const child = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe", env: { PATH: "/nowhere" } });
+    const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect(err).toBe("");
+    const measured = JSON.parse(out) as { ps: string | null; bytes?: number };
+    expect(measured.ps).toBeNull();
+    expect(measured.bytes).toBeGreaterThan(64 * MB);
   });
 });

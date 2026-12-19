@@ -140,10 +140,12 @@ a current schema); `lanterna-rubra healthcheck` asks the latter from inside a co
 
 ### Kubernetes
 
-[`deploy/kubernetes/base`](../deploy/kubernetes/base) is a [kustomization](https://kustomize.io):
-a Deployment for each of `scheduler`, `worker`, `remediator` and `api`, a Service `scheduler`
-that workers ask for tokens, and a Service `api`. PostgreSQL is yours to provide, and so is
-the Ingress or Gateway that makes the Service `api` reachable.
+The deployment by roles comes for Kubernetes in two forms that deploy the same thing: a
+Deployment for each of `scheduler`, `worker`, `remediator` and `api`, a Service in front of the
+scheduler that workers ask for tokens, and a Service in front of the API. PostgreSQL is yours
+to provide.
+
+Both read their secrets from one Secret, which you make first:
 
 ```bash
 kubectl create namespace lanterna-rubra
@@ -152,15 +154,6 @@ kubectl -n lanterna-rubra create secret generic lanterna-rubra \
   --from-literal=internal-token="$(openssl rand -hex 24)" \
   --from-literal=api-tokens="admin:$(openssl rand -hex 24)" \
   --from-file=github-private-key=./github-app.pem
-```
-
-Then set the control repo and the App's ID in `config.yaml`, name the version to run in
-`kustomization.yaml`, and:
-
-```bash
-kubectl apply -k deploy/kubernetes/base
-kubectl -n lanterna-rubra logs -f deployment/scheduler
-kubectl -n lanterna-rubra port-forward service/api 8080:8080
 ```
 
 | Key of the Secret | Is | Given to |
@@ -172,12 +165,83 @@ kubectl -n lanterna-rubra port-forward service/api 8080:8080
 | `signin-github-client-secret` | `LR_SIGNIN_GITHUB_CLIENT_SECRET`; optional | `api` |
 | `github-write-private-key` | The key of the remediator's own App; optional | `remediator` |
 
-Things to know:
+#### With Helm
+
+[`deploy/helm/lanterna-rubra`](../deploy/helm/lanterna-rubra) is a chart: an installation is
+described by values, and nothing is edited. From version 0.4 every release carries it, in the
+registry beside the image and attached to the release.
+
+```yaml
+# values.yaml
+controlRepo:
+  url: https://github.com/your-organization/lanterna-control
+github:
+  appId: 1234567
+existingSecret: lanterna-rubra
+```
+
+```bash
+helm install lanterna oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra --version 0.4.0 \
+  --namespace lanterna-rubra --values values.yaml
+```
+
+From a checkout of this repository, `deploy/helm/lanterna-rubra` stands in place of the
+address and the version. The chart runs the image of its own version unless `image.tag` or
+`image.digest` names another.
+
+| Value | Is |
+|---|---|
+| `controlRepo.url`, `controlRepo.ref` | The control repo, and the branch, tag or commit to follow. |
+| `github.appId`, `github.installationId`, `github.apiUrl` | The GitHub App. |
+| `github.write.appId` | An App of its own for the remediator; its key is `github-write-private-key` in the Secret. |
+| `existingSecret` | The Secret above. Without it, the chart makes one from `secrets.*` — which puts the secrets in the values, and in what Helm stores of a release. |
+| `publicUrl`, `signIn.github.clientId`, `signIn.users`, `signIn.organizationMembers` | [Sign-in](sign-in.md) through GitHub, and who may. |
+| `worker.replicas`, `worker.concurrency` | How many workers, and how many repositories each evaluates at a time. |
+| `remediator.enabled` | `false`: no remediator, and nothing can be written to a repository. |
+| `ingress.*` | An Ingress in front of the API. Off: nothing is reachable from outside the cluster. |
+| `networkPolicy.enabled` | Workers may connect to the scheduler, anyone to the API, nobody to the other pods. What the pods may connect to is not limited. |
+| `migration.beforeUpgrade` | An upgrade migrates first, as a step of its own (see below). On by default. |
+| `trialDatabase.enabled` | A PostgreSQL that lives and dies with its pod, for trying it out. |
+
+[`values.yaml`](../deploy/helm/lanterna-rubra/values.yaml) has all of them, with the
+resources, the pace limits and the places for a proxy or a node selector. A value that is
+missing, misspelled or out of range is refused before anything is installed.
+
+To upgrade, name the new version:
+
+```bash
+helm upgrade lanterna oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra --version 0.4.1 \
+  --namespace lanterna-rubra --reuse-values
+```
+
+Before any pod is replaced, the upgrade brings the database to the new version's schema. If
+that fails, the upgrade fails with it and the pods that run are left as they are. A change to
+a setting starts again the pods of the roles that read it; a change to a Secret of your own
+does not reach the pods by itself — `kubectl rollout restart deployment` does that.
+
+#### With kustomize
+
+[`deploy/kubernetes/base`](../deploy/kubernetes/base) is a [kustomization](https://kustomize.io)
+of plain manifests, for whoever would rather read and edit them. Set the control repo and the
+App's ID in `config.yaml`, name the version to run in `kustomization.yaml`, and:
+
+```bash
+kubectl apply -k deploy/kubernetes/base
+kubectl -n lanterna-rubra logs -f deployment/scheduler
+kubectl -n lanterna-rubra port-forward service/api 8080:8080
+```
+
+#### Things to know
+
+They hold for both forms; the names are those of the manifests, and the chart puts the name
+of its release before them.
 
 - **Every pod migrates before it starts**, in an init container. Migrations take turns, so
-  nothing has to be ordered by hand; on an upgrade the first new pod brings the schema forward.
+  nothing has to be ordered by hand; on an upgrade the first new pod brings the schema forward
+  — or, with the chart, the upgrade's own step before it.
   Read [Upgrading](upgrading.md) before changing the version.
-- **Scale workers** with `kubectl -n lanterna-rubra scale deployment/worker --replicas=4`. A
+- **Scale workers** with `worker.replicas` of the chart, or
+  `kubectl -n lanterna-rubra scale deployment/worker --replicas=4` with the manifests. A
   worker that is deleted finishes the repositories in its hands first; one that is killed
   loses nothing, since the others take them over.
 - **The pods are locked down**: not root, a read-only root file system, no capabilities, no
@@ -189,9 +253,10 @@ Things to know:
 - **`sandbox` isolation does not work in a pod as it is** (see
   [isolation levels](#isolation-levels)); the manifests run at `process`, where the pod that
   runs recipes holds no key.
-- **To try it out**, [`deploy/kubernetes/trial`](../deploy/kubernetes/trial) is the same with a
-  PostgreSQL that lives and dies with its pod: `kubectl apply -k deploy/kubernetes/trial`,
-  with `postgres://lanterna:lanterna@postgres:5432/lanterna` as the `database-url`.
+- **To try it out**, both forms come with a PostgreSQL that lives and dies with its pod. The
+  chart: `trialDatabase.enabled=true`, with the secrets given as `secrets.*` and no
+  `databaseUrl` among them. The manifests: `kubectl apply -k deploy/kubernetes/trial`, with
+  `postgres://lanterna:lanterna@postgres:5432/lanterna` as the `database-url`.
 
 ## Remediation
 

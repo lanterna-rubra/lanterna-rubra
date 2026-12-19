@@ -1,0 +1,314 @@
+{{/* The chart's name, and the name of everything a release makes. */}}
+{{- define "lanterna-rubra.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 50 | trimSuffix "-" }}
+{{- end }}
+
+{{- define "lanterna-rubra.fullname" -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 50 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 50 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 50 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "lanterna-rubra.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "lanterna-rubra.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "lanterna-rubra.labels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{ include "lanterna-rubra.selectorLabels" . }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{/* By digest when one is given, else by tag; the tag is the chart's own version unless named. */}}
+{{- define "lanterna-rubra.image" -}}
+{{- if .Values.image.digest -}}
+{{ .Values.image.repository }}@{{ .Values.image.digest }}
+{{- else -}}
+{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- end -}}
+{{- end }}
+
+{{- define "lanterna-rubra.secretName" -}}
+{{- .Values.existingSecret | default (include "lanterna-rubra.fullname" .) }}
+{{- end }}
+
+{{- define "lanterna-rubra.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create }}
+{{- .Values.serviceAccount.name | default (include "lanterna-rubra.fullname" .) }}
+{{- else }}
+{{- .Values.serviceAccount.name | default "default" }}
+{{- end }}
+{{- end }}
+
+{{/* An ID as text: `--set github.appId=1234567` arrives as a number, and must not become 1.234567e+06. */}}
+{{- define "lanterna-rubra.id" -}}
+{{- if kindIs "string" . }}{{ . }}{{ else }}{{ int64 . }}{{ end }}
+{{- end }}
+
+{{- define "lanterna-rubra.trialDatabaseUrl" -}}
+postgres://lanterna:lanterna@{{ include "lanterna-rubra.fullname" . }}-postgres:5432/lanterna
+{{- end }}
+
+{{/* What every pod is held to: not root, and no token for the cluster's API. */}}
+{{- define "lanterna-rubra.podSpec" -}}
+serviceAccountName: {{ include "lanterna-rubra.serviceAccountName" . }}
+# Nothing here talks to the cluster's API, and recipe code must not find a token for it.
+automountServiceAccountToken: false
+enableServiceLinks: false
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+{{- with .Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{- define "lanterna-rubra.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities: { drop: [ALL] }
+{{- end }}
+
+{{/* Brings the schema up to date. Migrations take turns: whichever comes first migrates. */}}
+{{- define "lanterna-rubra.migrateContainer" -}}
+- name: migrate
+  image: {{ include "lanterna-rubra.image" . }}
+  imagePullPolicy: {{ .Values.image.pullPolicy }}
+  args: [migrate]
+  env:
+    - name: LR_DATABASE_URL
+      valueFrom:
+        secretKeyRef: { name: {{ include "lanterna-rubra.secretName" . }}, key: database-url }
+  securityContext:
+    {{- include "lanterna-rubra.containerSecurityContext" . | nindent 4 }}
+{{- end }}
+
+{{/* The settings of each role. A role is given only the ones it reads. */}}
+{{- define "lanterna-rubra.env.common" -}}
+- name: LR_DATABASE_URL
+  valueFrom:
+    secretKeyRef: { name: {{ include "lanterna-rubra.secretName" . }}, key: database-url }
+{{- with .Values.github.apiUrl }}
+- name: LR_GITHUB_API_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.logLevel }}
+- name: LR_LOG_LEVEL
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
+{{- define "lanterna-rubra.env.githubApp" -}}
+- name: LR_GITHUB_APP_ID
+  value: {{ include "lanterna-rubra.id" (required "github.appId is required: the ID of the GitHub App" .Values.github.appId) | quote }}
+{{- with .Values.github.installationId }}
+- name: LR_GITHUB_INSTALLATION_ID
+  value: {{ include "lanterna-rubra.id" . | quote }}
+{{- end }}
+- name: LR_GITHUB_PRIVATE_KEY_FILE
+  value: /run/secrets/lanterna-rubra/github-private-key
+{{- end }}
+
+{{- define "lanterna-rubra.env.scheduler" -}}
+- name: LR_CONTROL_REPO
+  value: {{ required "controlRepo.url is required: the repository that holds lanterna-rubra.yml" .Values.controlRepo.url | quote }}
+{{- with .Values.controlRepo.ref }}
+- name: LR_CONTROL_REF
+  value: {{ . | quote }}
+{{- end }}
+{{ include "lanterna-rubra.env.githubApp" . }}
+- name: LR_INTERNAL_TOKEN
+  valueFrom:
+    secretKeyRef: { name: {{ include "lanterna-rubra.secretName" . }}, key: internal-token }
+{{- with .Values.scheduler.providerPointsPerMinute }}
+- name: LR_PROVIDER_POINTS_PER_MINUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
+{{- define "lanterna-rubra.env.worker" -}}
+- name: LR_BROKER_URL
+  value: http://{{ include "lanterna-rubra.fullname" . }}-scheduler:8080
+- name: LR_INTERNAL_TOKEN
+  valueFrom:
+    secretKeyRef: { name: {{ include "lanterna-rubra.secretName" . }}, key: internal-token }
+- name: LR_WORKER_CONCURRENCY
+  value: {{ .Values.worker.concurrency | quote }}
+- name: LR_ISOLATION
+  value: {{ .Values.isolation | quote }}
+{{- end }}
+
+{{- define "lanterna-rubra.env.remediator" -}}
+{{ include "lanterna-rubra.env.githubApp" . }}
+{{- with .Values.github.write.appId }}
+- name: LR_GITHUB_WRITE_APP_ID
+  value: {{ include "lanterna-rubra.id" . | quote }}
+{{- with $.Values.github.write.installationId }}
+- name: LR_GITHUB_WRITE_INSTALLATION_ID
+  value: {{ include "lanterna-rubra.id" . | quote }}
+{{- end }}
+- name: LR_GITHUB_WRITE_PRIVATE_KEY_FILE
+  value: /run/secrets/lanterna-rubra/github-write-private-key
+{{- end }}
+{{- with .Values.remediator.writeRequestsPerMinute }}
+- name: LR_WRITE_REQUESTS_PER_MINUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.remediator.writeRequestsPerHour }}
+- name: LR_WRITE_REQUESTS_PER_HOUR
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
+{{- define "lanterna-rubra.env.api" -}}
+- name: LR_API_TOKENS
+  valueFrom:
+    secretKeyRef: { name: {{ include "lanterna-rubra.secretName" . }}, key: api-tokens }
+{{- with .Values.publicUrl }}
+- name: LR_PUBLIC_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.signIn.github.clientId }}
+- name: LR_SIGNIN_GITHUB_CLIENT_ID
+  value: {{ . | quote }}
+- name: LR_SIGNIN_GITHUB_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef: { name: {{ include "lanterna-rubra.secretName" $ }}, key: signin-github-client-secret }
+{{- end }}
+{{- with .Values.signIn.users }}
+- name: LR_SIGNIN_USERS
+  value: {{ join "," . | quote }}
+{{- end }}
+- name: LR_SIGNIN_ORG_MEMBERS
+  value: {{ .Values.signIn.organizationMembers | quote }}
+{{- with .Values.signIn.sessionIdleMinutes }}
+- name: LR_SESSION_IDLE_MINUTES
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.signIn.sessionMaxHours }}
+- name: LR_SESSION_MAX_HOURS
+  value: {{ . | quote }}
+{{- end }}
+- name: LR_BADGES
+  value: {{ .Values.badges | quote }}
+{{- end }}
+
+{{/*
+The Deployment of one role. Given: `root`, the chart's context; `role`, which is also the
+server's argument and the key of the role's values; `keys`, the keys of the Secret the role
+reads as files.
+*/}}
+{{- define "lanterna-rubra.deployment" -}}
+{{- $root := .root -}}
+{{- $role := .role -}}
+{{- $values := index $root.Values $role -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "lanterna-rubra.fullname" $root }}-{{ $role }}
+  labels:
+    {{- include "lanterna-rubra.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+spec:
+  replicas: {{ $values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "lanterna-rubra.selectorLabels" $root | nindent 6 }}
+      app.kubernetes.io/component: {{ $role }}
+  template:
+    metadata:
+      labels:
+        {{- include "lanterna-rubra.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $role }}
+        {{- with $root.Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- if or $root.Values.podAnnotations (not $root.Values.existingSecret) }}
+      annotations:
+        {{- if not $root.Values.existingSecret }}
+        # A change to a secret the chart makes starts the pods again.
+        checksum/secret: {{ include (print $root.Template.BasePath "/secret.yaml") $root | sha256sum }}
+        {{- end }}
+        {{- with $root.Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+    spec:
+      {{- include "lanterna-rubra.podSpec" $root | nindent 6 }}
+      terminationGracePeriodSeconds: {{ $values.terminationGracePeriodSeconds | default 30 }}
+      initContainers:
+        {{- include "lanterna-rubra.migrateContainer" $root | nindent 8 }}
+      containers:
+        - name: {{ $role }}
+          image: {{ include "lanterna-rubra.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          args: [{{ $role }}]
+          env:
+            {{- include "lanterna-rubra.env.common" $root | nindent 12 }}
+            {{- include (printf "lanterna-rubra.env.%s" $role) $root | nindent 12 }}
+            {{- with $values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          {{- with $values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "lanterna-rubra.containerSecurityContext" $root | nindent 12 }}
+          volumeMounts:
+            - { name: home, mountPath: /var/lib/lanterna-rubra }
+            - { name: tmp, mountPath: /tmp }
+            {{- if .keys }}
+            - { name: keys, mountPath: /run/secrets/lanterna-rubra, readOnly: true }
+            {{- end }}
+      volumes:
+        # The only place the server writes: downloaded repositories, catalog builds, caches.
+        - name: home
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- if .keys }}
+        - name: keys
+          secret:
+            secretName: {{ include "lanterna-rubra.secretName" $root }}
+            defaultMode: 0440
+            items:
+              {{- range .keys }}
+              - { key: {{ . }}, path: {{ . }} }
+              {{- end }}
+        {{- end }}
+{{- end }}

@@ -205,3 +205,13 @@ jobs:
           touch github-app.pem
           docker compose -f compose.yml config --quiet
           docker compose -f compose.roles.yml config --quiet
+      # The tests render the chart too (scripts/chart.test.ts), where there is a helm. Here it
+      # is asked for by name, so that a runner without one is a failure and not a silence.
+      - name: The Helm chart is valid, and can be packaged
+        working-directory: deploy/helm/lanterna-rubra
+        run: |
+          helm version --short
+          helm lint --strict . -f ci/minimal-values.yaml
+          helm lint --strict . -f ci/full-values.yaml
+          helm template lanterna . -f ci/full-values.yaml > /dev/null
+          helm package . --destination "$RUNNER_TEMP/chart"

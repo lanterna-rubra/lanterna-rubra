@@ -1,0 +1,34 @@
+Lanterna Rubra {{ .Chart.AppVersion }} is starting in the namespace {{ .Release.Namespace }}.
+
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+  kubectl -n {{ .Release.Namespace }} logs -f deployment/{{ include "lanterna-rubra.fullname" . }}-scheduler
+
+{{- if .Values.ingress.enabled }}
+
+The web UI and the API are behind the Ingress {{ include "lanterna-rubra.fullname" . }}:
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else }}
+
+Nothing is reachable from outside the cluster. To look:
+
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "lanterna-rubra.fullname" . }}-api 8080:{{ .Values.api.service.port }}
+
+and open http://localhost:8080.
+{{- end }}
+{{- if .Values.existingSecret }}
+
+The secrets are read from the Secret {{ .Values.existingSecret }}. A change to it reaches the
+pods when they are started again:
+
+  kubectl -n {{ .Release.Namespace }} rollout restart deployment -l app.kubernetes.io/instance={{ .Release.Name }}
+{{- end }}
+{{- if not .Values.remediator.enabled }}
+
+There is no remediator: nothing can be written to a repository.
+{{- end }}
+{{- if .Values.trialDatabase.enabled }}
+
+The database is the trial one. It keeps its data only as long as its pod lives.
+{{- end }}

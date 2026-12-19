@@ -99,7 +99,7 @@ vulnerability is in the [security policy](SECURITY.md).
 |---|---|---|
 | **`lr`, the command line** | People who write and test recipes, on their own machine. | The npm package [`@lanterna-rubra/cli`](https://www.npmjs.com/package/@lanterna-rubra/cli), which runs on [Bun](https://bun.sh), or a single executable for Linux, macOS and Windows from the [releases](https://github.com/lanterna-rubra/lanterna-rubra/releases/latest). |
 | **The recipe SDK** | Recipes written in TypeScript, and their tests. | The npm package [`@lanterna-rubra/sdk`](https://www.npmjs.com/package/@lanterna-rubra/sdk). A new control repo already depends on it. |
-| **The server** | Whoever runs Lanterna Rubra for an organization. | The container image [`ghcr.io/lanterna-rubra/lanterna-rubra`](https://github.com/lanterna-rubra/lanterna-rubra/pkgs/container/lanterna-rubra), or a Linux executable from the [releases](https://github.com/lanterna-rubra/lanterna-rubra/releases/latest). It needs PostgreSQL; [`deploy/`](deploy) has it on Docker Compose and on Kubernetes. |
+| **The server** | Whoever runs Lanterna Rubra for an organization. | The container image [`ghcr.io/lanterna-rubra/lanterna-rubra`](https://github.com/lanterna-rubra/lanterna-rubra/pkgs/container/lanterna-rubra), or a Linux executable from the [releases](https://github.com/lanterna-rubra/lanterna-rubra/releases/latest). It needs PostgreSQL; [`deploy/`](deploy) has it on Docker Compose and on Kubernetes, as manifests and as a Helm chart. |
 
 Start with [Getting started](docs/getting-started.md) to write a first recipe, or with
 [Installation](docs/installation.md) to bring up a server.
@@ -124,7 +124,7 @@ Start with [Getting started](docs/getting-started.md) to write a first recipe, o
 | [The GitHub App](docs/github-app.md) | The App the server reads through, its permissions, and what it takes to let it open pull requests. |
 | [Signing in](docs/sign-in.md) | Sign-in through GitHub, sessions, and API tokens for automation. |
 | [Configuration](docs/configuration.md) | Every setting, in the environment and in the control repo; packages of recipes, and how to write one. |
-| [Operations](docs/operations.md) | How a running installation behaves and how to read what it tells you; deploying by roles and on Kubernetes; isolation levels; sizing; checking a release. |
+| [Operations](docs/operations.md) | How a running installation behaves and how to read what it tells you; deploying by roles and on Kubernetes, with Helm or without; isolation levels; sizing; checking a release. |
 | [Upgrading](docs/upgrading.md) | Moving an installation to a new version, and what that does to what is stored. |
 
 ### Using it
@@ -161,8 +161,9 @@ versions; [Upgrading](docs/upgrading.md) says what each change asks of an instal
 | Deployment by roles, on Docker Compose and Kubernetes | Available |
 | Recipes from packages, and `lr` for writing a package | Merged, in 0.4 |
 | Bills of materials and signed attestations of a release | Merged, in 0.4 |
+| A Helm chart | Merged, in 0.4 |
 | A community library of recipes | Planned |
-| A Helm chart, metrics, notifications | Planned |
+| Metrics, notifications | Planned |
 | Azure DevOps | Planned |
 | Sign-in through OpenID Connect | Deferred |
 | Roles for the people who sign in — today everyone who signs in can do everything | Considered |

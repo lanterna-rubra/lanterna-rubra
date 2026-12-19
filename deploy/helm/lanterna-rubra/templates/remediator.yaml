@@ -1,0 +1,7 @@
+{{- if .Values.remediator.enabled }}
+{{- $keys := list "github-private-key" }}
+{{- if .Values.github.write.appId }}
+{{- $keys = append $keys "github-write-private-key" }}
+{{- end }}
+{{ include "lanterna-rubra.deployment" (dict "root" . "role" "remediator" "keys" $keys) }}
+{{- end }}

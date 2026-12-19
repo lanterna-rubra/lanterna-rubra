@@ -1,0 +1,185 @@
+# Lanterna Rubra on Kubernetes, with each role in a Deployment of its own: one scheduler, any
+# number of workers, one remediator, one API server. docs/operations.md has what each does.
+#
+# PostgreSQL is yours to provide. Nothing is reachable from outside the cluster until `ingress`
+# is switched on, or a Gateway of yours points at the Service of the API.
+
+# -- The image that runs.
+image:
+  repository: ghcr.io/lanterna-rubra/lanterna-rubra
+  # The version. Empty: the version this chart was released with.
+  tag: ""
+  # A digest (`sha256:…`) to run in place of a tag: what `gh attestation verify` was given.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# -- The control repo: the repository that holds lanterna-rubra.yml and your recipes.
+controlRepo:
+  # Required. https://github.com/your-organization/lanterna-control
+  url: ""
+  # Branch, tag or commit to follow. Empty: its default branch.
+  ref: ""
+
+# -- The GitHub App the server reads through (docs/github-app.md). Its private key is in the
+# Secret, as `github-private-key`.
+github:
+  # Required. The App's ID.
+  appId: ""
+  # Optional. Skips looking the installation up.
+  installationId: ""
+  # Optional. Overrides the address of GitHub's API.
+  apiUrl: ""
+  # Optional: an App of its own for the remediator, the one role that writes (docs/fixes.md),
+  # so that the key that can open pull requests is in one pod and nowhere else. Its key is
+  # `github-write-private-key` in the Secret.
+  write:
+    appId: ""
+    installationId: ""
+
+# -- The address people reach the server at, without a path: https://lanterna.example.com.
+# Required for sign-in through GitHub.
+publicUrl: ""
+
+# -- Who may sign in to the web UI (docs/sign-in.md).
+signIn:
+  github:
+    # Switches sign-in through GitHub on: the App's client ID — not its App ID. The client
+    # secret is `signin-github-client-secret` in the Secret.
+    clientId: ""
+  # Logins that may sign in whether or not they are members of a connected organization.
+  users: []
+  # false: only the logins of `users` may sign in.
+  organizationMembers: true
+  # How long a session lasts without a request, and at most. Empty: the server's defaults.
+  sessionIdleMinutes: null
+  sessionMaxHours: null
+
+# -- Score badges for READMEs, served without sign-in (docs/ui.md).
+badges: false
+
+# -- How recipe code is confined: "process" or "sandbox". "sandbox" does not work in a pod as
+# it is: see docs/operations.md before changing.
+isolation: process
+
+# -- debug, info, warn or error. Empty: info.
+logLevel: ""
+
+# -- The secrets. Name a Secret of yours that holds them, which keeps them out of the values
+# and out of what Helm stores of a release:
+#
+#   kubectl create secret generic lanterna-rubra \
+#     --from-literal=database-url='postgres://user:password@host:5432/lanterna' \
+#     --from-literal=internal-token="$(openssl rand -hex 24)" \
+#     --from-literal=api-tokens="admin:$(openssl rand -hex 24)" \
+#     --from-file=github-private-key=./github-app.pem
+#
+# Optional keys: `signin-github-client-secret`, `github-write-private-key`.
+existingSecret: ""
+
+# -- Or give them here, and the chart makes the Secret. Read only when `existingSecret` is empty.
+secrets:
+  # Required, unless `trialDatabase` is on.
+  databaseUrl: ""
+  # Required. What a worker presents to the scheduler: any long random text.
+  internalToken: ""
+  # Required. The tokens the API accepts: `name:token`, separated by commas or line breaks.
+  apiTokens: ""
+  # Required. The App's private key, in PEM.
+  githubPrivateKey: ""
+  # With `github.write.appId`: the private key of that App.
+  githubWritePrivateKey: ""
+  # With `signIn.github.clientId`: a client secret of the App.
+  signinGithubClientSecret: ""
+
+# -- Migration of the database. Every pod migrates before it starts, in an init container, and
+# they take turns. Besides that, an upgrade can migrate first, as a step of its own: if the
+# migration fails, the upgrade stops before any pod is replaced.
+migration:
+  beforeUpgrade: true
+
+# -- Starts the runs and hands workers a token for each repository. Holds the App's key.
+# Two may run: one leads, the other takes over within about half a minute.
+scheduler:
+  replicas: 1
+  # The pace at which repositories are fetched from the provider. Empty: the server's default.
+  providerPointsPerMinute: null
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+  extraEnv: []
+
+# -- Evaluates repositories. Holds no key. Scale it as the estate grows.
+worker:
+  replicas: 2
+  # How many repositories one worker evaluates at a time.
+  concurrency: 4
+  # A worker asked to stop finishes the repositories in its hands first.
+  terminationGracePeriodSeconds: 120
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+  extraEnv: []
+
+# -- The one role that writes to repositories: it opens the pull requests of fixes.
+remediator:
+  # false: no remediator, and nothing can be written, whatever the control repo declares.
+  enabled: true
+  replicas: 1
+  # The most requests that create content, in a minute and in an hour. Empty: the defaults.
+  writeRequestsPerMinute: null
+  writeRequestsPerHour: null
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+  extraEnv: []
+
+# -- The web UI and the REST API. Never talks to GitHub but for sign-in.
+api:
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+  extraEnv: []
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+
+# -- An Ingress in front of the API.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: lanterna.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: lanterna-tls
+  #    hosts: [lanterna.example.com]
+
+# -- The service account of the pods. None of them is given a token for the cluster's API.
+serviceAccount:
+  create: true
+  # Empty: the release's name when created, "default" when not.
+  name: ""
+  annotations: {}
+
+# -- Who may connect to the pods: workers to the scheduler, anyone to the API, nobody to the
+# rest. What the pods may connect to is not limited: it depends on where your provider is.
+networkPolicy:
+  enabled: false
+
+# -- For every pod.
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# -- For trying it out: a PostgreSQL that keeps its data only as long as its pod lives, with a
+# password everyone knows. Not for an installation that matters.
+trialDatabase:
+  enabled: false
+  image: postgres:18

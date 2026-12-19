@@ -162,6 +162,9 @@ describe("the server's guides", () => {
     for (const name of GUIDES) {
       for (const block of blocks(readFileSync(join(DOCS, name), "utf8"))) {
         if (!["yaml", "yml"].includes(block.lang)) continue;
+        // The values of the Helm chart are not the control repo's configuration: the chart's
+        // own tests render the chart with that sample (scripts/chart.test.ts).
+        if (block.code.startsWith("# values.yaml")) continue;
         samples++;
         const text = block.code.includes("apiVersion:") ? block.code : PREAMBLE + block.code;
         expect(() => parseConfiguration(text), `${name} line ${block.line}`).not.toThrow();

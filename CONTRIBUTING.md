@@ -42,6 +42,8 @@ bun run check          # everything CI checks: type-check, formatting, tests
 | `packages/server` | `lanterna-rubra`: scheduler, workers, sandbox, remediator, REST API. |
 | `packages/ui` | The web UI, compiled into the server. |
 | `deploy/compose` | Docker Compose deployments. |
+| `deploy/kubernetes` | The deployment by roles as Kubernetes manifests. |
+| `deploy/helm` | The same as a Helm chart. `scripts/chart.test.ts` renders it and reads what each role is given. |
 | `examples/control-repo` | An example of an organization's control repo. |
 | `docs/validations` | Outcomes of the technical spikes the design depends on. |
 
@@ -126,6 +128,12 @@ npm trust github @lanterna-rubra/core --file release.yml --repo lanterna-rubra/l
 
 The workflow is trusted to stage and not to publish, so that nothing becomes public without a
 person. After that, and for every later version, the tag and the approvals are all it takes.
+
+The Helm chart is released with the rest: packaged at the version of the release, attached to
+it, and pushed to `ghcr.io/lanterna-rubra/charts/lanterna-rubra` after the image. `Chart.yaml`
+carries the same version as the packages, and a test holds it to that. A package in the
+registry is private when it is first pushed: **after the first release with a chart**, make
+the package `charts/lanterna-rubra` public in the organization's packages, once.
 A package that is added to the list later needs the same two steps once.
 
 A version cannot be staged twice. When the packages of a release did not reach the registry,

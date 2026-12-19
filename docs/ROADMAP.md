@@ -128,6 +128,7 @@ the product and a first stable version.
 | **Fixes that span repositories** | Considered | A change that needs pull requests in several repositories, and pull requests that depend on one another. |
 | **Scheduling campaigns** | Considered | By time of day, by day of the week, by team. Today a campaign has a rate per run. |
 | **Moves as moves** | Considered | A moved file is delivered as a deletion and an addition. |
+| **Fixes written with a language model** | Considered | A recipe can already ask a model for the content of its fix: through `ctx.http`, to a host it declares, with a key it is handed as a secret — and the check, run again on the result, decides whether the fix is kept. What that leaves is what would make it something the product offers and not something each recipe assembles: a model named once for the installation and reached through the context, so that a recipe names no host and holds no key; a time limit for a fix apart from a check's; a pull request that says a model wrote its change; and a record of what content was sent out to the model. |
 | **Overriding a cool-down from the web UI** | Considered | Possible through the command line and the API today. |
 | **Live runs of auto mode and campaigns** | Owed | One fix has been delivered, updated and closed against GitHub itself. Auto mode, a campaign, and a pull request closed by a person have run against the stand-in only. |
 

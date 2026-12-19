@@ -44,11 +44,9 @@ describe("the bill of materials", () => {
     expect(names(server).sort()).toEqual(
       ["@lanterna-rubra/core@9.9.9", "@lanterna-rubra/server@9.9.9", "@scope/c@3.0.0", "a@1.0.0", "b@1.5.0", "bun@1.2.3"].sort(),
     );
-
-    const cli = await bom("lr", lock, "1.2.3");
-    expect(names(cli).sort()).toEqual(
-      ["@lanterna-rubra/cli@9.9.9", "@lanterna-rubra/core@9.9.9", "@scope/c@3.0.0", "b@2.0.0", "bun@1.2.3"].sort(),
-    );
+    // Not what another workspace of the same lockfile installs: `lr`, and the `b` it resolves to.
+    expect(names(server)).not.toContain("@lanterna-rubra/cli@9.9.9");
+    expect(names(server)).not.toContain("b@2.0.0");
   });
 
   test("names the product, the runtime compiled into it, and each package as the registry knows it", async () => {

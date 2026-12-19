@@ -84,9 +84,10 @@ they change over time, and fixes what it can through pull requests.
   opening them until a person has looked.
 - **One switch stops it.** Remediation can be paused for the whole installation, from the
   control repo or by an operator.
-- **Releases can be checked.** Every release carries checksums, a bill of materials of each
-  executable, and signed attestations that tie the executables and the container image to the
-  commit they were built from; the npm packages carry provenance that does the same.
+- **Releases can be checked.** Every release carries checksums, a bill of materials of the
+  server, and signed attestations that tie the container image, the Helm chart and every file
+  of the release to the commit they were built from; the npm packages carry provenance that
+  does the same.
 
 More in [What it never does](docs/fixes.md#what-it-never-does) and
 [The GitHub App](docs/github-app.md). What it was designed against, and where its limits are,
@@ -97,9 +98,9 @@ vulnerability is in the [security policy](SECURITY.md).
 
 | | For | Comes as |
 |---|---|---|
-| **`lr`, the command line** | People who write and test recipes, on their own machine. | The npm package [`@lanterna-rubra/cli`](https://www.npmjs.com/package/@lanterna-rubra/cli), which runs on [Bun](https://bun.sh), or a single executable for Linux, macOS and Windows from the [releases](https://github.com/lanterna-rubra/lanterna-rubra/releases/latest). |
+| **`lr`, the command line** | People who write and test recipes, on their own machine. | The npm package [`@lanterna-rubra/cli`](https://www.npmjs.com/package/@lanterna-rubra/cli), which runs on [Bun](https://bun.sh): installed once, or run with `bunx`. |
 | **The recipe SDK** | Recipes written in TypeScript, and their tests. | The npm package [`@lanterna-rubra/sdk`](https://www.npmjs.com/package/@lanterna-rubra/sdk). A new control repo already depends on it. |
-| **The server** | Whoever runs Lanterna Rubra for an organization. | The container image [`ghcr.io/lanterna-rubra/lanterna-rubra`](https://github.com/lanterna-rubra/lanterna-rubra/pkgs/container/lanterna-rubra), or a Linux executable from the [releases](https://github.com/lanterna-rubra/lanterna-rubra/releases/latest). It needs PostgreSQL; [`deploy/`](deploy) has it on Docker Compose and on Kubernetes, as manifests and as a Helm chart. |
+| **The server** | Whoever runs Lanterna Rubra for an organization. | The container image [`ghcr.io/lanterna-rubra/lanterna-rubra`](https://github.com/lanterna-rubra/lanterna-rubra/pkgs/container/lanterna-rubra). It needs PostgreSQL; [`deploy/`](deploy) has it on Docker Compose and on Kubernetes, as manifests and as a Helm chart. |
 
 Start with [Getting started](docs/getting-started.md) to write a first recipe, or with
 [Installation](docs/installation.md) to bring up a server.

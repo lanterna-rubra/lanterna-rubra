@@ -96,6 +96,7 @@ jobs:
       - run: bun run build:cli --all
       - run: bun run build:server --all
       # As a release does, so that the script meets every change to the lockfile here first.
+      # A release attaches neither executable: they are built here to be started below.
       - run: bun run sbom
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

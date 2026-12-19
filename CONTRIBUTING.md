@@ -21,8 +21,8 @@ bun run check          # everything CI checks: type-check, formatting, tests
 | `bun run typecheck` | Strict TypeScript over every package, script and example. |
 | `bun run format` | Format with Bun's own formatter (`bun fmt`); `bun run format:check` only reports. Settings are in `bunfig.toml`. |
 | `bun test` | All tests, including the documentation samples and the example control repo. The server's tests start a private PostgreSQL; nothing needs to be installed. |
-| `bun run build:cli [--all]` | Compile `lr` for this machine, or for every release target. |
-| `bun run build:server [--all]` | Compile `lanterna-rubra` for this machine, or for both Linux targets. |
+| `bun run build:cli [--all]` | Compile `lr` into one file in `dist/`, for this machine or for every platform CI tests. |
+| `bun run build:server [--all]` | Compile `lanterna-rubra` the same way, for this machine or for both Linux targets. |
 | `bun run scale` | A whole installation against a generated estate, with measurements. |
 | `bun run pack`, `bun run publish:npm` | Pack the published packages, and publish them. See [Releasing](#releasing). |
 | `bun run e2e [--offline]` | The authoring loop end to end, with the compiled `lr` and packed packages. |
@@ -76,14 +76,18 @@ cli ──▶ standard-catalog ──▶ sdk ──▶ declarative ──▶ cor
 ## Releasing
 
 A release is a tag. Pushing `v1.2.3` runs the release workflow, which checks everything,
-builds the executables and the container image, and stages the packages on npm — provided
+builds the container image and the Helm chart, and stages the packages on npm — provided
 every published package's `version` is `1.2.3`. Staged is not public: an owner of the
 packages then approves each of them, which npm asks a second factor for.
 
-Before anything is released, the workflow writes a bill of materials for each executable
-(`bun run sbom`, from the lockfile) and attests every file, and then the image: a signed
-statement of the workflow and the commit they were built from. A release whose attestation
-fails is not made.
+Before anything is released, the workflow writes a bill of materials of the server
+(`bun run sbom`, from the lockfile) and attests every file, and then the image and the chart:
+a signed statement of the workflow and the commit they were built from. A release whose
+attestation fails is not made.
+
+A release carries no executable. The server is released as its image and `lr` as its npm
+package; the two `build:` commands above give either as one file to whoever wants it, and CI
+builds and starts both on every change.
 
 What a build is made from is named exactly: the base images of the `Dockerfile` by digest
 beside their tag, and every action of the workflows by commit, with its version in a comment.
@@ -99,7 +103,7 @@ npm stage approve <stage-id>    # makes it public; in the order below, dependenc
 Six packages are published, in the order of `scripts/packages.ts`: `core`, `declarative` and
 `sdk`, which a control repo installs, and `standard-catalog`, `provider-github` and `cli`,
 which `lr` needs when it is installed from npm. `server` and `store` are not npm packages
-(`"private": true`): the server is distributed as an executable and as a container image. A
+(`"private": true`): the server is distributed as a container image. A
 package is never published from its own directory: its dependencies on its siblings are
 written `workspace:*`, and only packing turns them into versions.
 

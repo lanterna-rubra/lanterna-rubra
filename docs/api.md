@@ -5,7 +5,7 @@ The server's REST API is how results leave it: for dashboards, for scripts, and 
 serves it:
 
 - from a running server, without a token: `GET /api/v1/openapi.json`;
-- from the executable: `lanterna-rubra openapi`;
+- from the image, without a server: `docker run --rm ghcr.io/lanterna-rubra/lanterna-rubra openapi`;
 - attached to every release as `openapi.json`.
 
 ## Conventions

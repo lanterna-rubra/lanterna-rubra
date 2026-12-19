@@ -185,6 +185,13 @@ catalog. In the API, a recipe's `origin` can now be `package`, and a recipe has 
 `0 24 * * *` — used to pass `lr validate` and stop the scheduler; it is now refused when the
 configuration is read. Names (`MON`, `JAN`) and nicknames (`@daily`) are accepted.
 
+**A release no longer carries executables.** Until 0.3 a release had `lanterna-rubra` for Linux
+and `lr` for Linux, macOS and Windows attached to it. From 0.4 the server comes as its container
+image and `lr` as its npm package — `bun add --global @lanterna-rubra/cli`, or `bunx`. An
+installation that runs the downloaded server executable moves to the image, with
+[Docker Compose](installation.md) or on [Kubernetes](operations.md#kubernetes), on the same
+database; or builds the executable from the source, with `bun run build:server`.
+
 A [Helm chart](operations.md#with-helm) deploys the server on Kubernetes, configured by values.
 It reads the same Secret as the manifests of `deploy/kubernetes`, which stay as they are. An
 installation made from the manifests is not taken over by the chart: its Deployments and

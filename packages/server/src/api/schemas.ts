@@ -169,6 +169,7 @@ const manifest = z.object({
   inputs: z.array(z.string()),
   providers: z.array(z.string()).optional(),
   network: z.array(z.string()),
+  secrets: z.array(z.string()).describe("The secrets the recipe is handed when it asks, by name."),
   ttl: z.string().optional(),
   hasFix: z.boolean(),
   hasParams: z.boolean(),

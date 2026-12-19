@@ -18,6 +18,46 @@ function problems(role: Role, env: Record<string, string>): string[] {
   }
 }
 
+describe("secrets for recipes", () => {
+  const all = { LR_DATABASE_URL: DB, LR_CONTROL_REPO: "/control", LR_API_TOKENS: `ci:${TOKEN}` };
+  const worker = { LR_DATABASE_URL: DB, LR_BROKER_URL: "http://scheduler:8080", LR_INTERNAL_TOKEN: TOKEN };
+
+  test("are read where recipes run, from the variables under the prefix and from nothing else", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lr-settings-"));
+    writeFileSync(join(dir, "jira"), "from-a-file\n");
+    const given = { LR_SECRET_SONAR_TOKEN: "abc", LR_SECRET_JIRA_TOKEN_FILE: join(dir, "jira"), SONAR_PASSWORD: "not under the prefix" };
+    for (const settings of [readSettings("worker", { ...worker, ...given }), readSettings("all", { ...all, ...given })])
+      expect(settings.recipeSecrets).toEqual({ SONAR_TOKEN: "abc", JIRA_TOKEN: "from-a-file" });
+    expect(readSettings("worker", worker).recipeSecrets).toEqual({});
+    // No setting of the server's own is among them, whatever a recipe declares.
+    expect(Object.keys(readSettings("all", { ...all, LR_SECRET_X: "y" }).recipeSecrets)).toEqual(["X"]);
+  });
+
+  test("a secret that cannot be read, or is named as none can be, stops the start", () => {
+    expect(problems("worker", { ...worker, LR_SECRET_GONE_FILE: "/nowhere/at/all", LR_SECRET_lower: "x" })).toEqual([
+      "LR_SECRET_lower: the name of a secret must be upper-case letters, digits and underscores, starting with a letter, at most 64 characters.",
+      "LR_SECRET_GONE_FILE: /nowhere/at/all cannot be read (ENOENT).",
+    ]);
+  });
+
+  test("a role that runs no recipe refuses to be given one", () => {
+    const api = { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}` };
+    expect(problems("api", { ...api, LR_SECRET_SONAR_TOKEN: "abc", LR_SECRET_A_FILE: "/run/secrets/a" })).toEqual([
+      "The api role must not be given secrets for recipes (LR_SECRET_A_FILE, LR_SECRET_SONAR_TOKEN): it runs no recipe. Give them to the workers alone.",
+    ]);
+    const scheduler = { LR_DATABASE_URL: DB, LR_CONTROL_REPO: "/control", LR_INTERNAL_TOKEN: TOKEN, LR_GITHUB_TOKEN: "ghp_x" };
+    expect(problems("scheduler", scheduler)).toEqual([]);
+    expect(problems("scheduler", { ...scheduler, LR_SECRET_SONAR_TOKEN: "abc" })[0]).toStartWith("The scheduler role must not be given");
+    expect(problems("remediator", { ...scheduler, LR_SECRET_SONAR_TOKEN: "abc" }).join("\n")).toContain(
+      "The remediator role must not be given",
+    );
+    // Set and empty is not given.
+    expect(problems("api", { ...api, LR_SECRET_SONAR_TOKEN: " " })).toEqual([]);
+    // Migrating reads the database and nothing else: what the pod around it was given is not its matter.
+    expect(readSettings("migrate", { LR_DATABASE_URL: DB, LR_SECRET_SONAR_TOKEN: "abc" }).recipeSecrets).toEqual({});
+  });
+});
+
 describe("start-up settings", () => {
   test("one process: a database, a control repo and API tokens are all it needs", () => {
     const settings = readSettings("all", {

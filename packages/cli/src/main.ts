@@ -55,6 +55,8 @@ const TARGET_HELP = `      --repo <path|url>      The checkout to evaluate, or t
                              settings, org (members, teams), attributes.
       --attr <key=value>     Set a repository attribute. Repeatable.
       --allow-network        Let recipes reach the hosts they declare in \`network\`.
+                             A secret a recipe declares in \`secrets\` is read from the
+                             environment: LR_SECRET_<NAME>.
       --no-standard          Leave the standard catalog out.
       --all-recipes          Evaluate the whole catalog, whatever the policies apply.
       --format <human|json>  Output format. Default: human.`;

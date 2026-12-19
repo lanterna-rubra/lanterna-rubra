@@ -213,7 +213,7 @@ flowchart TB
 |---|---|---|
 | `api` | Serves the REST API, the web UI and sign-in. Never talks to the provider's repositories, never runs a recipe, never executes a job. | Database address, API tokens, sign-in client secret. |
 | `scheduler` | Starts runs and drives them through their stages; builds catalog versions; reads the inventory; plans; derives statuses, findings and scores; issues read tokens to workers. One leads at a time. | Database address, provider credentials for reading. |
-| `worker` | Takes jobs from the queue; downloads a repository's content; starts one recipe process per job; generates and verifies fixes; stores results. Any number. | Database address and a shared secret for the token broker. Short-lived read tokens, one repository each. |
+| `worker` | Takes jobs from the queue; downloads a repository's content; starts one recipe process per job; generates and verifies fixes; stores results. Any number. | Database address and a shared secret for the token broker. Short-lived read tokens, one repository each. The secrets recipes declare (§4.8). |
 | `sandbox` | Internal: the **recipe process**. Started by a worker to run the recipe code of one job, at either isolation level (§12.3). Never started by an operator. | Nothing. |
 | `remediator` | Everything that concerns a pull request: finding out what the provider grants, delivering verified fixes, reading what became of them, updating and closing them. One leads at a time. | Database address, provider credentials for writing. |
 | `migrate` | Brings the database schema up to date, performs one-off data work a version needs, exits. | Database address. |
@@ -261,10 +261,12 @@ flowchart LR
 - **Repository content is untrusted.** It is written by anyone who can push to a repository.
 - **Recipe code is the organization's own**, reviewed in the control repo like a CI pipeline.
   It is trusted to be well-meant and not to be right: it may have bugs, its dependencies may be
-  tampered with, and it reads untrusted content. So it never holds a credential, and the two
-  meet only inside the recipe process.
+  tampered with, and it reads untrusted content. So it never holds a credential of the
+  server's, and the two meet only inside the recipe process.
 - The recipe process holds no token and no database address. Everything it learns, it is
-  handed as data by the worker host over an IPC channel.
+  handed as data by the worker host over an IPC channel. The one thing of value among it is a
+  secret for a service of the organization's — handed to a recipe that declares it, when it
+  asks (§4.8).
 - Everything the recipe process returns is validated, cut to size and scanned for secrets by
   the host before it is stored.
 - How far the operating system confines the recipe process beyond that is a setting of the
@@ -334,6 +336,7 @@ lives in the same places under the package's own `recipes/`.
 | `providers` | no | Restricts the recipe to named providers. A local checkout is never excluded. |
 | `params` | no | A schema of parameters, each with a default (§4.7). |
 | `network` | no | Hosts the recipe may call. Default: none. |
+| `secrets` | no | Secrets the recipe may ask for, by name: `SONAR_TOKEN` (§4.8). Default: none. |
 | `check` | yes | The rule. |
 | `fix` | no | The remedy (§4.10). |
 
@@ -437,6 +440,7 @@ separate process.
 | `ctx.dep(id)` | `{ status, data }` of a recipe in `dependsOn`. |
 | `ctx.params` | Validated parameters. |
 | `ctx.http.fetch(url, init?)` | Outbound HTTP, only to hosts listed in `network`; refused before connecting otherwise. |
+| `ctx.secrets.get(name)` | The value of a secret listed in `secrets`; refused otherwise. |
 | `ctx.clock.now()` | The time of the run — the same for every repository of a run. |
 | `ctx.log.debug/info/warn(message, fields?)` | Diagnostics, kept with the evaluation record. |
 | `ctx.changes.write/delete/move` *(fix only)* | Record changes to files. |
@@ -446,7 +450,32 @@ Paths are relative to the repository root and use `/`. Absolute paths, `..`, any
 `.git/`, and symbolic links that point outside the repository are refused. The view is
 read-only.
 
-A recipe never receives a credential, never runs `git`, and never opens a pull request.
+A recipe never receives a credential of the server's — no provider token, no database
+address —, never runs `git`, and never opens a pull request.
+
+**Secrets.** A recipe that calls a service of the organization's has to authenticate to it. It
+declares the secrets it needs by name, in `secrets`, and asks for each with `ctx.secrets.get`.
+
+- A name is upper-case letters, digits and underscores. Whoever runs the recipe sets the
+  secret `NAME` as the environment variable `LR_SECRET_NAME`, or names a file that holds it
+  with `LR_SECRET_NAME_FILE`: the workers of a server, a person running `lr`. Nothing else of
+  the environment can be had — no setting of the server's is under that prefix — and the
+  engine reads no secret store: an installation that keeps its secrets in one fills the
+  workers' environment from it.
+- A recipe is handed the secrets it declares and no other, whatever the environment holds.
+  The declaration is part of the manifest: reviewed in the control repo with the hosts the
+  value can be sent to, shown by the API, and checked by the worker — not by the recipe
+  process — each time a value is asked for.
+- A recipe is evaluated only where every secret it declares is set. Where one is not, the
+  recipe is not evaluated and neither is what depends on it: on a server that is an `error`
+  of kind `infrastructure` naming the variable; `lr` reports the recipe as skipped.
+- The values are kept out of everything stored, logged and printed: messages, evidence,
+  errors, a recipe's logs, the output of a recipe process that failed, the server's own log
+  lines, the title and the body of a pull request. A value is recognized as it is, in base64,
+  and encoded for a URL. A fix whose change holds a value — in a file or in a file's name —
+  is refused whole (§8.4).
+- A value is read when a process starts. Declarative recipes declare none: they have no check
+  that calls a service.
 
 ### 4.9 Repository settings
 
@@ -539,7 +568,9 @@ JSON Schemas of the four formats — recipe, policy, exemption, configuration �
   state (`fixture`, a directory; or `files`, inline) and the expected status, and may assert on
   `message`, `evidence`, `data` and the fix (`fix: true` — a fix must be produced and must make
   the check pass; `fix: { files }` — and the resulting content). It may supply `params`,
-  `settings`, `org`, `deps`, `repo` and `now`.
+  `settings`, `org`, `deps`, `repo` and `now`; `secrets`, the values of the secrets the recipe
+  declares, which never come from the environment of the test; and `http`, a function that
+  answers the requests the recipe makes to the hosts it declares, in place of the network.
 - `runRecipe(recipe, state)` returns the outcome, for assertions `testRecipe` does not offer.
 - Fixtures are read as they are and never modified, including by fixes.
 
@@ -728,6 +759,7 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 | `LR_BADGES` | `all`, `api` | `true` serves score badges. Default `false`. |
 | `LR_INTERNAL_TOKEN` *(secret)* | `scheduler`, `worker` | **Required** for these roles: the secret a worker presents to the token broker. |
 | `LR_BROKER_URL` | `worker` | **Required**: where a scheduler listens. |
+| `LR_SECRET_<NAME>` *(secret)* | `all`, `worker` | The secret `<NAME>`, for the recipes that declare it (§4.8). Any number. Refused by the other roles. |
 | `LR_HOST`, `LR_PORT` | any | `0.0.0.0`, `8080`. |
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by the process. Default `4`. |
 | `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace of fetching, per connection. Default `700`; `0` turns pacing off. |
@@ -891,7 +923,7 @@ sequenceDiagram
     end
     W->>X: start one process for the job
     loop each recipe, in dependency order
-        X->>W: context calls: files, settings, directory, HTTP
+        X->>W: context calls: files, settings, directory, HTTP, declared secrets
         W-->>X: data
         X-->>W: result
     end
@@ -919,6 +951,7 @@ sequenceDiagram
 |---|---|
 | A recipe throws, times out or returns nonsense | That evaluation is `error` with the reason. The other recipes of the repository are unaffected. |
 | A recipe errors on many repositories | The circuit breaker (§6.7). |
+| A recipe declares a secret the workers were not given | It is not evaluated: `error` of kind `infrastructure`, naming the variable to set. What depends on it is not evaluated either. It does not count toward the circuit breaker. |
 | A repository cannot be downloaded | Retried up to `execution.maxAttempts`. Then the recipes that needed files get `error` of kind `provider`; recipes that read only settings are evaluated all the same. |
 | The provider's rate limit is reached | Work on that connection pauses until the limit resets. Nothing fails. |
 | A worker dies | Its jobs are taken by other workers once their lease runs out. |
@@ -1209,6 +1242,7 @@ on the content and runs the recipe's dependencies and its check again.
 | changes more than `remediation.maxFiles` files or writes more than `remediation.maxChangeSetMb` | `rejected` |
 | touches a path matched by `remediation.forbiddenPaths` | `rejected`, with the path |
 | touches a workflow file where that is not allowed (§8.12) | `rejected`, with the path |
+| writes the value of a secret it was handed, into a file or the name of one | `rejected`, with the path |
 | leaves the check failing, or breaks a recipe it depends on | `rejected` |
 | is no longer needed: the recipe passes on the current head | `not_needed` |
 
@@ -1581,6 +1615,9 @@ Guarantees:
   provider's API only.
 - **Network is off for recipes locally** unless `--allow-network` is given, and then only to
   the hosts a recipe declares.
+- **Secrets for recipes come from the environment of `lr`**, as `LR_SECRET_<NAME>`, as a
+  worker reads them from its own. A recipe whose secret is not set is reported as skipped,
+  with the variable to set; a value is printed nowhere.
 
 | Exit code | `lr run` | `lr fix` | `lr validate` |
 |---|---|---|---|
@@ -1919,7 +1956,9 @@ never done twice.
 | A leaked database or backup | It contains no provider credential, no API token and no session identifier — only hashes. It does contain evidence, which may quote repository content. |
 | A page on another site acting through a signed-in browser | State-changing requests from a session must come from the server's own pages (§10.2). The UI's content security policy allows nothing from elsewhere. |
 | A compromised package of the control repo | Dependencies are installed exactly as the lockfile lists them, without running install scripts, and only ever execute inside the recipe process. |
-| Secrets leaking through results or logs | Everything a recipe returns or logs, and everything the server logs, is scanned for tokens and keys, which are removed before storing. |
+| Secrets leaking through results or logs | Everything a recipe returns or logs, and everything the server logs, is scanned for tokens and keys, which are removed before storing. The secrets handed to recipes are removed by their value, whatever they look like. |
+| A secret for recipes reaching a recipe that should not have it | A worker hands a value to the recipe whose manifest declares it and to no other, and only when asked; the recipe process starts with an empty environment. Between the recipes of one job, and at the `process` level, this holds against a recipe that is wrong and not against one that was made hostile (§17). |
+| A secret for recipes written into a repository | A fix whose change holds the value is refused; the title and the body of a pull request are masked. |
 
 ### 12.2 Credentials
 
@@ -1930,12 +1969,14 @@ never done twice.
 | Read token for a job | `worker` host, in memory | One repository, read permissions requested by name | Minted per job, dropped after it; at most an hour |
 | Write token for a delivery | `remediator`, in memory | One repository: contents and pull requests | Minted per delivery, dropped after it |
 | Shared secret of the token broker | `scheduler`, `worker` | Asking for read tokens | Long-lived |
+| Secrets for recipes | `worker` | Whatever the organization's own services grant them; handed to the recipes that declare them | Long-lived; changed by the operator, with a restart |
 | Deployment API tokens, sign-in client secret | `api` | The API; the sign-in exchange | Long-lived |
 | Database address | every role but `sandbox` | — | — |
 | Nothing | `sandbox` | — | — |
 
 A process refuses to start with a credential that is not its own: a `worker` or `api` given
-provider credentials exits.
+provider credentials exits, and so does an `api`, a `scheduler` or a `remediator` given a
+secret for recipes.
 
 ### 12.3 Isolation of recipe code
 
@@ -1950,6 +1991,8 @@ for the job and ends with it. At every level:
   environment;
 - it gets files, settings and organization data from the worker, on request, and `ctx.http`
   requests are made by the worker, only to the hosts the recipe declares;
+- a secret is handed by the worker to the recipe that declares it, on request, and to no
+  other;
 - the worker enforces the time and memory limits;
 - what a recipe returns is validated, cut to size and scanned for secrets.
 
@@ -2162,6 +2205,9 @@ The guarantees in this document are held by automated tests that run on every ch
   grade, group score, compliance figure and finding is compared, every night, with a
   computation that shares no code with the engine;
 - parity of `lr` and the server;
+- recipes that do what a recipe must not, at both isolation levels — among them recipes that
+  ask for a secret they did not declare, and that report, print and write the one they were
+  handed — after which every row of every table and every log line is searched for the value;
 - the web UI in a real browser — every view, every state, keyboard, narrow screen, contrast —
   and a check that it calls nothing outside the OpenAPI document;
 - the samples of the user guides, executed;
@@ -2255,8 +2301,19 @@ this version, not a defect.
 - The `sandbox` level inside a container usually needs a change to the container's security
   settings, and that combination has not been validated by the project.
 - A recipe reaches other systems through `ctx.http` only: HTTP and HTTPS, to declared hosts,
-  without following redirects. There is no way to hand a recipe a secret — a token for a
-  service of the organization's, say — other than writing it in the control repo.
+  without following redirects.
+- A secret for recipes is as confined as the recipe process is. At the `process` level that
+  process runs as the worker's user, and code that goes around `ctx` can read the worker's
+  environment, secrets included, whatever it declared.
+- The recipes of one job share a recipe process, at either level. A recipe that was made
+  hostile can ask the worker in the name of another recipe of its job, and so be handed what
+  that one declares. What the workers are given is therefore given to the catalog: a
+  declaration keeps a secret from a recipe that is wrong, not from one that is hostile.
+- A secret is masked as it is, in base64 and encoded for a URL. A recipe that reports it in
+  another form — hashed, split, reversed — is not caught. A very short value is masked
+  wherever those characters occur.
+- A changed secret reaches a worker when it starts again. The engine reads environment
+  variables and files, and integrates with no secret store.
 - Building a catalog installs dependencies in the scheduler, whose own network access the
   server does not restrict.
 
@@ -2380,3 +2437,4 @@ this version, not a defect.
 | D22 | Own provider client over `fetch`; own queue; dependencies bundled into one executable. | Few moving parts, and one artifact to deploy. |
 | D23 | Bun as runtime, bundler, formatter and test runner. | One tool; the server and `lr` compile to self-contained executables. |
 | D24 | Open source under MIT, with no telemetry. | The product reads everything an organization writes; it has to be inspectable and silent. |
+| D25 | A secret for recipes is an environment variable of the workers under a prefix of its own, declared by name in the recipe's manifest; no secret store is integrated. | A recipe cannot name a setting of the server's; what a recipe may have is reviewed with the recipe; and every platform already has its way of putting a secret in an environment. |

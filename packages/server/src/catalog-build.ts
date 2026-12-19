@@ -52,6 +52,7 @@ export function manifestOf(entry: CatalogEntry): RecipeManifestRecord {
     dependsOn: [...recipe.dependsOn],
     inputs: [...recipe.inputs],
     network: [...recipe.network],
+    secrets: [...recipe.secrets],
     hasFix: recipe.fix !== undefined,
     hasParams: recipe.params !== undefined,
   };

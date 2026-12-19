@@ -39,6 +39,23 @@ export class NetworkDeniedError extends EngineError {
   }
 }
 
+// The names and the wording of these two are chosen so that the redactor, which masks what
+// follows a word like "secret" and a colon, leaves them readable.
+export class NotDeclaredError extends EngineError {
+  constructor(name: string, declared: readonly string[]) {
+    super(
+      "NotDeclaredError",
+      `The secret ${JSON.stringify(name)} was asked for, and the recipe declares ${declared.length ? `only ${declared.join(", ")}` : "no secrets"}`,
+    );
+  }
+}
+
+export class NotSetError extends EngineError {
+  constructor(name: string) {
+    super("NotSetError", `The secret "${name}" is not set in this environment`);
+  }
+}
+
 export class ChangeSetError extends EngineError {
   constructor(message: string) {
     super("ChangeSetError", message);

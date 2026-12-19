@@ -106,7 +106,7 @@ with nothing.**
 | Role | What it does | Holds |
 |---|---|---|
 | `scheduler` | Starts runs and drives them through their stages. Issues repository tokens to workers. | The provider credentials. |
-| `worker` | Evaluates repositories. | Nothing but the database address and the shared secret. |
+| `worker` | Evaluates repositories. | Nothing but the database address, the shared secret, and the [secrets your recipes declare](#secrets-for-recipes). |
 | `api` | Serves the REST API. Never talks to the provider, never runs a recipe. | The API tokens. |
 | `remediator` | Everything that concerns a pull request: delivering fixes, reading what became of them, closing and updating them. The only role that writes to repositories. | The provider credentials — or an App of its own, `LR_GITHUB_WRITE_*`. |
 | `migrate` | Brings the database schema up to date, then exits. | |
@@ -258,6 +258,50 @@ of its release before them.
   `databaseUrl` among them. The manifests: `kubectl apply -k deploy/kubernetes/trial`, with
   `postgres://lanterna:lanterna@postgres:5432/lanterna` as the `database-url`.
 
+## Secrets for recipes
+
+A recipe that calls a service of yours — a quality gate, a service catalog — declares the
+secret it authenticates with, by name ([Reference](reference.md#secrets)). You give the value to
+the workers, as an environment variable: the secret `QUALITY_TOKEN` is
+`LR_SECRET_QUALITY_TOKEN`, or `LR_SECRET_QUALITY_TOKEN_FILE` with the path of a file that
+holds it.
+
+- **Workers only.** The `worker` role reads them, and `all`. An `api`, `scheduler` or
+  `remediator` that is given one refuses to start.
+- **A recipe gets what it declares.** No recipe can ask for a variable that is not under the
+  prefix, and none is handed a secret its manifest does not list. `GET /api/v1/recipes` shows
+  what each declares, beside the hosts it may call.
+- **A secret that is not set** costs only the recipes that declare it: each ends in an error
+  that names the variable, on every repository, and the rest of the run is as it was. The
+  health of the run counts them among its errors.
+- **A changed value** reaches a worker when it starts again.
+- **The values are stored and logged nowhere**: they are removed from results, evidence, a
+  recipe's logs, the server's own log lines and the text of pull requests, and a fix that
+  would write one into a repository is rejected.
+
+With the chart, from a Secret of yours, beside the values you already have:
+
+```yaml
+# values.yaml
+worker:
+  extraEnv:
+    - name: LR_SECRET_QUALITY_TOKEN
+      valueFrom:
+        secretKeyRef: { name: recipe-secrets, key: quality-token }
+```
+
+With the manifests, the same `env` entry on the `worker` Deployment; with Docker Compose,
+`environment` of the `worker` service — or of the one service, where everything runs in one.
+The engine reads no secret store itself: where yours is one, let the platform fill the
+variable from it.
+
+What a secret is worth to a recipe that was made hostile depends on the
+[isolation level](#isolation-levels). At `process`, recipe code that goes around the engine
+runs as the worker's user and can read the worker's environment. At `sandbox` it cannot — but
+the recipes of one repository share a process, and one of them can be handed what another
+declares. Give the workers only secrets you would give the catalog as a whole, scoped to
+reading.
+
 ## Remediation
 
 What the engine writes, it writes as pull requests ([Fixes](fixes.md)). This is what an
@@ -327,6 +371,7 @@ evaluated in a **separate process** that is started for it and ends with it. At 
   environment;
 - it gets the repository's files, settings and organization data **from the worker**, on
   request, and `ctx.http` requests are made by the worker, only to hosts the recipe declares;
+- a secret is handed by the worker to the recipe that declares it, on request, and to no other;
 - the worker enforces the time limits and stops a process that exceeds its memory limit;
 - what a recipe returns is checked, cut to size, and scanned for secrets before it is stored.
 

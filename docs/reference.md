@@ -71,6 +71,7 @@ export default defineRecipe({
 | `providers` | no | Restrict to named providers, for example `github`. A local checkout is never excluded. |
 | `params` | no | A schema for parameters. See [Parameters](#parameters). |
 | `network` | no | Hosts the recipe may call through `ctx.http`. Default: none. |
+| `secrets` | no | Secrets the recipe may ask for through `ctx.secrets`, by name. Default: none. See [Secrets](#secrets). |
 | `check` | yes | The rule. |
 | `fix` | no | The remedy. See [Fixes](#fixes). |
 
@@ -225,6 +226,7 @@ it runs in a separate process.
 | `ctx.dep(id)` | `{ status, data }` of a recipe in `dependsOn`. |
 | `ctx.params` | Validated parameters. |
 | `ctx.http.fetch(url, init?)` | Outbound HTTP, only to hosts listed in `network`. Refused before connecting otherwise. Needs the `external` input. |
+| `ctx.secrets.get(name)` | The value of a secret listed in `secrets`. Refused otherwise. See [Secrets](#secrets). |
 | `ctx.clock.now()` | The evaluation time. Use it instead of `Date.now()`, and declare the `clock` input. |
 | `ctx.log.debug/info/warn(message, fields?)` | Diagnostics, kept with the result. |
 
@@ -301,6 +303,54 @@ export default defineRecipe({
 
 Without `ttl` the result would never be looked at again; with a short one, every repository is
 evaluated often. Choose the longest time a wrong result is acceptable.
+
+## Secrets
+
+A service that wants a token gets it from a secret. The recipe declares the secret by name and
+asks for its value; it is handed that one and no other.
+
+```ts title="recipes/quality-gate/recipe.ts"
+import { defineRecipe, fail, pass } from "@lanterna-rubra/sdk";
+
+export default defineRecipe({
+  id: "quality-gate",
+  version: "1.0.0",
+  title: "The quality gate is open",
+  description: "A repository whose analysis fails the gate is not released.",
+  severity: "high",
+  inputs: ["external"],
+  network: ["quality.example.com"],
+  secrets: ["QUALITY_TOKEN"],
+  ttl: "6h",
+
+  async check(ctx) {
+    const token = await ctx.secrets.get("QUALITY_TOKEN");
+    const response = await ctx.http.fetch(`https://quality.example.com/api/gate?project=${ctx.repo.name}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error(`The quality service answered ${response.status}`);
+    const gate = await response.json<{ open: boolean }>();
+    return gate.open ? pass() : fail({ message: "The quality gate is closed" });
+  },
+});
+```
+
+- **A name** is upper-case letters, digits and underscores, and does not end in `_FILE`.
+- **The value comes from the environment of whoever runs the recipe**: the secret
+  `QUALITY_TOKEN` is the variable `LR_SECRET_QUALITY_TOKEN` — of the workers on a server
+  ([Operations](operations.md#secrets-for-recipes)), of your shell for `lr run`. In a test it
+  comes from the case ([Testing recipes](#testing-recipes)), never from the environment.
+- **Only what is declared.** Asking for a secret the recipe does not list is an error, whatever
+  the environment holds, and no other variable can be read this way.
+- **Not set, not evaluated.** Where a declared secret is not set, the recipe is not run:
+  `lr run` reports it as skipped and names the variable; on a server its result is an error
+  that says the same. What depends on it is not evaluated either.
+- **The value is kept out of what is reported.** Messages, evidence, errors and logs are
+  stored and printed with `[REDACTED]` in its place — as it is, in base64, and encoded for a
+  URL. A fix that would write the value into a file is rejected.
+
+A secret can go where `ctx.http` can: to the hosts the recipe declares. Review the two
+together. Recipes in YAML declare no secrets, since they have no check that calls a service.
 
 ## Fixes
 
@@ -575,6 +625,8 @@ recipe relative to the test file.
 | `fix` | `true`: a fix must be produced and must make the check pass. `{ files }` additionally asserts on resulting content (string, regular expression, or `null` for a deletion). |
 | `params` | Parameter values. |
 | `settings`, `org` | Stand-ins for the provider: settings, and `{ members, teams }`. |
+| `secrets` | Values for the secrets the recipe declares: `{ QUALITY_TOKEN: "a-test-value" }`. |
+| `http` | A stand-in for the network: `(url, { method, headers, body }) => ({ status?, headers?, body?, json? })`, called with each request the recipe makes to a host it declares. Without it a recipe with the `external` input is not evaluated. |
 | `deps` | Results of dependencies, `{ "<id>": { status, data? } }`, instead of running them. |
 | `repo` | Overrides for `ctx.repo`, for example `{ name, attributes }`. |
 | `now` | The evaluation time. |
@@ -630,6 +682,10 @@ Options shared by `run` and `fix`:
 | `--allow-network` | Let recipes reach the hosts they declare in `network`. |
 | `--no-standard` | Leave the standard catalog out. |
 | `--format <human\|json>` | Output format. |
+
+A [secret](#secrets) a recipe declares is read from the environment, as `LR_SECRET_<NAME>` — or
+`LR_SECRET_<NAME>_FILE`, the path of a file that holds it. A recipe whose secret is not set is
+skipped, and the variable is named.
 
 `lr fix --apply` refuses to overwrite files that have uncommitted changes unless `--force` is
 given, and refuses a remote repository altogether: `lr` never writes to one. A local recipe

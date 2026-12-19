@@ -57,6 +57,7 @@ export * from "./policy.ts";
 export * from "./provider.ts";
 export { MemoryProvider, type MemoryRepository } from "./provider-memory.ts";
 export { type Redactable, redactOutcome, redactText, redactValue } from "./redact.ts";
+export { holdsSecret, type Mask, maskValue, readSecrets, SECRET_ENV_PREFIX, type Secrets, secretMask, secretVariable } from "./secrets.ts";
 export * from "./sandbox/index.ts";
 export * from "./score.ts";
 export { chainTemplates, directoryTemplates, mapTemplates, renderTemplate, type TemplateSource } from "./templates.ts";

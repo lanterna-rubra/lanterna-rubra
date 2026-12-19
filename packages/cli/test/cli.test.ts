@@ -343,6 +343,68 @@ describe("lr run", () => {
   });
 });
 
+describe("lr run and secrets", () => {
+  const VALUE = "a-value-for-the-test";
+  const setup = () => {
+    const root = controlRepo({
+      "recipes/uses-token.ts": codeRecipe(
+        "uses-token",
+        `async check(ctx) {
+    const token = await ctx.secrets.get("SERVICE_TOKEN");
+    return fail({ message: "The service refused " + token, evidence: [{ detail: "sent " + token }] });
+  },
+  async fix(ctx) {
+    ctx.changes.write("TOKEN.txt", await ctx.secrets.get("SERVICE_TOKEN"));
+    return { title: "Write it down", body: "A fix that must not be." };
+  },`,
+        'secrets: ["SERVICE_TOKEN"],',
+      ),
+      "recipes/asks-undeclared.ts": codeRecipe(
+        "asks-undeclared",
+        'async check(ctx) { return fail({ message: "got " + (await ctx.secrets.get("SERVICE_TOKEN")), evidence: [] }); },',
+      ),
+    });
+    const repo = tempDir("lr-repo-");
+    write(repo, { "README.md": "# r\n" });
+    return { root, repo };
+  };
+
+  test("a recipe whose secret is not set is skipped, and the variable to set is named", async () => {
+    const { root, repo } = setup();
+    const run = await lr(["run", "--repo", repo, "--no-standard", "--recipe", "uses-token"], root, { LR_SECRET_SERVICE_TOKEN: undefined });
+    expect(run.stdout).toContain("Skipped — needs a secret that is not set here:");
+    expect(run.stdout).toMatch(/skipped\s+uses-token\s+needs the secret SERVICE_TOKEN \(set LR_SECRET_SERVICE_TOKEN\)/);
+    expect(run.code).toBe(0);
+
+    const fix = await lr(["fix", "--repo", repo, "--recipe", "uses-token"], root, { LR_SECRET_SERVICE_TOKEN: undefined });
+    expect(fix.stdout).toBe('"uses-token" cannot be evaluated here: it needs the secret SERVICE_TOKEN (set LR_SECRET_SERVICE_TOKEN).');
+    expect(fix.code).toBe(2);
+  });
+
+  test("the value is read from the environment, handed to the recipe that declares it, and printed nowhere", async () => {
+    const { root, repo } = setup();
+    const env = { LR_SECRET_SERVICE_TOKEN: VALUE };
+    const run = await lr(["run", "--repo", repo, "--no-standard"], root, env);
+    expect(run.stdout).toMatch(/FAIL\s+uses-token\s+Recipe uses-token\n\s+The service refused \[REDACTED\]\n\s+sent \[REDACTED\]/);
+    expect(run.stdout).toMatch(/ERROR\s+asks-undeclared[\s\S]*was asked for, and the recipe declares no secrets/);
+    const json = await lr(["run", "--repo", repo, "--no-standard", "--format", "json"], root, env);
+    expect(`${run.stdout}${run.stderr}${json.stdout}${json.stderr}`).not.toContain(VALUE);
+
+    // A fix that would write the value into the repository is refused.
+    const fix = await lr(["fix", "--repo", repo, "--recipe", "uses-token", "--apply"], root, env);
+    expect(fix.stderr).toContain("The fix writes the value of a secret into TOKEN.txt");
+    expect(`${fix.stdout}${fix.stderr}`).not.toContain(VALUE);
+    expect(readdirSync(repo)).toEqual(["README.md"]);
+  });
+
+  test("a variable that names no secret is a usage error", async () => {
+    const { root, repo } = setup();
+    const run = await lr(["run", "--repo", repo, "--no-standard"], root, { "LR_SECRET_not-a-name": "x" });
+    expect(run.code).toBe(3);
+    expect(run.stderr).toContain("LR_SECRET_not-a-name: the name of a secret must be");
+  });
+});
+
 describe("lr fix", () => {
   const setup = () => {
     const root = statusRepo();

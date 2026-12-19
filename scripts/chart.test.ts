@@ -226,14 +226,36 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
   test("the values the operations guide shows install the chart", async () => {
     const guide = await Bun.file(join(ROOT, "docs/operations.md")).text();
     const samples = [...guide.matchAll(/```yaml\n(# values\.yaml\n[\s\S]*?)```/g)].map((match) => match[1] as string);
-    expect(samples.length).toBeGreaterThanOrEqual(1);
-    for (const sample of samples) {
-      const file = join(tmpdir(), `lanterna-rubra-values-${process.pid}.yaml`);
-      await Bun.write(file, sample);
-      const result = helm("template", "lanterna", CHART, "-f", file);
-      rmSync(file, { force: true });
-      expect(result.ok ? "" : result.err).toBe("");
-      expect(result.out).toContain("kind: Deployment");
+    expect(samples.length).toBeGreaterThanOrEqual(2);
+    // The first is whole. Those after it show a part, and are laid over the first as the guide says.
+    const whole = join(tmpdir(), `lanterna-rubra-values-${process.pid}.yaml`);
+    const part = join(tmpdir(), `lanterna-rubra-values-${process.pid}-part.yaml`);
+    await Bun.write(whole, samples[0] as string);
+    try {
+      for (const sample of samples) {
+        await Bun.write(part, sample);
+        const result = helm("template", "lanterna", CHART, "-f", whole, "-f", part);
+        expect(result.ok ? "" : result.err).toBe("");
+        expect(result.out).toContain("kind: Deployment");
+      }
+      // The sample of secrets for recipes: the workers are given the variable, and no other role is.
+      const manifests = Bun.YAML.parse(helm("template", "lr", CHART, "-f", whole, "-f", part).out) as (Manifest | null)[];
+      const given = manifests
+        .filter((one): one is Manifest => one?.kind === "Deployment")
+        .filter((one) => JSON.stringify(one.spec.template.spec).includes("LR_SECRET_"))
+        .map((one) => one.metadata.name);
+      expect(given).toEqual(["lr-lanterna-rubra-worker"]);
+      const worker = role(
+        manifests.filter((one): one is Manifest => one !== null),
+        "worker",
+      );
+      expect(worker.env?.find((one) => one.name === "LR_SECRET_QUALITY_TOKEN")).toEqual({
+        name: "LR_SECRET_QUALITY_TOKEN",
+        valueFrom: { secretKeyRef: { name: "recipe-secrets", key: "quality-token" } },
+      });
+    } finally {
+      rmSync(whole, { force: true });
+      rmSync(part, { force: true });
     }
   });
 

@@ -112,6 +112,9 @@ scheduler:
   extraEnv: []
 
 # -- Evaluates repositories. Holds no key. Scale it as the estate grows.
+# The secrets your recipes declare go here and nowhere else, as `extraEnv`:
+#   - name: LR_SECRET_QUALITY_TOKEN
+#     valueFrom: { secretKeyRef: { name: recipe-secrets, key: quality-token } }
 worker:
   replicas: 2
   # How many repositories one worker evaluates at a time.

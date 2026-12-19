@@ -1,4 +1,4 @@
-import { redactValue } from "@lanterna-rubra/core";
+import { type Mask, redactValue } from "@lanterna-rubra/core";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
@@ -16,6 +16,8 @@ export interface LoggerOptions {
   level?: LogLevel;
   write?(line: string): void;
   fields?: Record<string, unknown>;
+  /** A mask of the secrets handed to recipes: their values are written to no line. */
+  mask?: Mask;
 }
 
 /**
@@ -30,7 +32,7 @@ export function createLogger(options: LoggerOptions = {}): Logger {
     if (ORDER[level] < threshold) return;
     let line: string;
     try {
-      line = JSON.stringify(redactValue({ time: new Date().toISOString(), level, message, ...base, ...fields }));
+      line = JSON.stringify(redactValue({ time: new Date().toISOString(), level, message, ...base, ...fields }, options.mask));
     } catch {
       line = JSON.stringify({ time: new Date().toISOString(), level, message: String(message) });
     }

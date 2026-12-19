@@ -12,6 +12,7 @@ import {
   IMPLICIT_POLICY,
   implicitPolicy,
   readLocalRepoInfo,
+  readSecrets,
   type RecipeOutcome,
   type RepoInfo,
   type RepositoryReport,
@@ -19,6 +20,7 @@ import {
   type Resolution,
   resolvedParams,
   resolvePolicies,
+  secretVariable,
   type Status,
 } from "@lanterna-rubra/core";
 
@@ -73,10 +75,14 @@ export async function prepareTarget(flags: TargetFlags, io: Io) {
   const context = flags.context !== undefined ? await readContextFile(resolve(io.cwd, flags.context)) : {};
   const overrides = flags.params !== undefined ? await readParamsFile(resolve(io.cwd, flags.params)) : {};
   const attributes = { ...context.attributes, ...parseAttributes(flags.attr ?? []) };
+  // Secrets for recipes come from this environment, as a worker reads them from its own.
+  const held = readSecrets(io.env);
+  if (held.problems.length > 0) throw new UsageError(held.problems.join("\n"));
   const shared = {
     recipes: workspace.catalog.recipes,
     templates: workspace.templates,
     allowNetwork: flags["allow-network"] ?? false,
+    secrets: held.secrets,
   };
   // Parameters come from the policy that applies the recipe; `--params` is for trying others.
   const govern = (repo: RepoInfo) => {
@@ -109,6 +115,11 @@ export async function prepareTarget(flags: TargetFlags, io: Io) {
     org: context.org,
   };
   return { repoPath, remote: false, workspace, options, applied, dispose: async () => {} };
+}
+
+/** The secrets a recipe was not evaluated for, and the variables that would supply them. */
+export function describeMissingSecrets(names: readonly string[]): string {
+  return `the secret${names.length === 1 ? "" : "s"} ${names.join(", ")} (set ${names.map(secretVariable).join(", ")})`;
 }
 
 export function requireKnownRecipes(workspace: Workspace, ids: readonly string[]): void {
@@ -296,12 +307,22 @@ export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
 
     if (skipped.length > 0) {
       io.out("");
-      io.out(c.dim(remote ? "  Skipped — needs data the token could not read:" : "  Skipped — needs data a local checkout does not have:"));
+      io.out(
+        c.dim(
+          skipped.every((entry) => entry.reason === "secret_unavailable")
+            ? "  Skipped — needs a secret that is not set here:"
+            : remote
+              ? "  Skipped — needs data the token could not read:"
+              : "  Skipped — needs data a local checkout does not have:",
+        ),
+      );
       for (const entry of skipped) {
         const why =
           entry.reason === "input_unavailable"
             ? `needs ${entry.missingInputs?.join(", ")}${entry.missingInputs?.includes("external") ? " (--allow-network)" : " (--context <file>)"}`
-            : `depends on ${entry.dependency}, which was skipped`;
+            : entry.reason === "secret_unavailable"
+              ? `needs ${describeMissingSecrets(entry.missingSecrets ?? [])}`
+              : `depends on ${entry.dependency}, which was skipped`;
         io.out(c.dim(`  ${"skipped".padEnd(8)} ${entry.recipeId.padEnd(width)}  ${why}`));
       }
     }

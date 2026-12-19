@@ -167,6 +167,14 @@ export interface HttpApi {
   fetch(url: string, init?: HttpRequestInit): Promise<HttpResponse>;
 }
 
+export interface SecretsApi {
+  /**
+   * The value of a secret the recipe declares in `secrets`. Asking for any other is an error.
+   * A recipe is evaluated only where every secret it declares is set, so a declared one is there.
+   */
+  get(name: string): Promise<string>;
+}
+
 export interface LogApi {
   debug(message: string, fields?: Record<string, unknown>): void;
   info(message: string, fields?: Record<string, unknown>): void;
@@ -185,6 +193,7 @@ export interface CheckContext<P = Record<string, never>> {
   readonly org: OrgApi;
   readonly params: P;
   readonly http: HttpApi;
+  readonly secrets: SecretsApi;
   readonly log: LogApi;
   readonly clock: ClockApi;
   /** Result of a recipe listed in `dependsOn`. */
@@ -267,6 +276,11 @@ export interface RecipeManifest {
   /** Hosts the recipe may call through `ctx.http`. Defaults to none. */
   network?: string[];
   /**
+   * Secrets the recipe may ask for through `ctx.secrets`, by name: `SONAR_TOKEN`. Whoever runs
+   * the recipe sets each in the environment as `LR_SECRET_<NAME>`. Defaults to none.
+   */
+  secrets?: string[];
+  /**
    * How long a result stays valid when it depends on something outside the repository: a number
    * and a unit, such as `"12h"` or `"7d"`. Required when `inputs` contains `external`.
    */
@@ -283,7 +297,7 @@ export interface RecipeDefinition<S extends ParamsSchema | undefined = undefined
 export const RECIPE_BRAND = "__lanternaRubraRecipe";
 
 /** A validated, normalized recipe. Produced by `defineRecipe`. */
-export interface Recipe extends Required<Pick<RecipeManifest, "dependsOn" | "inputs" | "network" | "tags">> {
+export interface Recipe extends Required<Pick<RecipeManifest, "dependsOn" | "inputs" | "network" | "secrets" | "tags">> {
   readonly [RECIPE_BRAND]: 1;
   readonly id: string;
   readonly version: string;

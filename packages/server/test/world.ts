@@ -131,6 +131,8 @@ export async function world(
     /** How recipe code is confined. The default of a test installation, unless given. */
     isolation?: IsolationLevel;
     repositories?: Array<{ name: string; files: Record<string, string>; executable?: string[]; archived?: boolean }>;
+    /** Secrets for recipes, as the workers hold them. */
+    secrets?: Record<string, string>;
   } = {},
 ): Promise<World> {
   const fake = new FakeGitHub({ owner: "acme", appPublicKey: keys.publicKey });
@@ -167,7 +169,10 @@ export async function world(
     writeKit: () => githubKit({ credentials, apiUrl: fake.url }),
     broker: { tokenFor: (job) => issueToken(installation.db, kit as ReturnType<typeof githubKit>, job) },
     ...(options.isolation ? { isolation: options.isolation } : {}),
-    ...(options.clock ? { scheduler: { now: options.clock }, worker: { now: options.clock } } : {}),
+    ...(options.clock ? { scheduler: { now: options.clock } } : {}),
+    ...(options.clock || options.secrets
+      ? { worker: { ...(options.clock ? { now: options.clock } : {}), ...(options.secrets ? { secrets: options.secrets } : {}) } }
+      : {}),
     ...(options.remediator === false
       ? { remediator: false as const }
       : options.remediator === undefined && !options.clock

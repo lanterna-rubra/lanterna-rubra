@@ -5,7 +5,7 @@ import { changeSetDiff, describeChanges, type FixResult, generateFix } from "@la
 
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
 import { isRemoteReference } from "../remote.ts";
-import { prepareTarget, requireKnownRecipes, type TargetFlags } from "./run.ts";
+import { describeMissingSecrets, prepareTarget, requireKnownRecipes, type TargetFlags } from "./run.ts";
 
 export interface FixFlags extends TargetFlags {
   recipe?: string[];
@@ -69,7 +69,9 @@ async function fixPrepared(flags: FixFlags, io: Io, { repoPath, workspace, optio
         : result.status === "no_fix"
           ? `"${recipeId}" fails (${result.outcome.message}) but the recipe does not implement a fix.`
           : result.status === "skipped"
-            ? `"${recipeId}" cannot be evaluated here: it needs ${result.skipped.missingInputs?.join(", ") ?? result.skipped.dependency}. Supply it with --context${result.skipped.missingInputs?.includes("external") ? " or --allow-network" : ""}.`
+            ? result.skipped.reason === "secret_unavailable"
+              ? `"${recipeId}" cannot be evaluated here: it needs ${describeMissingSecrets(result.skipped.missingSecrets ?? [])}.`
+              : `"${recipeId}" cannot be evaluated here: it needs ${result.skipped.missingInputs?.join(", ") ?? result.skipped.dependency}. Supply it with --context${result.skipped.missingInputs?.includes("external") ? " or --allow-network" : ""}.`
             : result.reason;
     if (format === "json") emitJson({ applied: false, reason: explanation, changes: [] });
     else if (result.status === "rejected") io.err(`${c.magenta("fix rejected")}  ${explanation}`);

@@ -104,6 +104,7 @@ export async function runSandboxChild(options: SandboxChildOptions): Promise<voi
       now: new Date(received.now),
       timeoutMs: received.timeoutMs,
       availableInputs: received.inputs,
+      availableSecrets: Array.isArray(received.secrets) ? received.secrets : [],
       transportFor,
       onStart: (recipeId) => send({ t: "start", recipeId }),
       onOutcome: (outcome) => send({ t: "outcome", outcome }),

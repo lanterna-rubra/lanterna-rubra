@@ -39,6 +39,7 @@ export type {
   RecipeDefinition,
   RecipeManifest,
   RepoInfo,
+  SecretsApi,
   SettingsApi,
   Severity,
   Status,

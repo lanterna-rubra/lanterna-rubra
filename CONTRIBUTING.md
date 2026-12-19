@@ -137,5 +137,5 @@ A report is most useful with: the recipe (or the `lr` command), a minimal reposi
 shows the problem — ideally as a `testRecipe` case — what you expected, and the output of
 `lr --version`.
 
-Please do not report security problems in public issues. Use the repository's private
-vulnerability reporting instead (the **Security** tab on GitHub).
+Please do not report security problems in public issues. [SECURITY.md](SECURITY.md) says how
+to report one privately, and what is in scope.

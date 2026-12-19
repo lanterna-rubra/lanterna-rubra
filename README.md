@@ -122,6 +122,7 @@ Start with [Getting started](docs/getting-started.md) to write a first recipe, o
 | [Roadmap](docs/ROADMAP.md) | What is planned, deferred or considered, and not built. |
 | [Technical validations](docs/validations/README.md) | The questions that were answered by trying rather than by reasoning, and their outcomes. |
 | [Contributing](CONTRIBUTING.md) | Setting up, how the code is organized, and how a release is made. |
+| [Security policy](SECURITY.md) | How to report a vulnerability privately, what is in scope, and which versions are fixed. |
 
 ## Status
 

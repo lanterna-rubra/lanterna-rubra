@@ -1,3 +1,4 @@
+import { secretMask } from "@lanterna-rubra/core";
 import { migrate, openDatabase, pendingMigrations } from "@lanterna-rubra/store";
 
 import { type ApiToken, createApp } from "./api/app.ts";
@@ -34,7 +35,9 @@ export interface StartOptions {
 
 /** Start the components of a role in this process. */
 export async function startServer(settings: ServerSettings, options: StartOptions = {}): Promise<RunningServer> {
-  const log = options.log ?? createLogger({ level: settings.logLevel, fields: { role: settings.role } });
+  const log =
+    options.log ??
+    createLogger({ level: settings.logLevel, fields: { role: settings.role }, mask: secretMask(Object.values(settings.recipeSecrets)) });
   const schedules = settings.role === "scheduler" || settings.role === "all";
   const works = settings.role === "worker" || settings.role === "all";
   const serves = settings.role === "api" || settings.role === "all";
@@ -106,7 +109,7 @@ export async function startServer(settings: ServerSettings, options: StartOption
         settings.role === "all" ? localBroker(db, kit, pacer) : httpBroker(settings.brokerUrl as string, settings.internalToken as string);
       worker = new Worker(
         { ...core, kit, broker },
-        { concurrency: settings.workerConcurrency, isolation: settings.isolation, ...options.worker },
+        { concurrency: settings.workerConcurrency, isolation: settings.isolation, secrets: settings.recipeSecrets, ...options.worker },
       );
       // Refuses to start when the configured isolation level cannot be had.
       await worker.start();
@@ -220,7 +223,11 @@ export async function main(argv: string[], env: Record<string, string | undefine
     );
     return 2;
   }
-  const log = createLogger({ level: settings.logLevel, fields: { role: settings.role } });
+  const log = createLogger({
+    level: settings.logLevel,
+    fields: { role: settings.role },
+    mask: secretMask(Object.values(settings.recipeSecrets)),
+  });
 
   if (settings.role === "migrate") {
     const db = openDatabase({ url: settings.databaseUrl, poolSize: 3, applicationName: "lanterna-rubra-migrate" });

@@ -41,6 +41,17 @@ import {
 } from "@lanterna-rubra/core";
 import { compileRecipe } from "@lanterna-rubra/declarative";
 
+/** What a stand-in for the network answers a recipe's request with. */
+export interface HttpReply {
+  /** Default: 200. */
+  status?: number;
+  headers?: Record<string, string>;
+  /** The body, as text. */
+  body?: string;
+  /** The body, as a value sent as JSON. Use instead of `body`. */
+  json?: unknown;
+}
+
 export interface RecipeTestCase {
   /** A directory holding a repository state, relative to the test file. */
   fixture?: string;
@@ -65,6 +76,13 @@ export interface RecipeTestCase {
   settings?: NormalizedSettings;
   /** Organization directory, for recipes with the `org` input. */
   org?: OrgDirectory;
+  /** Values for the secrets the recipe declares, by name. They never come from the environment of the test. */
+  secrets?: Record<string, string>;
+  /**
+   * What `ctx.http` reaches, in place of the network: called with the request a recipe makes
+   * to a host it declares. Without it a recipe that needs the network is not evaluated.
+   */
+  http?: (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => HttpReply | Promise<HttpReply>;
   /** Results of dependencies, instead of running them. */
   deps?: Record<string, { status: Status; data?: unknown }>;
   repo?: Partial<RepoInfo>;
@@ -167,6 +185,7 @@ export async function runRecipe(
       ? directoryTemplates(isAbsolute(options.templates) ? options.templates : resolve(baseDir, options.templates))
       : chainTemplates(options.templates ? mapTemplates(options.templates) : undefined, controlRepoTemplates(baseDir));
 
+  const http = testCase.http;
   const evaluation: EvaluateOptions = {
     recipes,
     content: contentOf(testCase, baseDir),
@@ -178,6 +197,24 @@ export async function runRecipe(
     fakeDeps,
     templates,
     now: testCase.now === undefined ? new Date("2026-01-01T00:00:00Z") : new Date(testCase.now),
+    secrets: testCase.secrets ?? {},
+    ...(http === undefined
+      ? {}
+      : {
+          allowNetwork: true,
+          // The host has already refused what the recipe does not declare: this stands for the network alone.
+          fetch: (async (input: unknown, init?: { method?: string; headers?: unknown; body?: unknown }) => {
+            const reply = await http(String(input), {
+              method: init?.method ?? "GET",
+              headers: { ...((init?.headers as Record<string, string> | undefined) ?? {}) },
+              ...(typeof init?.body === "string" ? { body: init.body } : {}),
+            });
+            return new Response(reply.json !== undefined ? JSON.stringify(reply.json) : (reply.body ?? ""), {
+              status: reply.status ?? 200,
+              headers: { ...(reply.json !== undefined ? { "content-type": "application/json" } : {}), ...reply.headers },
+            });
+          }) as unknown as typeof fetch,
+        }),
     // Always through the serializing boundary: a recipe that only works with shared memory
     // would break in production.
     transport: "loopback",
@@ -186,9 +223,16 @@ export async function runRecipe(
   const report = await evaluateRepository(evaluation);
   const skipped = report.skipped.find((entry) => entry.recipeId === recipe.id);
   if (skipped) {
+    if (skipped.reason === "secret_unavailable") {
+      const names = skipped.missingSecrets ?? [];
+      throw new Error(
+        `Recipe "${recipe.id}" was not evaluated: it declares the secret${names.length === 1 ? "" : "s"} ${names.join(", ")}. Give ${names.length === 1 ? "it a value" : "each a value"} in \`secrets\` in the test case.`,
+      );
+    }
     const what = skipped.missingInputs?.join(", ") ?? `dependency ${skipped.dependency}`;
+    const supply = (input: string) => (input === "external" ? "`http`" : `\`${input}\``);
     throw new Error(
-      `Recipe "${recipe.id}" was not evaluated: it needs ${what}. Supply ${skipped.missingInputs?.map((i) => `\`${i}\``).join(" and ") ?? "it"} in the test case.`,
+      `Recipe "${recipe.id}" was not evaluated: it needs ${what}. Supply ${skipped.missingInputs?.map(supply).join(" and ") ?? "it"} in the test case.`,
     );
   }
   const outcome = report.outcomes.find((entry) => entry.recipeId === recipe.id) as RecipeOutcome;

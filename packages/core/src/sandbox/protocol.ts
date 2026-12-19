@@ -34,6 +34,11 @@ export interface SandboxJob {
   timeoutMs: number;
   inputs: InputKind[];
   /**
+   * The names of the secrets the worker holds. Names alone: a value crosses only when a recipe
+   * that declares the secret asks for it.
+   */
+  secrets?: string[];
+  /**
    * A fix job: evaluate this recipe — it is the one in `select` — and, if it fails, run its fix
    * and report what it produced. The sandbox verifies nothing; the worker does.
    */

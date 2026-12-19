@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { withoutTrailingSlashes } from "@lanterna-rubra/core";
+import { readSecrets, SECRET_ENV_PREFIX, type Secrets, withoutTrailingSlashes } from "@lanterna-rubra/core";
 
 import type { ApiToken } from "./api/app.ts";
 import type { IsolationLevel } from "./isolation.ts";
@@ -51,6 +51,11 @@ export interface ServerSettings {
   isolation: IsolationLevel;
   workDir: string;
   logLevel: LogLevel;
+  /**
+   * Secrets for recipes, by name: what `LR_SECRET_<NAME>` holds. Read by the roles that run
+   * recipes, and by nothing else; a recipe is handed the ones it declares.
+   */
+  recipeSecrets: Secrets;
 }
 
 /** The start-up settings are wrong. `problems` are complete sentences for the operator. */
@@ -132,7 +137,21 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     isolation: oneOf("LR_ISOLATION", ["process", "sandbox"] as const, "process"),
     workDir: plain("LR_WORK_DIR") ?? join(tmpdir(), "lanterna-rubra"),
     logLevel: oneOf("LR_LOG_LEVEL", ["debug", "info", "warn", "error"] as const, "info"),
+    recipeSecrets: {},
   };
+
+  // Secrets for recipes belong where recipes run, and nowhere else.
+  if (role === "worker" || role === "all") {
+    const read = readSecrets(env);
+    settings.recipeSecrets = read.secrets;
+    problems.push(...read.problems);
+  } else if (role !== "migrate") {
+    const given = Object.keys(env).filter((name) => name.startsWith(SECRET_ENV_PREFIX) && plain(name) !== undefined);
+    if (given.length > 0)
+      problems.push(
+        `The ${role} role must not be given secrets for recipes (${given.sort().join(", ")}): it runs no recipe. Give them to the workers alone.`,
+      );
+  }
 
   const schedules = role === "scheduler" || role === "all";
   const serves = role === "api" || role === "all";

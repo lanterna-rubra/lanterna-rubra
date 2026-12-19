@@ -1,4 +1,5 @@
 import type { Evidence } from "./model/index.ts";
+import { type Mask, maskValue } from "./secrets.ts";
 
 const MASK = "[REDACTED]";
 /** Text longer than this is cut before it is scanned, so that redaction is bounded in time. */
@@ -26,10 +27,15 @@ const PATTERNS: Array<[RegExp, string?]> = [
   ],
 ];
 
-/** Mask what looks like a credential. Never throws; the result is never longer than the input plus a note. */
-export function redactText(text: string): string {
+/**
+ * Mask what looks like a credential — and, given a mask of the secrets handed to recipes, what
+ * is one whatever it looks like. Never throws; the result is never longer than the input plus a note.
+ */
+export function redactText(text: string, mask?: Mask): string {
   try {
-    let out = text.length > MAX_SCAN_CHARS ? `${text.slice(0, MAX_SCAN_CHARS)}… [truncated]` : text;
+    // The known values first, over the whole text: cutting must not leave the tail of one behind.
+    const known = mask ? mask(text) : text;
+    let out = known.length > MAX_SCAN_CHARS ? `${known.slice(0, MAX_SCAN_CHARS)}… [truncated]` : known;
     for (const [pattern, replacement] of PATTERNS) out = out.replace(pattern, replacement ?? MASK);
     return out;
   } catch {
@@ -38,12 +44,15 @@ export function redactText(text: string): string {
 }
 
 /** Redact every string inside a JSON-like value, to a bounded depth. */
-export function redactValue<T>(value: T, depth = 0): T {
-  if (typeof value === "string") return redactText(value) as T;
-  if (value === null || typeof value !== "object" || depth > 8) return value;
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, depth + 1)) as T;
+export function redactValue<T>(value: T, mask?: Mask, depth = 0): T {
+  if (typeof value === "string") return redactText(value, mask) as T;
+  if (value === null || typeof value !== "object") return value;
+  // Below the depth that is scanned for patterns, the known values are still masked.
+  if (depth > 8) return mask ? maskValue(value, mask) : value;
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, mask, depth + 1)) as T;
   const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = redactValue(item, depth + 1);
+  for (const [key, item] of Object.entries(value as Record<string, unknown>))
+    out[mask ? mask(key) : key] = redactValue(item, mask, depth + 1);
   return out as T;
 }
 
@@ -52,13 +61,27 @@ export interface Redactable {
   evidence: Evidence[];
   error?: { kind: string; message: string };
   logs?: Array<{ level: string; message: string; fields?: Record<string, unknown> }>;
+  /** What a recipe hands to its dependents. */
+  data?: unknown;
 }
 
-/** What is stored about an evaluation, with credentials masked (SPEC §12.1). */
-export function redactOutcome<T extends Redactable>(outcome: T): T {
-  const out: T = { ...outcome, evidence: outcome.evidence.map((item) => ({ ...item, detail: redactText(item.detail) })) };
-  if (outcome.message !== undefined) out.message = redactText(outcome.message);
-  if (outcome.error) out.error = { ...outcome.error, message: redactText(outcome.error.message) };
-  if (outcome.logs) out.logs = outcome.logs.map((entry) => redactValue(entry));
+/**
+ * What is stored about an evaluation, with credentials masked (SPEC §12.1). With a mask of the
+ * secrets handed to recipes, their values are removed from every part of it — the data handed
+ * to dependents and the paths of the evidence included, which are otherwise left as they are.
+ */
+export function redactOutcome<T extends Redactable>(outcome: T, mask?: Mask): T {
+  const out: T = {
+    ...outcome,
+    evidence: outcome.evidence.map((item) => {
+      const evidence = { ...item, detail: redactText(item.detail, mask) };
+      if (mask && typeof item.path === "string") evidence.path = mask(item.path);
+      return evidence;
+    }),
+  };
+  if (outcome.message !== undefined) out.message = redactText(outcome.message, mask);
+  if (outcome.error) out.error = { ...outcome.error, message: redactText(outcome.error.message, mask) };
+  if (outcome.logs) out.logs = outcome.logs.map((entry) => redactValue(entry, mask));
+  if (mask && outcome.data !== undefined) out.data = maskValue(outcome.data, mask);
   return out;
 }

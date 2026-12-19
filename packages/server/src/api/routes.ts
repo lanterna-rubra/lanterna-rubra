@@ -154,7 +154,7 @@ async function recipeRows(db: Db, id?: string) {
     let manifest: z.infer<typeof s.recipe>["manifest"] = null;
     if (row.manifest) {
       const { id: _id, title: _title, severity: _severity, category: _category, ...rest } = row.manifest;
-      manifest = rest;
+      manifest = { ...rest, secrets: rest.secrets ?? [] };
     }
     return {
       id: row.id,

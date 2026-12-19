@@ -18,6 +18,8 @@ import {
   type Status,
 } from "./model/index.ts";
 import { attributeMatches, repositoryAttributes } from "./policy.ts";
+import { redactOutcome } from "./redact.ts";
+import { secretMask, type Secrets } from "./secrets.ts";
 import type { TemplateSource } from "./templates.ts";
 import { type ContextTransport, loopbackTransport, roundTrip, type TransportMode } from "./transport.ts";
 
@@ -40,6 +42,16 @@ export interface EvaluateOptions {
   templates?: TemplateSource;
   /** Whether recipes may make the outbound requests they declare. */
   allowNetwork?: boolean;
+  /**
+   * The secrets this environment holds, by name. A recipe is handed the ones it declares, and
+   * their values are masked in every outcome.
+   */
+  secrets?: Secrets;
+  /**
+   * The names of the secrets that can be had here, when the values are held elsewhere — by the
+   * worker a sandbox process asks. Default: the names of `secrets`.
+   */
+  availableSecrets?: readonly string[];
   /** Dependency results supplied from outside instead of being evaluated. Test support. */
   fakeDeps?: Readonly<Record<string, DependencyResult>>;
   transport?: TransportMode;
@@ -90,8 +102,10 @@ export interface RecipeOutcome {
 export interface SkippedRecipe {
   recipeId: string;
   title: string;
-  reason: "input_unavailable" | "dependency_skipped";
+  reason: "input_unavailable" | "secret_unavailable" | "dependency_skipped";
   missingInputs?: InputKind[];
+  /** The secrets the recipe declares that are not set in this environment. */
+  missingSecrets?: string[];
   dependency?: string;
 }
 
@@ -181,6 +195,7 @@ export function hostFor(recipe: Recipe, options: EvaluateOptions): ContextTransp
     network: recipe.network,
     networkEnabled: options.allowNetwork ?? false,
     fetch: options.fetch,
+    secrets: { declared: recipe.secrets, values: options.secrets ?? {} },
   });
 }
 
@@ -204,6 +219,10 @@ export async function evaluateWithInternals(options: EvaluateOptions): Promise<E
     if (options.allowNetwork) available.add("external");
   }
   const transportFor = options.transportFor ?? ((recipe: Recipe) => makeTransport(options.transport, hostFor(recipe, options)));
+  const availableSecrets = new Set(options.availableSecrets ?? Object.keys(options.secrets ?? {}));
+  // Where the values are held here, they are kept out of what is reported — as a worker keeps
+  // them out of what it stores. Dependents are handed a recipe's data as it gave it.
+  const mask = options.secrets && Object.keys(options.secrets).length > 0 ? secretMask(Object.values(options.secrets)) : undefined;
 
   // Raw status and data per recipe, as dependents see them.
   const known = new Map<string, DependencyResult>(Object.entries(fakeDeps));
@@ -220,6 +239,14 @@ export async function evaluateWithInternals(options: EvaluateOptions): Promise<E
     if (missingInputs.length > 0) {
       skippedIds.add(recipe.id);
       skipped.push({ recipeId: recipe.id, title: recipe.title, reason: "input_unavailable", missingInputs });
+      continue;
+    }
+    // A secret that is not set is the environment's to supply, like an input: the recipe is not
+    // evaluated, and says nothing about the repository.
+    const missingSecrets = recipe.secrets.filter((name) => !availableSecrets.has(name));
+    if (missingSecrets.length > 0) {
+      skippedIds.add(recipe.id);
+      skipped.push({ recipeId: recipe.id, title: recipe.title, reason: "secret_unavailable", missingSecrets });
       continue;
     }
     const skippedDependency = recipe.dependsOn.find((dep) => skippedIds.has(dep));
@@ -248,8 +275,9 @@ export async function evaluateWithInternals(options: EvaluateOptions): Promise<E
     const finish = (status: Status, extra: Partial<RecipeOutcome> = {}) => {
       Object.assign(outcome, extra, { status, durationMs: Math.round(performance.now() - started) });
       known.set(recipe.id, { status, data: outcome.data });
-      outcomes.push(outcome);
-      options.onOutcome?.(outcome);
+      const reported = mask ? redactOutcome(outcome, mask) : outcome;
+      outcomes.push(reported);
+      options.onOutcome?.(reported);
     };
     const fail = (kind: ErrorKind, message: string) => finish("error", { error: { kind, message } });
 

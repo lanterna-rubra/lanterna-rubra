@@ -120,6 +120,7 @@ export function createCheckContext(
         return response;
       },
     },
+    secrets: { get: (name) => transport.call("secrets.get", [name]) as Promise<string> },
     log: { debug: log("debug"), info: log("info"), warn: log("warn") },
     clock: { now: () => new Date(payload.now) },
     dep(id) {

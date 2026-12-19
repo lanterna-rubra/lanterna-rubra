@@ -101,6 +101,46 @@ testRecipe(readmeHasTitle, {
   "a supplied not_applicable propagates": { files: {}, expect: "not_applicable", deps: { "readme-exists": { status: "not_applicable" } } },
 });
 
+// A service of the organization's: a secret from the case, and the network played by the case.
+const gateIsOpen = defineRecipe({
+  id: "quality-gate-open",
+  version: "1.0.0",
+  title: "The quality gate is open",
+  description: "d",
+  severity: "high",
+  inputs: ["external"],
+  ttl: "6h",
+  network: ["quality.example.com"],
+  secrets: ["QUALITY_TOKEN"],
+  async check(ctx) {
+    const token = await ctx.secrets.get("QUALITY_TOKEN");
+    const response = await ctx.http.fetch(`https://quality.example.com/gate/${ctx.repo.name}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (response.status === 401) return fail({ message: `Refused the token ${token}`, evidence: [] });
+    const gate = await response.json<{ open: boolean }>();
+    return gate.open ? pass() : fail({ message: "The gate is closed", evidence: [] });
+  },
+});
+const gate =
+  (open: boolean) =>
+  (url: string, init: { headers: Record<string, string> }): { status?: number; json?: unknown } =>
+    url === "https://quality.example.com/gate/fixture" && init.headers.authorization === "Bearer a-test-value"
+      ? { json: { open } }
+      : { status: 401 };
+
+testRecipe(gateIsOpen, {
+  "open, with the token the case gives": { expect: "pass", secrets: { QUALITY_TOKEN: "a-test-value" }, http: gate(true) },
+  closed: { expect: "fail", message: "The gate is closed", secrets: { QUALITY_TOKEN: "a-test-value" }, http: gate(false) },
+  // As a worker stores it: the value is never part of what a recipe reports.
+  "a token that is refused": {
+    expect: "fail",
+    message: "Refused the token [REDACTED]",
+    secrets: { QUALITY_TOKEN: "another-value" },
+    http: gate(true),
+  },
+});
+
 // The org input, from a fake directory.
 testRecipe(ownersAreMembers, {
   "all owners known": {
@@ -174,6 +214,37 @@ describe("when a case does not behave as declared, the error says why", () => {
       runRecipe(ownersAreMembers, { files: { CODEOWNERS: "* @a" } }),
       /was not evaluated: it needs org\. Supply `org` in the test case/,
     );
+    await expectError(
+      runRecipe(gateIsOpen, { http: gate(true) }),
+      /was not evaluated: it declares the secret QUALITY_TOKEN\. Give it a value in `secrets` in the test case/,
+    );
+    await expectError(
+      runRecipe(gateIsOpen, { secrets: { QUALITY_TOKEN: "a-test-value" } }),
+      /was not evaluated: it needs external\. Supply `http` in the test case/,
+    );
+    // The environment of the test is no source of secrets.
+    process.env.LR_SECRET_QUALITY_TOKEN = "from-the-environment";
+    try {
+      await expectError(runRecipe(gateIsOpen, { http: gate(true) }), /it declares the secret QUALITY_TOKEN/);
+    } finally {
+      delete process.env.LR_SECRET_QUALITY_TOKEN;
+    }
+    // A host the recipe does not declare is refused before the case is asked anything.
+    const elsewhere = defineRecipe({
+      ...gateIsOpen,
+      id: "calls-elsewhere",
+      secrets: [],
+      check: async (ctx) => ((await ctx.http.fetch("https://elsewhere.example.com/")).ok ? pass() : fail({ message: "no", evidence: [] })),
+    });
+    let asked = 0;
+    const run = await runRecipe(elsewhere, {
+      http: () => {
+        asked++;
+        return {};
+      },
+    });
+    expect(run.outcome.error?.message).toContain("elsewhere.example.com denied");
+    expect(asked).toBe(0);
   });
   test("a missing fixture directory, or both fixture and files", async () => {
     await expectError(runRecipe(readmeExists, { fixture: "fixtures/nope" }), /Fixture directory not found/);

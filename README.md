@@ -163,6 +163,7 @@ versions; [Upgrading](docs/upgrading.md) says what each change asks of an instal
 | Recipes from packages, and `lr` for writing a package | Merged, in 0.4 |
 | Bills of materials and signed attestations of a release | Merged, in 0.4 |
 | A Helm chart | Merged, in 0.4 |
+| Secrets for recipes that call a service of yours | Merged, in 0.4 |
 | A community library of recipes | Planned |
 | Metrics, notifications | Planned |
 | Azure DevOps | Planned |

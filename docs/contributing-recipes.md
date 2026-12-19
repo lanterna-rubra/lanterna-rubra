@@ -13,7 +13,8 @@ Organization-specific rules belong in that organization's control repo, not here
 - [ ] It checks one thing. Two rules are two recipes, linked with `dependsOn` if one needs the other.
 - [ ] It is declarative (YAML) unless the rule needs logic. A reviewer should not have to read
       TypeScript to learn that a file must exist.
-- [ ] It needs nothing but what it declares in `inputs` and `network`.
+- [ ] It needs nothing but what it declares in `inputs` and `network`, and no secret: a recipe
+      that ships with the product cannot count on one being set.
 
 **Manifest**
 

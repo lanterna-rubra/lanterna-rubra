@@ -1,6 +1,7 @@
 import type { ContentSource } from "./content/types.ts";
-import { EngineError, InputUnavailableError, NetworkDeniedError } from "./errors.ts";
+import { EngineError, InputUnavailableError, NetworkDeniedError, NotDeclaredError, NotSetError } from "./errors.ts";
 import type { HttpRequestInit, NormalizedSettings, Team } from "./model/index.ts";
+import type { Secrets } from "./secrets.ts";
 import { renderTemplate, type TemplateSource } from "./templates.ts";
 import type { ContextTransport } from "./transport.ts";
 
@@ -19,6 +20,8 @@ export interface HostOptions {
   network: string[];
   /** Whether outbound requests are permitted at all in this environment. */
   networkEnabled: boolean;
+  /** The secrets the recipe declares, and the values this environment holds — of which it is handed the declared ones alone. */
+  secrets?: { declared: readonly string[]; values: Secrets };
   fetch?: typeof fetch;
 }
 
@@ -75,6 +78,15 @@ export function createHost(options: HostOptions): ContextTransport {
     "org.members": async ([team]) => findTeam(requireOrg(), team as string)?.members ?? [],
 
     "templates.render": ([name, vars]) => renderTemplate(options.templates, name as string, (vars as Record<string, unknown>) ?? {}),
+
+    "secrets.get": async ([name]) => {
+      const declared = options.secrets?.declared ?? [];
+      // What the recipe declared is checked before anything is looked up.
+      if (typeof name !== "string" || !declared.includes(name)) throw new NotDeclaredError(String(name), declared);
+      const values = options.secrets?.values ?? {};
+      if (!Object.hasOwn(values, name)) throw new NotSetError(name);
+      return values[name];
+    },
 
     "http.fetch": async ([rawUrl, rawInit]) => {
       let url: URL;

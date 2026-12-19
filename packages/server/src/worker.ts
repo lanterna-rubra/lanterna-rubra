@@ -15,6 +15,8 @@ import {
   DirectoryContent,
   type ErrorKind,
   mapTemplates,
+  type Mask,
+  maskValue,
   MemoryContent,
   type NormalizedSettings,
   ProviderError,
@@ -25,6 +27,10 @@ import {
   runInSandbox,
   type SandboxJob,
   type SandboxProcess,
+  type SandboxRunResult,
+  secretMask,
+  type Secrets,
+  secretVariable,
   type Status,
   type TemplateSource,
   type TrustedRecipeInfo,
@@ -83,6 +89,11 @@ export interface WorkerOptions {
   heartbeatMs?: number;
   /** How long a job rests after no scheduler answered a request for its token. */
   schedulerRetryMs?: number;
+  /**
+   * Secrets for recipes, by name. A recipe is handed the values of the ones it declares, when it
+   * asks; they are kept out of everything this worker stores and logs.
+   */
+  secrets?: Secrets;
   /** Start sandbox processes some other way. For tests. */
   spawn?: () => SandboxProcess | Promise<SandboxProcess>;
   /** The time results are stamped with. The system clock, unless a test moves time. */
@@ -116,6 +127,9 @@ export class Worker {
   private readonly catalogs = new Map<number, Promise<LoadedCatalog>>();
   private readonly children = new Set<SandboxProcess>();
   private launcher: SandboxLauncher | undefined;
+  private readonly secrets: Secrets;
+  /** Removes the values of the secrets from a text. Undefined when this worker holds none. */
+  private readonly mask: Mask | undefined;
   private slots: Promise<void>[] = [];
   private stopping = false;
   private killed = false;
@@ -136,6 +150,32 @@ export class Worker {
     this.concurrency = Math.max(1, options.concurrency ?? 4);
     this.leaseMs = options.leaseMs ?? 60_000;
     this.pollMs = options.pollMs ?? 1_000;
+    this.secrets = options.secrets ?? {};
+    this.mask = Object.keys(this.secrets).length > 0 ? secretMask(Object.values(this.secrets)) : undefined;
+  }
+
+  /** The secrets a recipe declares that this worker does not hold. */
+  private missingSecrets(declared: readonly string[] | undefined): string[] {
+    return (declared ?? []).filter((name) => !Object.hasOwn(this.secrets, name));
+  }
+
+  /**
+   * What a sandbox run reports besides its outcomes, without the values of the secrets: a
+   * recipe that was handed one may have printed it, and the last output of a process that
+   * failed is quoted in the failure. The operations of a fix are left as they are — a change
+   * that holds a value is refused whole, not rewritten.
+   */
+  private withoutSecrets(result: SandboxRunResult): SandboxRunResult {
+    const mask = this.mask;
+    if (mask === undefined) return result;
+    const out: SandboxRunResult = { ...result };
+    if (result.failure !== undefined) out.failure = mask(result.failure);
+    if (result.fixFailure !== undefined) out.fixFailure = mask(result.fixFailure);
+    if (result.fix !== undefined) {
+      const { operations, ...rest } = result.fix;
+      out.fix = { ...maskValue(rest, mask), ...(operations === undefined ? {} : { operations }) };
+    }
+    return out;
   }
 
   /** Check that sandbox processes can be started at the configured level, then begin claiming jobs. */
@@ -315,7 +355,7 @@ export class Worker {
       ...fields,
     });
     const failed = (recipeId: string, kind: ErrorKind, message: string) =>
-      write(recipeId, { status: "error", evidence: [], error: { kind, message: redactText(message) }, durationMs: 0 });
+      write(recipeId, { status: "error", evidence: [], error: { kind, message: redactText(message, this.mask) }, durationMs: 0 });
 
     const writes: ResultWrite[] = [];
     const stats = new Map<string, { evaluated: number; errors: number }>();
@@ -424,8 +464,12 @@ export class Worker {
           now: run.clock.toISOString(),
           timeoutMs: limits.recipeTimeoutSeconds * 1000,
           inputs: ALL_INPUTS,
+          // Names, and of what these recipes declare alone.
+          secrets: [...new Set(evaluate.flatMap((recipe) => recipe.manifest.secrets ?? []))].filter((name) =>
+            Object.hasOwn(this.secrets, name),
+          ),
         };
-        const result = await runInSandbox({
+        const ran = await runInSandbox({
           job: sandboxJob,
           spawn: async () => {
             if (leaseLost || this.killed) throw new LeaseLostError("the job is no longer this worker's");
@@ -445,6 +489,8 @@ export class Worker {
                 ...(connection.directory ? { org: connection.directory } : {}),
                 network: plan.byId.get(recipeId)?.manifest.network ?? [],
                 networkEnabled: true,
+                // A recipe is handed what the catalog says it declares, whatever the process claims.
+                secrets: { declared: plan.byId.get(recipeId)?.manifest.secrets ?? [], values: this.secrets },
               });
               transports.set(recipeId, transport);
             }
@@ -456,6 +502,7 @@ export class Worker {
           jobTimeoutMs: limits.jobTimeoutSeconds * 1000,
           memoryLimitBytes: limits.memoryLimitMb * MB,
         });
+        const result = this.withoutSecrets(ran);
         if (this.killed || leaseLost) throw new LeaseLostError();
 
         if (result.failure !== undefined && job.attempts < limits.maxAttempts) {
@@ -470,15 +517,19 @@ export class Worker {
         for (const recipe of evaluate) {
           const raw = reported.get(recipe.id);
           if (!raw) {
+            // From what this worker knows itself: what the process says of secrets counts for nothing.
+            const unset = this.missingSecrets(recipe.manifest.secrets);
             const why =
               result.failure ??
-              (skipped.has(recipe.id)
-                ? `It was not evaluated: ${skipped.get(recipe.id)?.reason}`
-                : `The job's time limit of ${limits.jobTimeoutSeconds} s was reached before it was evaluated`);
+              (unset.length > 0
+                ? `It was not evaluated: ${unset.length > 1 ? "secrets it declares are" : "a secret it declares is"} not set for the workers (${unset.map(secretVariable).join(", ")})`
+                : skipped.has(recipe.id)
+                  ? `It was not evaluated: ${skipped.get(recipe.id)?.reason}`
+                  : `The job's time limit of ${limits.jobTimeoutSeconds} s was reached before it was evaluated`);
             writes.push(failed(recipe.id, "infrastructure", why));
             continue;
           }
-          const outcome: RecipeOutcome = redactOutcome(raw);
+          const outcome: RecipeOutcome = redactOutcome(raw, this.mask);
           const before = stored.get(recipe.id);
           const fields: Omit<ResultWrite, "recipeId" | "recipeDigest" | "fingerprint"> = {
             status: outcome.status,
@@ -588,7 +639,7 @@ export class Worker {
         db,
         attempt.id,
         this.id,
-        { state, cause: `generation ended: ${state}`, reason: redactText(reason), ...extra },
+        { state, cause: `generation ended: ${state}`, reason: redactText(reason, this.mask), ...extra },
         now(),
       );
       if (!done) throw new LeaseLostError();
@@ -687,7 +738,7 @@ export class Worker {
       }
 
       const recipes = closureOf(plan, [recipeId]);
-      const sandbox = (over: ContentSource, fix: boolean) => {
+      const sandbox = async (over: ContentSource, fix: boolean) => {
         const transports = new Map<string, ContextTransport>();
         const job: SandboxJob = {
           repo,
@@ -703,9 +754,12 @@ export class Worker {
           now: (run.clock as Date).toISOString(),
           timeoutMs: limits.recipeTimeoutSeconds * 1000,
           inputs: ALL_INPUTS,
+          secrets: [...new Set(recipes.flatMap((recipe) => recipe.manifest.secrets ?? []))].filter((name) =>
+            Object.hasOwn(this.secrets, name),
+          ),
           ...(fix ? { fix: recipeId } : {}),
         };
-        return runInSandbox({
+        const ran = await runInSandbox({
           job,
           spawn: async () => {
             if (leaseLost || this.killed) throw new LeaseLostError("the fix is no longer this worker's");
@@ -724,6 +778,7 @@ export class Worker {
                 network: plan.byId.get(id)?.manifest.network ?? [],
                 networkEnabled: true,
                 templates,
+                secrets: { declared: plan.byId.get(id)?.manifest.secrets ?? [], values: this.secrets },
               });
               transports.set(id, transport);
             }
@@ -734,6 +789,7 @@ export class Worker {
           jobTimeoutMs: limits.jobTimeoutSeconds * 1000,
           memoryLimitBytes: limits.memoryLimitMb * MB,
         });
+        return this.withoutSecrets(ran);
       };
       /** The sandbox as a whole did not work. Ours, not the recipe's: try again, a few times. */
       const again = async (failure: string): Promise<void> => {
@@ -748,11 +804,15 @@ export class Worker {
       const first = await sandbox(content, true);
       if (this.killed || leaseLost) throw new LeaseLostError();
       if (first.failure !== undefined) return again(first.failure);
-      const outcome = first.outcomes.map(redactOutcome).find((item) => item.recipeId === recipeId);
+      const outcome = first.outcomes.map((item) => redactOutcome(item, this.mask)).find((item) => item.recipeId === recipeId);
       if (first.fixFailure !== undefined) return end("rejected", first.fixFailure, known);
       const produced = first.fix;
       if (!produced || produced.recipeId !== recipeId || produced.status === "skipped") {
-        const why = first.skipped.find((item) => item.recipeId === recipeId)?.reason ?? produced?.reason;
+        const unset = this.missingSecrets(plan.byId.get(recipeId)?.manifest.secrets);
+        const why =
+          unset.length > 0
+            ? `not set for the workers: ${unset.map(secretVariable).join(", ")}`
+            : (first.skipped.find((item) => item.recipeId === recipeId)?.reason ?? produced?.reason);
         return end("failed", `The check of "${recipeId}" could not be evaluated${why ? `: ${why}` : "."}`, known);
       }
       if (produced.status === "not_failing") {
@@ -781,8 +841,10 @@ export class Worker {
         evaluate: async (over) => {
           const second = await sandbox(over, false);
           sandboxFailure = second.failure;
-          return second.outcomes;
+          return second.outcomes.map((item) => redactOutcome(item, this.mask));
         },
+        // A change that holds the value of a secret would be written to a repository: it is refused.
+        ...(this.mask ? { mask: this.mask } : {}),
       });
       if (this.killed || leaseLost) throw new LeaseLostError();
       if (sandboxFailure !== undefined) return again(sandboxFailure);
@@ -827,8 +889,8 @@ export class Worker {
             hash: changeSetHash(verified.changes),
             files,
             diff: changeSetDiff(described),
-            title: redactText(verified.title),
-            body: redactText(verified.body),
+            title: redactText(verified.title, this.mask),
+            body: redactText(verified.body, this.mask),
             ...(outcome?.message === undefined ? {} : { message: outcome.message }),
             evidence: outcome?.evidence ?? [],
           },

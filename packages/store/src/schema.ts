@@ -124,6 +124,8 @@ export interface RecipeManifestRecord {
   inputs: Array<"content" | "settings" | "org" | "external" | "clock">;
   providers?: string[];
   network: string[];
+  /** The secrets the recipe declares, by name. Absent from a catalog stored before recipes could declare any. */
+  secrets?: string[];
   ttl?: string;
   hasFix: boolean;
   hasParams: boolean;

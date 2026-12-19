@@ -36,6 +36,7 @@ value — the way container platforms mount secrets.
 | `LR_BADGES` | `all`, `api` | `true`: a score badge is served for every repository, without sign-in, at an address that cannot be guessed ([the web UI](ui.md#the-score-badge)). Default `false`. |
 | `LR_INTERNAL_TOKEN` *(secret)* | `scheduler`, `worker` | **Required** for these roles. The secret a worker presents to the scheduler when it asks for a repository token. At least 16 characters. |
 | `LR_BROKER_URL` | `worker` | **Required.** Where a scheduler listens, for example `http://scheduler:8080`. |
+| `LR_SECRET_<NAME>` *(secret)* | `all`, `worker` | The secret `<NAME>`, for the recipes that declare it. Any number of them. See [secrets for recipes](operations.md#secrets-for-recipes). |
 | `LR_HOST` | any | Address to listen on. Default `0.0.0.0`. |
 | `LR_PORT` | any | Port to listen on. Default `8080`. |
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by this process. Default `4`. |
@@ -50,6 +51,9 @@ A `worker` or `api` process that is given GitHub credentials refuses to start. T
 the scheduler and the remediator alone, and the credentials for writing (`LR_GITHUB_WRITE_*`)
 to the remediator. The client id and secret of sign-in are another matter: they open no
 repository, and the `api` role is where they belong.
+
+Secrets for recipes (`LR_SECRET_*`) belong where recipes run: an `api`, `scheduler` or
+`remediator` process that is given one refuses to start.
 
 A process checks all of its settings at start-up and, when any is wrong, lists every problem
 and exits with code 2.

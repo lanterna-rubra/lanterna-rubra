@@ -14,6 +14,8 @@ import {
 } from "./executor.ts";
 import { dependencyClosure } from "./graph.ts";
 import type { FailResult, FixDescription } from "./model/index.ts";
+import { redactValue } from "./redact.ts";
+import { holdsSecret, type Mask, secretMask } from "./secrets.ts";
 import { roundTrip } from "./transport.ts";
 
 export type FixResult =
@@ -112,6 +114,11 @@ export interface VerifyFixOptions {
   /** Evaluate the recipe and what it depends on over the given content. */
   evaluate(content: ContentSource): Promise<readonly RecipeOutcome[]>;
   limits?: ChangeSetLimits;
+  /**
+   * A mask of the secrets handed to recipes. A change that holds the value of one is refused —
+   * it would be written to a repository — and the title and the body are masked.
+   */
+  mask?: Mask;
 }
 
 export type VerifiedFix =
@@ -143,6 +150,9 @@ export async function verifyFix(options: VerifyFixOptions): Promise<VerifiedFix>
     const why = limits.forbidden?.(path);
     if (why !== undefined) return reject(`The fix touches ${path}: ${why}`);
     if (content !== null) bytes += Buffer.byteLength(content);
+    if (options.mask && holdsSecret(path, options.mask)) return reject("The fix names a file after the value of a secret");
+    if (options.mask && content !== null && holdsSecret(content, options.mask))
+      return reject(`The fix writes the value of a secret into ${path}`);
   }
   if (limits.maxBytes !== undefined && bytes > limits.maxBytes)
     return reject(`The fix writes ${bytes} bytes; the limit is ${limits.maxBytes}`);
@@ -160,7 +170,13 @@ export async function verifyFix(options: VerifyFixOptions): Promise<VerifiedFix>
       );
     }
   }
-  return { ok: true, title, body, changeSet, changes };
+  return {
+    ok: true,
+    title: options.mask ? options.mask(title) : title,
+    body: options.mask ? options.mask(body) : body,
+    changeSet,
+    changes,
+  };
 }
 
 /**
@@ -174,8 +190,12 @@ export async function generateFix(options: FixOptions & { limits?: ChangeSetLimi
   const { recipeId } = options;
   const produced = await produceFix(options);
   if (produced.status === "skipped" || produced.status === "not_failing" || produced.status === "no_fix") return produced;
-  const { outcome, logs } = produced;
-  if (produced.status === "threw") return { status: "rejected", recipeId, reason: produced.reason, outcome, logs };
+  const { outcome } = produced;
+  // The values held here are kept out of what is reported, as they are out of the outcome.
+  const mask = options.secrets && Object.keys(options.secrets).length > 0 ? secretMask(Object.values(options.secrets)) : undefined;
+  const logs = mask ? produced.logs.map((entry) => redactValue(entry, mask)) : produced.logs;
+  if (produced.status === "threw")
+    return { status: "rejected", recipeId, reason: mask ? mask(produced.reason) : produced.reason, outcome, logs };
 
   const loopback = options.transport === "loopback";
   const description = loopback ? roundTrip({ title: produced.title, body: produced.body }) : produced;
@@ -188,6 +208,7 @@ export async function generateFix(options: FixOptions & { limits?: ChangeSetLimi
     operations: loopback ? roundTrip(produced.operations) : produced.operations,
     evaluate: async (content) => (await evaluateRepository({ ...options, content, select: [recipeId] })).outcomes,
     ...(options.limits ? { limits: options.limits } : {}),
+    ...(mask ? { mask } : {}),
   });
   if (!verified.ok) return { status: "rejected", recipeId, reason: verified.reason, outcome, logs };
   return {

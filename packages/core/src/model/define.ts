@@ -1,4 +1,5 @@
 import { parseDuration } from "./duration.ts";
+import { secretNameProblem } from "./secret-name.ts";
 import {
   type CheckResult,
   type Evidence,
@@ -68,7 +69,7 @@ export function defineRecipe<const S extends ParamsSchema | undefined = undefine
   for (const field of ["category", "docsUrl"] as const) {
     if (def[field] !== undefined && typeof def[field] !== "string") throw bad(field, "must be a string");
   }
-  for (const field of ["tags", "dependsOn", "network"] as const) {
+  for (const field of ["tags", "dependsOn", "network", "secrets"] as const) {
     if (def[field] !== undefined && !isStringArray(def[field])) throw bad(field, "must be a list of strings");
   }
 
@@ -104,6 +105,12 @@ export function defineRecipe<const S extends ParamsSchema | undefined = undefine
     }
   }
 
+  const secrets = [...new Set((def.secrets as string[] | undefined) ?? [])];
+  for (const name of secrets) {
+    const problem = secretNameProblem(name);
+    if (problem !== undefined) throw bad("secrets", `contains ${JSON.stringify(name)}: the name of a secret ${problem}`);
+  }
+
   if (def.ttl !== undefined && parseDuration(def.ttl) === undefined) {
     throw bad("ttl", `must be a duration such as "12h" or "7d", got ${JSON.stringify(def.ttl)}`);
   }
@@ -131,6 +138,7 @@ export function defineRecipe<const S extends ParamsSchema | undefined = undefine
     dependsOn,
     inputs: [...new Set(inputs)],
     network: network.map((h) => h.toLowerCase()),
+    secrets,
     check: def.check,
   };
   for (const field of ["category", "docsUrl", "providers", "ttl", "params", "appliesTo", "fix"] as const) {

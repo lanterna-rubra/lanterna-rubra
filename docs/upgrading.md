@@ -185,6 +185,13 @@ catalog. In the API, a recipe's `origin` can now be `package`, and a recipe has 
 `0 24 * * *` — used to pass `lr validate` and stop the scheduler; it is now refused when the
 configuration is read. Names (`MON`, `JAN`) and nicknames (`@daily`) are accepted.
 
+**Recipes can be handed secrets.** A recipe declares `secrets: ["QUALITY_TOKEN"]` and asks for
+the value with `ctx.secrets.get`; the workers are given it as `LR_SECRET_QUALITY_TOKEN`
+([Operations](operations.md#secrets-for-recipes)). Nothing changes for an installation that
+uses none. A token that was written in the control repo for want of this can now leave it. In
+the API a recipe's manifest gains `secrets`; in the JSON of `lr run` a skipped recipe may have
+the reason `secret_unavailable`, with `missingSecrets`.
+
 **A release no longer carries executables.** Until 0.3 a release had `lanterna-rubra` for Linux
 and `lr` for Linux, macOS and Windows attached to it. From 0.4 the server comes as its container
 image and `lr` as its npm package — `bun add --global @lanterna-rubra/cli`, or `bunx`. An

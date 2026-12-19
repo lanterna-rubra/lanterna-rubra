@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { type CatalogIssue, PACKAGE_NAME } from "@lanterna-rubra/core";
+import { type CatalogIssue, PACKAGE_NAME, SDK_PACKAGE, sdkIncludes, statedSdk } from "@lanterna-rubra/core";
 import { ConfigurationError, type GovernanceCode, parseConfiguration, referencedTemplates } from "@lanterna-rubra/declarative";
 import { standardTemplates } from "@lanterna-rubra/standard-catalog";
 
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
+import { SDK_RANGE } from "../scaffold.ts";
+import { VERSION } from "../version.ts";
 import { CONFIG_FILE, loadWorkspace, requireRoot, sdkInstalled } from "../workspace.ts";
 
 export interface ValidationIssue {
@@ -62,6 +64,20 @@ async function validatePackage(root: string, recipes: number): Promise<Validatio
     if (existsSync(join(root, "templates")) && !covers("templates")) {
       problem("error", `"files" leaves out templates/, so the fixes of the published package would find no templates`);
     }
+  }
+  // The versions of the recipe SDK the package works with: an installation holds it to them
+  // before it loads a recipe, and one that says nothing is taken on trust.
+  const sdk = statedSdk(manifest);
+  if (sdk === undefined) {
+    problem(
+      "warning",
+      `"peerDependencies" does not name ${SDK_PACKAGE}: say which versions of the recipe SDK the package works with, for example "${SDK_RANGE}". An installation checks that before it loads the recipes`,
+    );
+  } else if (!sdkIncludes(sdk, VERSION)) {
+    problem(
+      "warning",
+      `the package says it works with ${SDK_PACKAGE} ${sdk}, which leaves out this lr (${VERSION}): an installation at this version would refuse it`,
+    );
   }
   // A template of the product's name: the build of whoever names the package fails on it.
   for await (const path of new Bun.Glob("**/*").scan({ cwd: join(root, "templates"), onlyFiles: true })) {
@@ -128,9 +144,12 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
     });
   }
 
+  // Every template a fix renders must be there to render: the control repo's own recipes, and
+  // those of the packages it names — whose templates are the package's, the control repo's, or
+  // the product's. A recipe of a package is read as it will run: bundled.
   for (const entry of workspace.catalog.entries) {
-    if (entry.origin !== "local" || entry.file === undefined) continue;
-    const source = await Bun.file(join(root, entry.file)).text();
+    if (entry.origin === "standard" || entry.file === undefined) continue;
+    const source = entry.origin === "local" ? await Bun.file(join(root, entry.file)).text() : (entry.source ?? "");
     const names = entry.kind === "yaml" ? referencedTemplates(source, entry.file) : templatesInSource(source);
     for (const name of new Set(names)) {
       if ((await workspace.templates.get(name)) !== undefined) continue;
@@ -139,7 +158,10 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
         code: "missing_template",
         recipeId: entry.recipe.id,
         file: entry.file,
-        message: `${entry.file}: the fix renders template "${name}", which is not in templates/`,
+        message:
+          entry.origin === "local"
+            ? `${entry.file}: the fix renders template "${name}", which is not in templates/`
+            : `${entry.file}: the fix renders template "${name}", which is in neither the templates/ of the package ${entry.package?.name} nor those of this control repo`,
       });
     }
   }

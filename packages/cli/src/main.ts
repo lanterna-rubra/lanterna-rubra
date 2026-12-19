@@ -1,6 +1,5 @@
 import { parseArgs, type ParseArgsConfig } from "node:util";
 
-import pkg from "../package.json" with { type: "json" };
 import { fixCommand } from "./commands/fix.ts";
 import { initCommand } from "./commands/init.ts";
 import { policyNewCommand } from "./commands/policy.ts";
@@ -20,8 +19,9 @@ import {
 import { testCommand } from "./commands/test.ts";
 import { validateCommand } from "./commands/validate.ts";
 import { EXIT, type Io, UsageError } from "./io.ts";
+import { VERSION } from "./version.ts";
 
-export const VERSION: string = pkg.version;
+export { VERSION };
 
 type Options = NonNullable<ParseArgsConfig["options"]>;
 

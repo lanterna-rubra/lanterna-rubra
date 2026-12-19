@@ -187,6 +187,70 @@ describe("recipes from packages", () => {
     ]);
   });
 
+  test("a package written for other versions of the recipe SDK is refused, and told which way to look", async () => {
+    const other = await mkdtemp(join(tmpdir(), "lr-packages-sdk-"));
+    try {
+      const states: Record<string, string | undefined> = {
+        "for-this": "^0.4.0",
+        "for-a-span": ">=0.3.0 <1",
+        "for-the-last": "^0.3.0",
+        "for-the-next": "^0.5.0 || ^0.6.0",
+        "for-none": "not a range",
+        "says-nothing": undefined,
+      };
+      await mkdir(other, { recursive: true });
+      await writeFile(
+        join(other, "package.json"),
+        JSON.stringify({ dependencies: Object.fromEntries(Object.keys(states).map((name) => [name, "1.0.0"])) }),
+      );
+      for (const [name, sdk] of Object.entries(states)) {
+        await mkdir(join(other, "node_modules", name, "recipes"), { recursive: true });
+        await writeFile(
+          join(other, "node_modules", name, "package.json"),
+          JSON.stringify({ name, version: "1.2.0", ...(sdk === undefined ? {} : { peerDependencies: { "@lanterna-rubra/sdk": sdk } }) }),
+        );
+        await writeFile(join(other, "node_modules", name, "recipes", `${name}.yml`), `id: ${name}\n`);
+      }
+      const found = await resolveCatalogPackages(other, Object.keys(states), { engine: "0.4.0" });
+      expect(found.packages.map((item) => [item.name, item.sdk])).toEqual([
+        ["for-a-span", ">=0.3.0 <1"],
+        ["for-none", undefined],
+        ["for-this", "^0.4.0"],
+        ["says-nothing", undefined],
+      ]);
+      expect(found.issues.map((issue) => [issue.severity, issue.code, issue.message])).toEqual([
+        // Text that names no version says nothing, whatever the runtime's parser makes of it.
+        [
+          "warning",
+          "package_engine_unstated",
+          'catalog.packages: "for-none" does not say which versions of the recipe SDK it works with (peerDependencies["@lanterna-rubra/sdk"] in its package.json), so that is not checked.',
+        ],
+        [
+          "error",
+          "package_incompatible",
+          'catalog.packages: "for-the-last" 1.2.0 was written for @lanterna-rubra/sdk ^0.3.0, and this is 0.4.0. Look for a newer version of "for-the-last", one that names 0.4.0: bun update for-the-last.',
+        ],
+        [
+          "error",
+          "package_incompatible",
+          'catalog.packages: "for-the-next" 1.2.0 was written for @lanterna-rubra/sdk ^0.5.0 || ^0.6.0, and this is 0.4.0. Look for an older version of "for-the-next", one that names 0.4.0 — or upgrade this installation.',
+        ],
+        [
+          "warning",
+          "package_engine_unstated",
+          'catalog.packages: "says-nothing" does not say which versions of the recipe SDK it works with (peerDependencies["@lanterna-rubra/sdk"] in its package.json), so that is not checked.',
+        ],
+      ]);
+      // A version on the way to a release is held to what the release will be.
+      const early = await resolveCatalogPackages(other, ["for-this", "for-the-last"], { engine: "0.4.0-rc.1" });
+      expect(early.packages.map((item) => item.name)).toEqual(["for-this"]);
+      // Whoever does not say which engine is asking is not checking.
+      expect((await resolveCatalogPackages(other, Object.keys(states))).issues).toEqual([]);
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+
   test("its recipes enter the catalog with where they came from, and what is installed and not named does not", async () => {
     const catalog = await loadCatalog({ root, compileYaml, packages: await named("@acme/recipes-node", "recipes-docker") });
     expect(catalog.issues.filter((issue) => issue.severity === "error")).toEqual([]);

@@ -65,12 +65,21 @@ import {
   writeResults,
 } from "@lanterna-rubra/store";
 
-import { BrokerRefusedError, BrokerUnreachableError, PACED } from "./broker.ts";
-import type { CoreDeps, ProviderKit, TokenBroker } from "./deps.ts";
-import { changeSetLimits, fixBasis, whyNotFixable } from "./fixes.ts";
+import {
+  ALL_INPUTS,
+  closureOf,
+  dependentsOf,
+  fingerprints,
+  govern,
+  type PlanCatalog,
+  planCatalog,
+  repoInfoFromRow,
+} from "../catalog/plan.ts";
+import type { CoreDeps, ProviderKit, TokenBroker } from "../deps.ts";
+import { changeSetLimits, fixBasis, whyNotFixable } from "../remediation/fixes.ts";
+import { BrokerRefusedError, BrokerUnreachableError, PACED } from "../run/broker.ts";
+import { ENGINE_VERSION } from "../version.ts";
 import { type IsolationLevel, type SandboxLauncher, spawnSandbox, verifyIsolation } from "./isolation.ts";
-import { ALL_INPUTS, closureOf, dependentsOf, fingerprints, govern, type PlanCatalog, planCatalog, repoInfoFromRow } from "./plan.ts";
-import { ENGINE_VERSION } from "./version.ts";
 
 export interface WorkerDeps extends CoreDeps {
   kit: ProviderKit;

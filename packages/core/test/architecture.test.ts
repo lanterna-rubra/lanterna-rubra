@@ -8,7 +8,7 @@
  * A package may import the packages to its right, by name. Nothing is imported by relative path
  * across a package boundary, and what recipes bundle (`core/src/model`) imports nothing at all
  * outside itself. Neither the engine nor the store knows a provider; the server names GitHub
- * in one file.
+ * in one file, and keeps its own source in folders by subject with a direction between them.
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -87,6 +87,39 @@ test("the server names a provider in one place only", () => {
     imports(join(src, file)).some((specifier) => specifier.startsWith("@lanterna-rubra/provider-")),
   );
   expect(users).toEqual(["wiring.ts"]);
+});
+
+test("inside the server, a folder imports the folders below it and never the ones above", () => {
+  // The server's source by subject. `catalog` knows none of the others; a run and the
+  // remediator build on it; evaluation — the worker and the recipe process — and the API are
+  // on top, and do not know each other. What starts the process, at the root, wires them.
+  const MAY: Record<string, string[]> = {
+    catalog: [],
+    remediation: ["catalog"],
+    run: ["catalog", "remediation"],
+    evaluation: ["catalog", "remediation", "run"],
+    api: ["catalog", "remediation", "run"],
+  };
+  // What every folder may use of the root: types of the wiring, the logger, the version.
+  const SHARED = ["deps.ts", "log.ts", "version.ts"];
+  const src = join(PACKAGES, "server/src");
+  const violations: string[] = [];
+  const folders = new Set<string>();
+  for (const file of sources(src)) {
+    const folder = file.includes("/") ? (file.split("/")[0] as string) : undefined;
+    if (folder === undefined) continue;
+    folders.add(folder);
+    for (const specifier of imports(join(src, file))) {
+      if (!specifier.startsWith(".")) continue;
+      const target = relative(src, resolve(dirname(join(src, file)), specifier)).replaceAll("\\", "/");
+      const into = target.includes("/") ? (target.split("/")[0] as string) : undefined;
+      if (into === folder) continue;
+      if (into === undefined ? !SHARED.includes(target) : !(MAY[folder] ?? []).includes(into)) violations.push(`${file} imports ${target}`);
+    }
+  }
+  expect(violations).toEqual([]);
+  // A new folder is given its place here before anything is put in it.
+  expect([...folders].sort()).toEqual(Object.keys(MAY).sort());
 });
 
 test("nothing that ships depends on the test database", () => {

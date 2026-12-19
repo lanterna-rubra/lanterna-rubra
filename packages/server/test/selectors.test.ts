@@ -10,8 +10,8 @@ import { repositoryAttributes, selectorMatches } from "@lanterna-rubra/core";
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
 import { createApp } from "../src/api/app.ts";
+import { repoInfoFromRow } from "../src/catalog/plan.ts";
 import { silentLogger } from "../src/log.ts";
-import { repoInfoFromRow } from "../src/plan.ts";
 import { API_TOKEN } from "./support.ts";
 
 interface Fixture {

@@ -14,7 +14,7 @@ import {
 } from "@lanterna-rubra/provider-github";
 import { type Db, reportRateLimit } from "@lanterna-rubra/store";
 
-import { directoryControlSource, providerControlSource } from "./control.ts";
+import { directoryControlSource, providerControlSource } from "./catalog/control.ts";
 import type { ConnectionRef, ControlSource, ProviderKit } from "./deps.ts";
 import type { GitHubCredentials, ServerSettings } from "./settings.ts";
 

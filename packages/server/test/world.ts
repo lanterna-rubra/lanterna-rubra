@@ -7,9 +7,9 @@ import { FakeGitHub } from "@lanterna-rubra/provider-github/fake";
 import { hasOpenRun } from "@lanterna-rubra/store";
 
 import { createApp } from "../src/api/app.ts";
-import { issueToken } from "../src/broker.ts";
-import type { IsolationLevel } from "../src/isolation.ts";
-import type { RemediatorOptions } from "../src/remediator.ts";
+import type { IsolationLevel } from "../src/evaluation/isolation.ts";
+import type { RemediatorOptions } from "../src/remediation/remediator.ts";
+import { issueToken } from "../src/run/broker.ts";
 import { type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
 import { githubKit, rateLimitReporter } from "../src/wiring.ts";
 import { appKeys, until } from "./support.ts";

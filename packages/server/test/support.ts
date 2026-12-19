@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import type { FakeFiles } from "@lanterna-rubra/provider-github/fake";
 
-import { landlockVersion } from "../src/confine.ts";
+import { landlockVersion } from "../src/evaluation/confine.ts";
 import { updateControlRepo } from "../src/testing.ts";
 
 /**

@@ -10,15 +10,15 @@ import type { MemoryProvider, SandboxProcess, ScmProvider } from "@lanterna-rubr
 import { createRun, type Db, getRun, type RunKind, type RunParams, type RunRow } from "@lanterna-rubra/store";
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
-import { localBroker } from "./broker.ts";
-import { directoryControlSource } from "./control.ts";
+import { directoryControlSource } from "./catalog/control.ts";
 import type { ControlSource, ProviderKit, TokenBroker } from "./deps.ts";
-import type { IsolationLevel } from "./isolation.ts";
+import type { IsolationLevel } from "./evaluation/isolation.ts";
+import { Worker, type WorkerOptions } from "./evaluation/worker.ts";
 import { type Logger, memoryLogger } from "./log.ts";
-import type { PipelineDeps } from "./pipeline.ts";
-import { Remediator, type RemediatorOptions } from "./remediator.ts";
-import { Scheduler, type SchedulerOptions } from "./scheduler.ts";
-import { Worker, type WorkerOptions } from "./worker.ts";
+import { Remediator, type RemediatorOptions } from "./remediation/remediator.ts";
+import { localBroker } from "./run/broker.ts";
+import type { PipelineDeps } from "./run/pipeline.ts";
+import { Scheduler, type SchedulerOptions } from "./run/scheduler.ts";
 
 /** A kit in which every connection is served by a provider object held by the test. */
 export function providerKit(providers: Record<string, ScmProvider>): ProviderKit {

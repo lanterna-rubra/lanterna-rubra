@@ -39,7 +39,7 @@ bun run check          # everything CI checks: type-check, formatting, tests
 | `packages/cli` | `lr`. |
 | `packages/provider-github` | The GitHub provider, and a stand-in for the GitHub API that the tests run against. |
 | `packages/store` | The PostgreSQL schema and everything that reads or writes it. |
-| `packages/server` | `lanterna-rubra`: scheduler, workers, sandbox, remediator, REST API. |
+| `packages/server` | `lanterna-rubra`: scheduler, workers, sandbox, remediator, REST API. Its source is in folders by subject — `catalog`, `run`, `evaluation`, `remediation`, `api` — and what starts the process is at the root. |
 | `packages/ui` | The web UI, compiled into the server. |
 | `deploy/compose` | Docker Compose deployments. |
 | `deploy/kubernetes` | The deployment by roles as Kubernetes manifests. |

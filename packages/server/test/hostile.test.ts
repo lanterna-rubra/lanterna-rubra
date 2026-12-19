@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { MemoryProvider } from "@lanterna-rubra/core";
 
-import type { IsolationLevel } from "../src/isolation.ts";
+import type { IsolationLevel } from "../src/evaluation/isolation.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
 import { FILES_GIVEN_UP, SANDBOX_AVAILABLE } from "./support.ts";
 

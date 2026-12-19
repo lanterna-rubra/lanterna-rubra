@@ -6,8 +6,8 @@ import { compileRecipe, type Configuration, ConfigurationError, loadGovernance, 
 import { standardRecipes, standardTemplates } from "@lanterna-rubra/standard-catalog";
 import { findCatalogVersion, insertCatalogVersion, type RecipeManifestRecord, type StoredRecipe } from "@lanterna-rubra/store";
 
-import type { ControlSource, CoreDeps } from "./deps.ts";
-import { ENGINE_VERSION } from "./version.ts";
+import type { ControlSource, CoreDeps } from "../deps.ts";
+import { ENGINE_VERSION } from "../version.ts";
 
 export const CONFIG_FILE = "lanterna-rubra.yml";
 const LOCKFILES = ["bun.lock", "bun.lockb"];

@@ -12,7 +12,7 @@ import { MemoryProvider } from "@lanterna-rubra/core";
 import { activeCatalogVersionId, loadCatalogVersion } from "@lanterna-rubra/store";
 
 import { createApp } from "../src/api/app.ts";
-import { buildCatalog } from "../src/catalog-build.ts";
+import { buildCatalog } from "../src/catalog/catalog-build.ts";
 import type { ControlSource } from "../src/deps.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
 import { ENGINE_VERSION } from "../src/version.ts";

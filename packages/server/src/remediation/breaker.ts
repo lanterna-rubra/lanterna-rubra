@@ -6,7 +6,7 @@ import type { Configuration } from "@lanterna-rubra/declarative";
 import { audit, clearSwitch, type Db, recipeSwitch, resetSwitch, resumedMark, setSwitch, switches } from "@lanterna-rubra/store";
 import { sql } from "kysely";
 
-import type { PlanCatalog } from "./plan.ts";
+import type { PlanCatalog } from "../catalog/plan.ts";
 
 export const BREAKER_DAYS = 30;
 const RECIPE = "recipe:";

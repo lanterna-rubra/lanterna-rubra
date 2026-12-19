@@ -39,7 +39,7 @@ import {
 } from "@lanterna-rubra/store";
 import { sql } from "kysely";
 
-import type { Logger } from "./log.ts";
+import type { Logger } from "../log.ts";
 
 export const HISTORY_BACKFILL = "m1-history";
 

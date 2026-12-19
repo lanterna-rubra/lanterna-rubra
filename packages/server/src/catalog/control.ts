@@ -3,7 +3,7 @@ import { join, relative, resolve, sep } from "node:path";
 
 import { readLocalRepoInfo, type ScmProvider, sha256Hex } from "@lanterna-rubra/core";
 
-import type { ControlSnapshot, ControlSource } from "./deps.ts";
+import type { ControlSnapshot, ControlSource } from "../deps.ts";
 
 const IGNORED = new Set(["node_modules", ".git", ".lanterna-rubra"]);
 

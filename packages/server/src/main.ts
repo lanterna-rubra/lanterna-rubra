@@ -5,17 +5,17 @@ import { type ApiToken, createApp } from "./api/app.ts";
 import type { SignInSettings } from "./api/auth.ts";
 import { openApiDocument } from "./api/openapi.ts";
 import { embeddedUi } from "./api/ui-embedded.ts";
-import { backfillHistory } from "./backfill.ts";
-import { httpBroker, localBroker, Pacer } from "./broker.ts";
-import { closeToOthers } from "./confine.ts";
 import type { ProviderKit } from "./deps.ts";
+import { closeToOthers } from "./evaluation/confine.ts";
+import { Worker, type WorkerOptions } from "./evaluation/worker.ts";
 import { createLogger, type Logger } from "./log.ts";
-import { Remediator, type RemediatorOptions } from "./remediator.ts";
-import { Scheduler, type SchedulerOptions } from "./scheduler.ts";
+import { Remediator, type RemediatorOptions } from "./remediation/remediator.ts";
+import { backfillHistory } from "./run/backfill.ts";
+import { httpBroker, localBroker, Pacer } from "./run/broker.ts";
+import { Scheduler, type SchedulerOptions } from "./run/scheduler.ts";
 import { readSettings, type Role, ROLES, type ServerSettings, SettingsError } from "./settings.ts";
 import { ENGINE_VERSION } from "./version.ts";
 import { controlSourceFor, githubKit, rateLimitReporter, signInProvidersFor } from "./wiring.ts";
-import { Worker, type WorkerOptions } from "./worker.ts";
 
 export interface RunningServer {
   /** Where the process listens, e.g. `http://127.0.0.1:8080`. */

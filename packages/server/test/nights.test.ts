@@ -22,7 +22,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { calendarDay } from "@lanterna-rubra/core";
 import { sql } from "kysely";
 
-import { resumeRecipe } from "../src/breaker.ts";
+import { resumeRecipe } from "../src/remediation/breaker.ts";
 import { updateControlRepo } from "../src/testing.ts";
 import { cleanup, config, type Json, ready } from "./world.ts";
 

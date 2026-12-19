@@ -6,8 +6,8 @@ import { FakeGitHub, generateEstate } from "@lanterna-rubra/provider-github/fake
 import { createRun, getRun, type RunRow } from "@lanterna-rubra/store";
 
 import { createApp } from "../src/api/app.ts";
-import { BrokerRefusedError, BrokerUnreachableError, httpBroker, issueToken, Pacer } from "../src/broker.ts";
-import { Scheduler } from "../src/scheduler.ts";
+import { BrokerRefusedError, BrokerUnreachableError, httpBroker, issueToken, Pacer } from "../src/run/broker.ts";
+import { Scheduler } from "../src/run/scheduler.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
 import { githubKit, rateLimitReporter } from "../src/wiring.ts";
 import { appKeys, INTERNAL_TOKEN, until } from "./support.ts";

@@ -10,9 +10,9 @@ import { type Db, findApiToken, pendingMigrations, ping } from "@lanterna-rubra/
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 
-import { BrokerRefusedError, issueToken, type Pacer } from "../broker.ts";
 import type { ProviderKit } from "../deps.ts";
 import type { Logger } from "../log.ts";
+import { BrokerRefusedError, issueToken, type Pacer } from "../run/broker.ts";
 import { registerAuth, type Session, type SignInSettings } from "./auth.ts";
 import { registerBadges } from "./badge.ts";
 import { openApiDocument } from "./openapi.ts";

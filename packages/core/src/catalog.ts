@@ -210,12 +210,18 @@ export function statedSdk(manifest: Record<string, unknown> | undefined): string
   return /\d/.test(range) || range === "*" ? range : undefined;
 }
 
+/** The release a version is, or leads to: `0.4.0-rc.1` and `0.4.0+build` are both `0.4.0`. */
+export function releaseOf(version: string): string {
+  const marks = [version.indexOf("-"), version.indexOf("+")].filter((at) => at >= 0);
+  return marks.length === 0 ? version : version.slice(0, Math.min(...marks));
+}
+
 /**
  * Whether a package that states `range` works with the engine at `version`. A version before a
  * release — `0.4.0-rc.1` — counts as the release it leads to.
  */
 export function sdkIncludes(range: string, version: string): boolean {
-  return Bun.semver.satisfies(version.replace(/[-+].*$/, ""), range);
+  return Bun.semver.satisfies(releaseOf(version), range);
 }
 
 /**
@@ -225,7 +231,7 @@ export function sdkIncludes(range: string, version: string): boolean {
 function whereToLook(range: string, version: string): "newer" | "older" | undefined {
   const named = [...range.matchAll(/(\d+)(?:\.(\d+))?(?:\.(\d+))?/g)].map((match) => `${match[1]}.${match[2] ?? 0}.${match[3] ?? 0}`);
   if (named.length === 0) return undefined;
-  const engine = version.replace(/[-+].*$/, "");
+  const engine = releaseOf(version);
   if (named.every((one) => Bun.semver.order(engine, one) > 0)) return "newer";
   if (named.every((one) => Bun.semver.order(engine, one) < 0)) return "older";
   return undefined;

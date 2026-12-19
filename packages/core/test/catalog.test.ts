@@ -11,6 +11,7 @@ import {
   MemoryContent,
   pass,
   type Recipe,
+  releaseOf,
   resolveCatalogPackages,
 } from "../src/index.ts";
 import { recipe, repo } from "./helpers.ts";
@@ -242,6 +243,9 @@ describe("recipes from packages", () => {
         ],
       ]);
       // A version on the way to a release is held to what the release will be.
+      expect(["0.4.0", "0.4.0-rc.1", "0.4.0+build.7", "0.4.0-rc.1+build", `0.4.0${"+".repeat(50_000)}`].map(releaseOf)).toEqual(
+        Array.from({ length: 5 }, () => "0.4.0"),
+      );
       const early = await resolveCatalogPackages(other, ["for-this", "for-the-last"], { engine: "0.4.0-rc.1" });
       expect(early.packages.map((item) => item.name)).toEqual(["for-this"]);
       // Whoever does not say which engine is asking is not checking.

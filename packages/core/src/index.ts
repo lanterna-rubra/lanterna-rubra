@@ -9,6 +9,7 @@ export {
   loadCatalog,
   PACKAGE_NAME,
   type RecipeKind,
+  releaseOf,
   resolveCatalogPackages,
   SDK_PACKAGE,
   sdkIncludes,

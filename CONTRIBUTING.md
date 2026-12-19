@@ -78,6 +78,17 @@ builds the executables and the container image, and stages the packages on npm â
 every published package's `version` is `1.2.3`. Staged is not public: an owner of the
 packages then approves each of them, which npm asks a second factor for.
 
+Before anything is released, the workflow writes a bill of materials for each executable
+(`bun run sbom`, from the lockfile) and attests every file, and then the image: a signed
+statement of the workflow and the commit they were built from. A release whose attestation
+fails is not made.
+
+What a build is made from is named exactly: the base images of the `Dockerfile` by digest
+beside their tag, and every action of the workflows by commit, with its version in a comment.
+To move one, change both â€” the digest of an image is
+`docker buildx imagetools inspect <image>:<tag> --format '{{.Manifest.Digest}}'`, and the commit
+of an action is the one its release tag points at.
+
 ```bash
 npm stage list                  # what is waiting, each with its stage id
 npm stage approve <stage-id>    # makes it public; in the order below, dependencies first

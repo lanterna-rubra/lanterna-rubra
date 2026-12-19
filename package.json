@@ -19,6 +19,7 @@
     "e2e": "bun run scripts/e2e.ts",
     "scale": "bun run packages/server/scripts/scale.ts",
     "pack": "bun run scripts/pack.ts",
+    "sbom": "bun run scripts/sbom.ts",
     "publish:npm": "bun run scripts/publish.ts"
   },
   "devDependencies": {

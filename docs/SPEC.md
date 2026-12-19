@@ -1990,6 +1990,18 @@ installation from recipes, not recipes from each other.
   same two platforms that contains it and bubblewrap.
 - PostgreSQL.
 
+**What a release carries.** Beside the executables, the image and the npm packages:
+
+| | |
+|---|---|
+| Checksums | `SHA256SUMS`, of every file attached to the release. |
+| Bills of materials | `lanterna-rubra.cdx.json` and `lr.cdx.json`, in CycloneDX: every package the lockfile installs for the executable, with its version, its license and the hash the registry gave for it; the project's own packages; and the Bun runtime that is compiled in. Development dependencies are not shipped and not listed. The image carries, besides, the builder's own list of the operating system's packages. |
+| Attestations | Statements signed with the identity of the release workflow and kept by GitHub — for the image, in the registry beside it as well: that each file and the image were built by that workflow from the release's commit, and that the executables and the image contain what their bill of materials lists. |
+| Provenance of the npm packages | As the registry records it for a package published by a trusted workflow. |
+
+The build itself names what it is made from exactly: the base images by digest, and every
+action of the workflows by commit.
+
 Two Compose deployments are provided:
 
 | Deployment | Processes | For |

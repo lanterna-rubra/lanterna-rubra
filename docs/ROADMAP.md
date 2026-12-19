@@ -166,4 +166,6 @@ the product and a first stable version.
 | Item | Status | What it is |
 |---|---|---|
 | **Checks required on the main line** | Owed | The CI workflow runs on every push; the repository does not yet require it. |
+| **Attestations of a release, verified** | Owed | The release workflow writes the bills of materials and attests the executables and the image. No release has been made with it yet: the first one is where `gh attestation verify` is tried on what it produced, and where a scanner is given the bills of materials. |
+| **Pinned versions kept current** | Planned | Base images are named by digest and actions by commit, and nothing moves them yet. An automatic update of both, as pull requests, is to follow. |
 | **A scale measurement against GitHub** | Deferred | Everything measured at ten thousand repositories was measured against a stand-in. No estate of that size is available to the project. |

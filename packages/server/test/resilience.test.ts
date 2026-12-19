@@ -354,14 +354,23 @@ describe("pacing", () => {
     const keys = appKeys();
     const fake = new FakeGitHub({ owner: "acme", appPublicKey: keys.publicKey }).start();
     cleanup.push(() => fake.stop());
-    generateEstate(fake, 45);
+    generateEstate(fake, 12);
     control = await writeControlRepo({
       "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
       "recipes/slow-check.ts": slow(1),
     });
     let kit: ReturnType<typeof githubKit> | undefined;
-    // 1,200 points a minute; a repository costs 6 with an App: 50 at once, then 3.3 a second.
-    const pacer = new Pacer(1_200);
+    // The pacer's clock stands still until it is let go. A budget is earned back as time
+    // passes, so what a run leaves of it depends on how long the machine took over the run —
+    // and on a slow enough machine the next run would find the budget whole, and wait for nothing.
+    let stoodAt: number | undefined = Date.now();
+    let behind = 0;
+    const letGo = () => {
+      behind = Date.now() - (stoodAt as number);
+      stoodAt = undefined;
+    };
+    // 300 points a minute: 75 at once, then 5 a second. A repository costs 6 with an App.
+    const pacer = new Pacer(300, () => stoodAt ?? Date.now() - behind);
     installation = await testInstallation({
       control,
       kit: (db) => {
@@ -376,31 +385,32 @@ describe("pacing", () => {
       workers: 2,
       worker: { concurrency: 4 },
     });
-    const started = Date.now();
+    const waited = () =>
+      (installation as TestInstallation).logs.some((line) =>
+        String(line.message).startsWith("the connection's budget for this minute is spent"),
+      );
     const run = await installation.run();
     expect(run.status).toBe("completed");
     const health = run.health as { repositories: Record<string, number>; errors: object };
-    expect(health.repositories).toMatchObject({ planned: 45, evaluated: 45, failed: 0 });
+    expect(health.repositories).toMatchObject({ planned: 12, evaluated: 12, failed: 0 });
     expect(health.errors).toEqual({});
-    // 45 repositories are 270 points: 300 were there at the start, so nothing had to wait...
+    // 12 repositories are 72 points: 75 were there at the start, so nothing had to wait...
     // One token per repository, and the installation's own, which the inventory was read with.
-    expect(fake.requests["app.token"]).toBe(1 + 45);
-    expect(installation.logs.some((line) => String(line.message).startsWith("the connection's budget for this minute is spent"))).toBe(
-      false,
-    );
+    expect(fake.requests["app.token"]).toBe(1 + 12);
+    expect(waited()).toBe(false);
 
-    // ...and a second helping right away finds the budget nearly spent, and waits for it.
-    for (let index = 0; index < 45; index++) fake.push(`service-${String(index).padStart(5, "0")}`, { "CHANGES.md": "more\n" });
+    // ...and a second helping finds 3 points left, and waits for the rest as it is earned.
+    for (let index = 0; index < 12; index++) fake.push(`service-${String(index).padStart(5, "0")}`, { "CHANGES.md": "more\n" });
+    letGo();
+    const started = Date.now();
     const second = await installation.run();
     expect(second.status).toBe("completed");
-    expect((second.health as typeof health).repositories).toMatchObject({ planned: 45, evaluated: 45, failed: 0 });
+    expect((second.health as typeof health).repositories).toMatchObject({ planned: 12, evaluated: 12, failed: 0 });
     expect((second.health as typeof health).errors).toEqual({});
-    expect(fake.requests["app.token"]).toBe(1 + 90);
-    expect(installation.logs.some((line) => String(line.message).startsWith("the connection's budget for this minute is spent"))).toBe(
-      true,
-    );
-    // 540 points in all, 300 at the start and 20 a second after: at least 12 seconds.
-    expect(Date.now() - started).toBeGreaterThan(11_000);
+    expect(fake.requests["app.token"]).toBe(1 + 24);
+    expect(waited()).toBe(true);
+    // 72 points, 3 of them there and 5 a second after: 13.8 seconds at the least.
+    expect(Date.now() - started).toBeGreaterThan(13_000);
   }, 180_000);
 });
 

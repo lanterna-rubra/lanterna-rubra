@@ -9,10 +9,7 @@
 
 **Define repository standards in Git. Check them across your GitHub organization. Open pull requests for fixes.**
 
-Lanterna Rubra is a self-hosted, open-source tool that checks your repositories every night.
-It can flag missing licenses, unprotected default branches, or former team members still listed
-in `CODEOWNERS`. The dashboard shows which repositories need attention and how their scores
-change over time.
+Lanterna Rubra is a self-hosted, open-source platform for Standards as Code. Your team defines each engineering standard as a testable recipe in YAML or TypeScript, with an optional fix. You version and review recipes in Git, share them as packages, and use policies to decide which standards apply to which repositories. Before rolling out a change, you can preview its impact across your GitHub organization. Once it’s live, Lanterna Rubra tracks compliance over time and can open pull requests for fixes it has verified by running the check again.
 
 [Write your first check](docs/getting-started.md) · [Explore the example](examples/control-repo) · [Deploy the server](docs/installation.md)
 

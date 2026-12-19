@@ -23,10 +23,8 @@ and check it:
 lr --version
 ```
 
-`lr` also comes as a single self-contained file for Linux, macOS and Windows, attached to every
-[release](https://github.com/lanterna-rubra/lanterna-rubra/releases/latest) together with its
-checksum: download the one for your machine and put it on your `PATH` under the name `lr`.
-Recipes and their tests run on Bun either way.
+To run it without installing it, `bunx @lanterna-rubra/cli` stands wherever this guide says
+`lr`. Recipes and their tests run on Bun either way.
 
 ## 2. Create a control repo
 
@@ -368,3 +366,4 @@ lr test
 | 2026-12-16 | First version. The one-hour walkthrough (M0 exit condition X2) has not been timed by a person yet. |
 | 2026-12-16 | `lr init` writes a baseline policy; `lr run` prints the policies that matched and a score. |
 | 2026-12-17 | `lr` and the recipe SDK are installed from the npm registry or from a release; nothing is built from source. |
+| 2026-12-19 | `lr` comes from the npm registry alone: a release no longer carries executables. |

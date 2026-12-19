@@ -523,26 +523,32 @@ by a full run — current results come back; the history of when they changed do
 ## Checking a release
 
 From version 0.4, what a release ships can be checked before it is run, with GitHub's command
-line. Each check answers only if the file — or the image — was built by the project's release
-workflow, from the commit of the release.
+line. Each check answers only if the image, the chart or the file was built by the project's
+release workflow, from the commit of the release.
 
 ```bash
-# An executable, downloaded from the release:
-gh attestation verify lanterna-rubra-linux-x64 --repo lanterna-rubra/lanterna-rubra
-
 # The container image, by tag or by digest:
 gh attestation verify oci://ghcr.io/lanterna-rubra/lanterna-rubra:0.4.0 --repo lanterna-rubra/lanterna-rubra
+
+# The Helm chart:
+gh attestation verify oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra:0.4.0 --repo lanterna-rubra/lanterna-rubra
+
+# A file downloaded from the release — the chart, a package, the bill of materials:
+gh attestation verify lanterna-rubra.cdx.json --repo lanterna-rubra/lanterna-rubra
 ```
 
-What is inside an executable is listed in a bill of materials attached to the release, in
-CycloneDX: `lanterna-rubra.cdx.json` for the server and the image, `lr.cdx.json` for `lr`.
-An executable is one compiled file, so a vulnerability scanner is given the bill of materials
-and not the executable. That the bill of materials is the workflow's own is attested too:
+What is inside the server is listed in a bill of materials attached to the release, in
+CycloneDX: `lanterna-rubra.cdx.json`. In the image the server is one compiled file, so a
+vulnerability scanner is given the bill of materials beside the image. That it is the
+workflow's own account of that image is attested too:
 
 ```bash
-gh attestation verify lanterna-rubra-linux-x64 --repo lanterna-rubra/lanterna-rubra \
+gh attestation verify oci://ghcr.io/lanterna-rubra/lanterna-rubra:0.4.0 --repo lanterna-rubra/lanterna-rubra \
   --predicate-type https://cyclonedx.org/bom
 ```
+
+The npm packages, `lr` among them, carry the registry's own provenance, which it shows on the
+page of each version.
 
 `SHA256SUMS`, attached to every release, covers all of its files. To run the image in a
 network that cannot reach the registry, copy it by digest into a registry of your own; the

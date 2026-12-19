@@ -281,9 +281,9 @@ flowchart LR
 | `@lanterna-rubra/core` | The engine shared by the server and `lr`: executor, fingerprints, dependency graph, policies and scoring, fix generation and verification, redaction, the provider and extension interfaces. | npm |
 | `@lanterna-rubra/provider-github` | The GitHub provider, and a stand-in for the GitHub API used by the tests. | npm |
 | `@lanterna-rubra/standard-catalog` | The recipes that ship with the product. | npm |
-| `@lanterna-rubra/cli` | `lr`. | npm, and as executables |
+| `@lanterna-rubra/cli` | `lr`. | npm |
 | `@lanterna-rubra/store` | The database schema, migrations and queries. | no |
-| `@lanterna-rubra/server` | The `lanterna-rubra` executable: every role. | as executables and an image |
+| `@lanterna-rubra/server` | The `lanterna-rubra` executable: every role. | as an image |
 | `@lanterna-rubra/ui` | The web UI, embedded in the server executable. | no |
 
 ### 3.5 Technology
@@ -291,7 +291,7 @@ flowchart LR
 | Area | Choice |
 |---|---|
 | Language and runtime | TypeScript on Bun, which is also the package manager, bundler and test runner. |
-| Packaging | `bun build --compile`: the server and `lr` are each one self-contained executable. |
+| Packaging | `bun build --compile`: the server is one self-contained executable, which its image holds. `lr` runs on Bun from its npm package, and compiles the same way from the source. |
 | HTTP | Hono on Bun's server; the OpenAPI document is generated from the Zod schemas that validate requests and responses. |
 | Database | PostgreSQL, accessed through Kysely. Developed and tested on PostgreSQL 18. |
 | Job queue | A table in PostgreSQL, claimed with `SELECT … FOR UPDATE SKIP LOCKED` and held under a lease. |
@@ -1986,17 +1986,18 @@ installation from recipes, not recipes from each other.
 
 ### 13.1 What is deployed
 
-- One executable, `lanterna-rubra`, for Linux on x64 and arm64, and a container image for the
-  same two platforms that contains it and bubblewrap.
+- A container image for Linux on x64 and arm64, which holds the one executable,
+  `lanterna-rubra`, and bubblewrap. The executable is not released by itself: whoever wants it
+  without a container builds it from the source.
 - PostgreSQL.
 
-**What a release carries.** Beside the executables, the image and the npm packages:
+**What a release carries.** Beside the image, the Helm chart and the npm packages:
 
 | | |
 |---|---|
 | Checksums | `SHA256SUMS`, of every file attached to the release. |
-| Bills of materials | `lanterna-rubra.cdx.json` and `lr.cdx.json`, in CycloneDX: every package the lockfile installs for the executable, with its version, its license and the hash the registry gave for it; the project's own packages; and the Bun runtime that is compiled in. Development dependencies are not shipped and not listed. The image carries, besides, the builder's own list of the operating system's packages. |
-| Attestations | Statements signed with the identity of the release workflow and kept by GitHub — for the image, in the registry beside it as well: that each file and the image were built by that workflow from the release's commit, and that the executables and the image contain what their bill of materials lists. |
+| Bill of materials | `lanterna-rubra.cdx.json`, in CycloneDX, of the server and so of the image that holds it: every package the lockfile installs for it, with its version, its license and the hash the registry gave for it; the project's own packages; and the Bun runtime that is compiled in. Development dependencies are not shipped and not listed. The image carries, besides, the builder's own list of the operating system's packages. `lr` has none of its own: its dependencies are those the registry records for its package. |
+| Attestations | Statements signed with the identity of the release workflow and kept by GitHub — for the image, in the registry beside it as well: that each file of the release, the image and the chart were built by that workflow from the release's commit, and that the image contains what the bill of materials lists. |
 | Provenance of the npm packages | As the registry records it for a package published by a trusted workflow. |
 
 The build itself names what it is made from exactly: the base images by digest, and every
@@ -2203,15 +2204,16 @@ A release is a version tag; every package carries the same version.
 
 | Artifact | Platforms |
 |---|---|
-| `lanterna-rubra` server executable | Linux x64, Linux arm64 |
 | Container image `ghcr.io/lanterna-rubra/lanterna-rubra` | linux/amd64, linux/arm64 |
-| `lr` executable | Linux x64, Linux arm64, macOS arm64, Windows x64 |
+| Helm chart `ghcr.io/lanterna-rubra/charts/lanterna-rubra` | — |
 | npm packages under `@lanterna-rubra` | `sdk`, `declarative`, `core`, `provider-github`, `standard-catalog`, `cli` |
-| `openapi.json` | — |
+| `openapi.json`, the bill of materials, `SHA256SUMS` | — |
 
-Executables are self-contained: no runtime has to be installed. The npm packages are published
-from the release workflow through the registry's trusted publishing, without a long-lived
-token.
+The server is run from its image, and `lr` from its npm package, on Bun. A release carries no
+executable of either. Both compile to one self-contained file from the source, and every
+change is tested on what that gives: `lr` on Linux and Windows, the server on Linux. The npm
+packages are published from the release workflow through the registry's trusted publishing,
+without a long-lived token.
 
 ### 16.2 Compatibility
 

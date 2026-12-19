@@ -1,12 +1,14 @@
 /**
  * Writes the bill of materials of what a release ships, in CycloneDX JSON:
  *
- *   dist/lanterna-rubra.cdx.json   the server executable, and with it the container image
- *   dist/lr.cdx.json               the `lr` executable
+ *   dist/lanterna-rubra.cdx.json   the server, and with it the container image that holds it
  *
  *   bun run sbom
  *
- * An executable is one compiled file, and a scanner that is pointed at it finds nothing inside.
+ * `lr` has none: it is released as npm packages, whose dependencies the registry records and
+ * whoever installs them resolves.
+ *
+ * The server is one compiled file, and a scanner that is pointed at it finds nothing inside.
  * What is inside is known here: the packages the product depends on, at the versions the
  * lockfile pins, each with the hash the registry gave for it; the project's own packages; and
  * the Bun runtime that is compiled in. Development dependencies are not shipped and not listed.
@@ -22,7 +24,6 @@ const root = resolve(import.meta.dir, "..");
 /** What is released, and the workspace package each is built from. */
 export const PRODUCTS = {
   "lanterna-rubra": { workspace: "packages/server", description: "The Lanterna Rubra server" },
-  lr: { workspace: "packages/cli", description: "The Lanterna Rubra command line" },
 } as const;
 export type Product = keyof typeof PRODUCTS;
 

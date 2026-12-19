@@ -14,7 +14,12 @@ permissions:
   contents: write
 
 jobs:
-  executables:
+  # What is attached to the release: the npm packages, the chart, the API's contract and the
+  # bill of materials. No executable is: the server is released as its image and `lr` as its
+  # npm package, and both compile from the source for whoever wants one (CONTRIBUTING.md).
+  # CI builds and starts the executables on every change.
+  files:
+    name: Release files
     if: ${{ !inputs.tag }}
     runs-on: ubuntu-latest
     permissions:
@@ -30,29 +35,25 @@ jobs:
           bun-version: "1.4.5"
       - run: bun install --frozen-lockfile
       - run: bun run check
-      - run: bun run build:cli --all
-      - run: bun run build:server --all
       - run: bun run pack
       # The API's contract, generated from the code the release is built from.
       - name: OpenAPI document
         run: bun packages/server/src/bin.ts openapi > dist/openapi.json
-      # What each executable contains: one compiled file tells a scanner nothing by itself.
-      - name: Bills of materials
+      # What the server contains — and so the image, which holds it as one compiled file that
+      # tells a scanner nothing by itself.
+      - name: Bill of materials
         run: bun run sbom
-      # The chart, at the version of the release. In a directory of its own: its file is named
-      # like the server's executables, and must not be taken for one of them below.
+      # The chart, at the version of the release.
       - name: Helm chart
         run: |
           version="$(jq -r .version packages/server/package.json)"
           helm package deploy/helm/lanterna-rubra --version "$version" --app-version "$version" --destination dist/chart
       - name: Checksums
-        run: cd dist && sha256sum lr-* lanterna-rubra-* openapi.json *.cdx.json packages/*.tgz chart/*.tgz > SHA256SUMS
+        run: cd dist && sha256sum openapi.json *.cdx.json packages/*.tgz chart/*.tgz > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: |
-            dist/lr-*
-            dist/lanterna-rubra-*
             dist/openapi.json
             dist/*.cdx.json
             dist/packages/*.tgz
@@ -74,32 +75,21 @@ jobs:
           name: chart
           path: dist/chart/*.tgz
           if-no-files-found: error
-      # Statements signed with this workflow's identity and kept by GitHub: that each file was
-      # built here, from this commit, and what the executables contain. Anyone checks one with
+      # A statement signed with this workflow's identity and kept by GitHub: that each file was
+      # built here, from this commit. Anyone checks one with
       #   gh attestation verify <file> --repo <this repository>
-      # They are made before the release is, so that nothing is released without them.
+      # It is made before the release is, so that nothing is released without it. What the
+      # server contains is attested for the image, below.
       - name: Attest where every file was built
         if: startsWith(github.ref, 'refs/tags/')
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: dist/SHA256SUMS
-      - name: Attest what the server executables contain
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: dist/lanterna-rubra-*
-          sbom-path: dist/lanterna-rubra.cdx.json
-      - name: Attest what the lr executables contain
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: dist/lr-*
-          sbom-path: dist/lr.cdx.json
       - name: Attach to the GitHub release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/lr-* dist/lanterna-rubra-* dist/openapi.json dist/*.cdx.json dist/packages/*.tgz dist/chart/*.tgz dist/SHA256SUMS --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/openapi.json dist/*.cdx.json dist/packages/*.tgz dist/chart/*.tgz dist/SHA256SUMS --generate-notes --verify-tag
 
   # The packages, to the npm registry, from the tarballs the job above packed and tested.
   # There is no token: npm trusts this workflow file in this repository ("trusted publishing"),
@@ -112,8 +102,8 @@ jobs:
   # not reach the registry, or were rejected there.
   npm:
     name: npm packages
-    needs: executables
-    if: ${{ !cancelled() && (inputs.tag || (needs.executables.result == 'success' && startsWith(github.ref, 'refs/tags/'))) }}
+    needs: files
+    if: ${{ !cancelled() && (inputs.tag || (needs.files.result == 'success' && startsWith(github.ref, 'refs/tags/'))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -150,7 +140,7 @@ jobs:
 
   image:
     name: Container image
-    needs: executables
+    needs: files
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -187,7 +177,7 @@ jobs:
           # packages of the operating system in it.
           provenance: mode=max
           sbom: true
-      # The same statements as for the executables, about the image by its digest, kept in the
+      # The same statement as for the files of the release, about the image by its digest, kept in the
       # registry beside it:
       #   gh attestation verify oci://ghcr.io/<this repository>:<version> --repo <this repository>
       - name: Attest where the image was built
@@ -215,7 +205,7 @@ jobs:
   #   helm install lanterna oci://ghcr.io/<owner>/charts/lanterna-rubra --version <version>
   chart:
     name: Helm chart
-    needs: [executables, image]
+    needs: [files, image]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:

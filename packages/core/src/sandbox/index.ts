@@ -12,6 +12,7 @@ export {
   encodeMessage,
   type FromSandbox,
   LINE_PREFIX,
+  type SandboxHardening,
   type SandboxJob,
   type SandboxRecipeKind,
   type SandboxRecipeSpec,

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { FakeGitHub, generateEstate } from "@lanterna-rubra/provider-github/fake
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
 import { configYaml } from "../src/testing.ts";
-import { API_TOKEN, appKeys, controlRepoFiles, INTERNAL_TOKEN, TEST_ISOLATION, until } from "./support.ts";
+import { API_TOKEN, appKeys, controlRepoFiles, FILES_GIVEN_UP, INTERNAL_TOKEN, TEST_ISOLATION, until } from "./support.ts";
 
 // Responses are checked by the assertions, not by the compiler.
 type Json = any;
@@ -204,8 +204,30 @@ describe("roles as separate processes", () => {
     expect((await fetch(`${workerUrl}/`)).status).toBe(404);
     expect((await fetch(`${schedulerUrl}/`)).status).toBe(404);
 
-    // SIGTERM is a clean stop for every role.
     const running = [scheduler, ...workers, api];
+    if (process.platform === "linux") {
+      // Every role holds something in its environment — the scheduler, the App's key. This test
+      // runs as the same user a recipe process would, and cannot read any of it.
+      for (const role of running) {
+        let outcome: string;
+        try {
+          outcome = `read ${readFileSync(`/proc/${role.process.pid}/environ`).length} bytes`;
+        } catch (error) {
+          outcome = (error as NodeJS.ErrnoException).code ?? "refused";
+        }
+        expect(outcome).toBe("EACCES");
+        expect(role.lines.some((line) => String(line.message).startsWith("this process could not be closed"))).toBe(false);
+      }
+    }
+    if (FILES_GIVEN_UP) {
+      // And each worker saw a recipe process give up the file system before taking a job.
+      for (const worker of workers)
+        expect(worker.lines.map((line) => line.message)).toContain(
+          "recipe processes open no file, start no program, and are closed to each other",
+        );
+    }
+
+    // SIGTERM is a clean stop for every role.
     for (const role of running) role.process.kill("SIGTERM");
     expect(await Promise.all(running.map((role) => role.process.exited))).toEqual([0, 0, 0, 0]);
     for (const role of running) expect(role.lines.some((line) => line.message === "shutting down")).toBe(true);

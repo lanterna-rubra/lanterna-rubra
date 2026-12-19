@@ -7,6 +7,7 @@ import { openApiDocument } from "./api/openapi.ts";
 import { embeddedUi } from "./api/ui-embedded.ts";
 import { backfillHistory } from "./backfill.ts";
 import { httpBroker, localBroker, Pacer } from "./broker.ts";
+import { closeToOthers } from "./confine.ts";
 import type { ProviderKit } from "./deps.ts";
 import { createLogger, type Logger } from "./log.ts";
 import { Remediator, type RemediatorOptions } from "./remediator.ts";
@@ -228,6 +229,14 @@ export async function main(argv: string[], env: Record<string, string | undefine
     fields: { role: settings.role },
     mask: secretMask(Object.values(settings.recipeSecrets)),
   });
+
+  // What this process holds — the database address, a provider key, the secrets for recipes —
+  // is in its environment and its memory. Recipe code runs as the same user: from here on no
+  // other process of that user can read either.
+  const closed = closeToOthers();
+  if (closed.done) log.debug("this process is closed to the other processes of its user", { how: closed.detail });
+  else if (process.platform === "linux")
+    log.warn("this process could not be closed to the other processes of its user: they can read its environment", { why: closed.detail });
 
   if (settings.role === "migrate") {
     const db = openDatabase({ url: settings.databaseUrl, poolSize: 3, applicationName: "lanterna-rubra-migrate" });

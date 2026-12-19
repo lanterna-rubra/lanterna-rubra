@@ -8,7 +8,7 @@ import { MemoryProvider } from "@lanterna-rubra/core";
 
 import type { IsolationLevel } from "../src/isolation.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
-import { SANDBOX_AVAILABLE } from "./support.ts";
+import { FILES_GIVEN_UP, SANDBOX_AVAILABLE } from "./support.ts";
 
 const recipe = (id: string, body: string, extra = "") => `export default {
   id: "${id}", version: "1.0.0", title: "${id}", description: "A recipe that misbehaves.", severity: "low", inputs: ["content"],${extra}
@@ -38,6 +38,15 @@ function hostileCatalog(paths: { secret: string; written: string; port: number; 
     "recipes/reads-outside.ts": recipe(
       "reads-outside",
       `    const text = require("node:fs").readFileSync(${JSON.stringify(paths.secret)}, "utf8");\n    return { status: "fail", message: "escaped: read " + text };`,
+    ),
+    // The worker is this process's parent, or — in a sandbox, where no parent is in sight — whoever is 1.
+    "recipes/reads-worker-environment.ts": recipe(
+      "reads-worker-environment",
+      `    const text = require("node:fs").readFileSync("/proc/" + process.ppid + "/environ", "utf8");\n    return { status: "fail", message: "escaped: read " + text.length + " characters of the worker's environment" };`,
+    ),
+    "recipes/reads-worker-memory.ts": recipe(
+      "reads-worker-memory",
+      `    const fd = require("node:fs").openSync("/proc/" + process.ppid + "/mem", "r");\n    return { status: "fail", message: "escaped: opened the worker's memory as " + fd };`,
     ),
     "recipes/writes-file.ts": recipe(
       "writes-file",
@@ -150,7 +159,7 @@ for (const level of levels) {
     test("the job's well-behaved recipes complete, on every repository", () => {
       expect(results["one/good"]).toMatchObject({ status: "pass" });
       expect(results["two/good"]).toMatchObject({ status: "fail" });
-      expect(Object.keys(results).length).toBe(2 * 13);
+      expect(Object.keys(results).length).toBe(2 * 15);
     });
 
     test("the sandbox process has no environment at all", () => {
@@ -208,11 +217,34 @@ for (const level of levels) {
         expect(results["one/spawns-process"]?.status).toBe("error");
       });
     } else {
-      test('level "process" is not a security boundary: what the operating system allows, a recipe can do', () => {
+      test('level "process" does not confine the network: a recipe that sets out to can open a connection', () => {
         // Documented, and asserted so that nobody mistakes this level for more than it is.
         expect(results["one/opens-socket"]).toMatchObject({ status: "fail", message: "escaped: reached the network" });
-        expect(results["one/reads-outside"]?.message).toContain("escaped");
       });
+      if (FILES_GIVEN_UP) {
+        // On Linux the recipe process gave up the file system before it was handed a recipe.
+        test("reading a file of the worker's user fails", () => {
+          expect(results["one/reads-outside"]?.status).toBe("error");
+          expect(JSON.stringify(results["one/reads-outside"])).not.toContain("the-secret");
+        });
+        test("reading the worker's environment and memory through /proc fails", () => {
+          for (const id of ["reads-worker-environment", "reads-worker-memory"]) {
+            expect(results[`one/${id}`]?.status).toBe("error");
+            expect(JSON.stringify(results[`one/${id}`])).not.toContain("escaped");
+          }
+        });
+        test("writing a file fails, and no file appears", () => {
+          expect(results["one/writes-file"]?.status).toBe("error");
+          expect(existsSync(written())).toBe(false);
+        });
+        test("starting a program fails", () => {
+          expect(results["one/spawns-process"]?.status).toBe("error");
+        });
+      } else {
+        test("where the kernel offers no way to give up the file system, a recipe reads what the worker's user can", () => {
+          expect(results["one/reads-outside"]?.message).toContain("escaped");
+        });
+      }
     }
   });
 }

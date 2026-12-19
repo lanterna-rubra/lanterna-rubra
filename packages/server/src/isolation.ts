@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import type { SandboxProcess } from "@lanterna-rubra/core";
+import type { SandboxHardening, SandboxProcess } from "@lanterna-rubra/core";
 
 export type IsolationLevel = "process" | "sandbox";
 
@@ -22,6 +22,8 @@ export interface SandboxLauncher {
   /** The complete command line, for diagnostics. */
   command: string[];
   cwd: string;
+  /** What a recipe process started this way did to itself, as the one started to prove the level said. */
+  hardening?: SandboxHardening;
 }
 
 /**
@@ -193,7 +195,15 @@ export async function verifyIsolation(level: IsolationLevel, timeoutMs = 20_000)
   const timer = setTimeout(() => child.kill(), timeoutMs);
   try {
     for await (const line of child.lines) {
-      if (line.startsWith("@lr ") && line.includes('"ready"')) return launcher;
+      if (!line.startsWith("@lr ")) continue;
+      let message: { t?: unknown; hardening?: SandboxHardening };
+      try {
+        message = JSON.parse(line.slice(4)) as typeof message;
+      } catch {
+        continue;
+      }
+      if (message.t !== "ready") continue;
+      return message.hardening === undefined ? launcher : { ...launcher, hardening: message.hardening };
     }
   } finally {
     clearTimeout(timer);

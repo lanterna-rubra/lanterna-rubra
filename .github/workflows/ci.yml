@@ -14,6 +14,10 @@ concurrency:
 
 env:
   BUN_VERSION: "1.4.5"
+  # A recipe process gives up the file system where the kernel has Landlock, and the suite
+  # checks that it did. Insisted on here: a runner whose kernel lacks it fails, and does not
+  # quietly test less.
+  LR_TEST_HARDENING: required
 
 jobs:
   # The server runs on Linux only, so the whole suite runs there and nowhere else.

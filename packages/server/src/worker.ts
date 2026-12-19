@@ -178,6 +178,27 @@ export class Worker {
     return out;
   }
 
+  /**
+   * Say what a recipe process can still reach of this user's, where it runs as this user. At the
+   * `process` level on Linux a recipe process gives up the file system by itself; a kernel that
+   * does not let it is a fact the operator has to see, since nothing else will tell them.
+   */
+  private reportHardening(): void {
+    const hardening = this.launcher?.hardening;
+    if (hardening === undefined) return;
+    const fields = { worker: this.id, files: hardening.files.detail, memory: hardening.closed.detail };
+    if (hardening.files.done && hardening.closed.done) {
+      this.deps.log.info("recipe processes open no file, start no program, and are closed to each other", fields);
+    } else if (process.platform === "linux" && this.options.isolation === "process") {
+      this.deps.log.warn(
+        hardening.files.done
+          ? "recipe processes could not be closed to each other"
+          : "recipe processes can read the files this worker's user can read: the kernel did not let them give up the file system",
+        fields,
+      );
+    }
+  }
+
   /** Check that sandbox processes can be started at the configured level, then begin claiming jobs. */
   async start(): Promise<void> {
     if (!this.options.spawn) this.launcher = await verifyIsolation(this.options.isolation);
@@ -196,6 +217,7 @@ export class Worker {
     this.beat = setInterval(beat, this.options.heartbeatMs ?? 15_000);
     this.slots = Array.from({ length: this.concurrency }, () => this.loop());
     this.deps.log.info("worker started", { worker: this.id, concurrency: this.concurrency, isolation: this.options.isolation });
+    this.reportHardening();
   }
 
   private readonly startedAt = new Date();

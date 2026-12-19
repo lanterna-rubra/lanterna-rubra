@@ -9,18 +9,19 @@ accepted under the project's [MIT license](LICENSE).
 
 ## Setting up
 
-You need [Bun](https://bun.sh) 1.4 or later and Git.
+You need [Bun](https://bun.sh) 1.5 or later and Git.
 
 ```bash
 bun install
-bun run check          # everything CI checks: type-check, formatting, tests
+bun run check          # everything CI checks: types, lint, formatting, tests
 ```
 
 | Command | What it does |
 |---|---|
-| `bun run typecheck` | Strict TypeScript over every package, script and example. |
+| `bun run typecheck` | Strict TypeScript over every package, script and example, by Bun's own checker (`bun check`). |
+| `bun run lint` | Bun's own linter (`bun lint`); a warning fails it. Its rules are in `bunfig.toml`. |
 | `bun run format` | Format with Bun's own formatter (`bun fmt`); `bun run format:check` only reports. Settings are in `bunfig.toml`. |
-| `bun test` | All tests, including the documentation samples and the example control repo. The server's tests start a private PostgreSQL; nothing needs to be installed. |
+| `bun test` | All tests, including the documentation samples and the example control repo. The server's tests start a private PostgreSQL; nothing needs to be installed. `bun test --parallel`, which is what `check` and CI run, takes less than half the time. |
 | `bun run build:cli [--all]` | Compile `lr` into one file in `dist/`, for this machine or for every platform CI tests. |
 | `bun run build:server [--all]` | Compile `lanterna-rubra` the same way, for this machine or for both Linux targets. |
 | `bun run scale` | A whole installation against a generated estate, with measurements. |

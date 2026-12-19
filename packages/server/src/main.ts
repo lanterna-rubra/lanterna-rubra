@@ -135,7 +135,7 @@ export async function startServer(settings: ServerSettings, options: StartOption
         ? { broker: { kit, internalToken: settings.internalToken, pacer } }
         : {}),
     });
-    const http = Bun.serve({ hostname: settings.host, port: settings.port, fetch: app.fetch });
+    const http = app.serve({ hostname: settings.host, port: settings.port });
     closers.push(async () => void (await http.stop(true)));
 
     scheduler?.start();

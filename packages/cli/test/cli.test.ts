@@ -424,7 +424,7 @@ describe("lr fix", () => {
     for (const args of [[], ["--dry-run"]]) {
       const dry = await lr(["fix", "--repo", repo, "--recipe", "b-fail", ...args], root);
       expect(dry.code).toBe(0);
-      expect(dry.stdout).toContain("--- /dev/null\n+++ b/MISSING.md\n@@ -0,0 +1,1 @@\n+here");
+      expect(dry.stdout).toContain("--- /dev/null\n+++ b/MISSING.md\n@@ -0,0 +1 @@\n+here");
       expect(dry.stdout).toContain("Dry run — nothing was written (create MISSING.md)");
       expect(readdirSync(repo)).toEqual(["README.md"]);
     }

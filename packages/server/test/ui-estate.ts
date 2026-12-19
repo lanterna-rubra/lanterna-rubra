@@ -12,8 +12,8 @@ import { rm } from "node:fs/promises";
 import { calendarDay, MemoryProvider } from "@lanterna-rubra/core";
 import { buildUi } from "@lanterna-rubra/ui/build";
 
-import { createApp } from "../src/api/app.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
+import { createApp } from "./app.ts";
 
 const recipe = (id: string, title: string, severity: string, description: string, spec: string) => `apiVersion: lanterna-rubra/v1
 kind: Recipe
@@ -188,7 +188,7 @@ export async function uiEstate(options: { port?: number; ui?: Record<string, str
     },
     ui,
   });
-  const http = Bun.serve({ hostname: "127.0.0.1", port: options.port ?? 0, fetch: app.fetch });
+  const http = app.serve({ hostname: "127.0.0.1", port: options.port ?? 0 });
   return {
     installation,
     control,

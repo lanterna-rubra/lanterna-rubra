@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUN_VERSION: "1.4.5"
+  BUN_VERSION: "1.5.0"
   # A recipe process gives up the file system where the kernel has Landlock, and the suite
   # checks that it did. Insisted on here: a runner whose kernel lacks it fails, and does not
   # quietly test less.
@@ -31,9 +31,10 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - run: bun run lint
       - run: bun run format:check
       # Includes the web UI in a real browser: the runner's own Chrome, driven by Bun.
-      - run: bun test
+      - run: bun test --parallel
       # The authoring loop with the compiled executable and the packed packages (X1).
       - name: End to end
         run: bun run e2e

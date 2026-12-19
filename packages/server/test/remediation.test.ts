@@ -204,8 +204,10 @@ describe("W11: the same fix everywhere", () => {
         // And what the pull request changes is that change: the file as the diff leaves it.
         const delivered = w.fake.git.diffOf("api", fix.pullRequest.number);
         expect(Object.keys(delivered)).toHaveLength(1);
-        for (const [path, content] of Object.entries(delivered))
-          (expect(served).toContain(`+++ b/${path}\n`), expect(served).toContain(`+${String(content).trimEnd().split("\n").at(-1)}\n`));
+        for (const [path, content] of Object.entries(delivered)) {
+          expect(served).toContain(`+++ b/${path}\n`);
+          expect(served).toContain(`+${String(content).trimEnd().split("\n").at(-1)}\n`);
+        }
       }
     } finally {
       await rm(join(checkout, ".."), { recursive: true, force: true });
@@ -931,7 +933,7 @@ describe("the command line", () => {
     expect(`${preview.code} ${preview.stderr}`).toBe("0 ");
     expect(preview.stdout).toContain("fix 1  has-license on acme/api: change only");
     expect(preview.stdout).toContain("files: 1 added — LICENSE");
-    expect(preview.stdout).toContain("+++ b/LICENSE\n@@ -0,0 +1,1 @@\n+Copyright (c) the owners of api");
+    expect(preview.stdout).toContain("+++ b/LICENSE\n@@ -0,0 +1 @@\n+Copyright (c) the owners of api");
     expect(w.fake.git.writes).toEqual([]);
 
     // The pull request.

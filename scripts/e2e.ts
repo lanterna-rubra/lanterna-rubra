@@ -35,7 +35,8 @@ const lrArg = args.indexOf("--lr");
 
 function sh(cmd: string[], cwd: string, env: Record<string, string> = {}): { code: number; stdout: string; stderr: string } {
   const result = Bun.spawnSync(cmd, { cwd, env: { ...process.env, NO_COLOR: "1", ...env }, stdout: "pipe", stderr: "pipe" });
-  return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+  // No exit code means the program was ended by a signal: a failure like any other.
+  return { code: result.exitCode ?? 1, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 }
 
 function must(cmd: string[], cwd: string): string {

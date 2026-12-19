@@ -294,7 +294,7 @@ flowchart LR
 |---|---|
 | Language and runtime | TypeScript on Bun, which is also the package manager, bundler and test runner. |
 | Packaging | `bun build --compile`: the server is one self-contained executable, which its image holds. `lr` runs on Bun from its npm package, and compiles the same way from the source. |
-| HTTP | Hono on Bun's server; the OpenAPI document is generated from the Zod schemas that validate requests and responses. |
+| HTTP | Bun's own server and its routes, with no framework over them; the OpenAPI document is generated from the Zod schemas that validate requests and responses. |
 | Database | PostgreSQL, accessed through Kysely. Developed and tested on PostgreSQL 18. |
 | Job queue | A table in PostgreSQL, claimed with `SELECT … FOR UPDATE SKIP LOCKED` and held under a lease. |
 | Validation | Zod, for recipe parameters, configuration files and API payloads. |
@@ -1260,7 +1260,8 @@ on the content and runs the recipe's dependencies and its check again.
 
 A rejected fix is recorded with its reason and makes no request to the provider. The verified
 change set is stored with the commit it was verified on and a hash of its net effect; the diff
-is the one `lr fix` prints for the same content and catalog.
+is the one `lr fix` prints for the same content and catalog: a unified diff as git writes it,
+with three lines around each change.
 
 ### 8.5 When a fix cannot be asked for
 
@@ -2486,7 +2487,7 @@ this version, not a defect.
 | D20 | Sign-in through the GitHub App the server already has, and API tokens; no passwords of the server's own. | Nothing new to administer; who may sign in follows the organization. |
 | D21 | Authorization is one interface asked before every operation, with a permissive default. | Installations differ in who may see what; the engine fixes where the question is asked, not the answer. |
 | D22 | Own provider client over `fetch`; own queue; dependencies bundled into one executable. | Few moving parts, and one artifact to deploy. |
-| D23 | Bun as runtime, bundler, formatter and test runner. | One tool; the server and `lr` compile to self-contained executables. |
+| D23 | Bun as runtime, bundler, type checker, linter, formatter and test runner. | One tool; the server and `lr` compile to self-contained executables. |
 | D24 | Open source under MIT, with no telemetry. | The product reads everything an organization writes; it has to be inspectable and silent. |
 | D25 | A secret for recipes is an environment variable of the workers under a prefix of its own, declared by name in the recipe's manifest; no secret store is integrated. | A recipe cannot name a setting of the server's; what a recipe may have is reviewed with the recipe; and every platform already has its way of putting a secret in an environment. |
 | D26 | On Linux the processes confine themselves — closed to others of their user, and the recipe process without a file system — by asking the kernel directly. | The recipe process runs as the worker's user, and a user of its own would need a privilege the locked-down container does not have; a helper program would be one more thing to build, sign and trust. Both calls need no privilege, work inside a pod, and cannot be undone. |

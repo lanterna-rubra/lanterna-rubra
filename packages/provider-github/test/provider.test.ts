@@ -192,7 +192,7 @@ describe("inventory", () => {
 
   test("an organization the connection cannot see is an error, not an empty inventory", async () => {
     const fake = started(new FakeGitHub());
-    expect(all(tokenProvider(fake, { owner: "someone-else" }))).rejects.toThrow(
+    await expect(all(tokenProvider(fake, { owner: "someone-else" }))).rejects.toThrow(
       '"someone-else" is not an organization or user this connection can see',
     );
   });
@@ -248,10 +248,10 @@ describe("App authentication", () => {
     // What a worker does: no credentials of its own, only the token from the broker.
     const worker = contentClient({ apiUrl: fake.url });
     await downloadRepository(worker, { fullName: "acme/api", sha: fake.headSha("api") }, join(scratch(), "api"), { token: minted.token });
-    expect(
+    await expect(
       downloadRepository(worker, { fullName: "acme/secrets", sha: fake.headSha("secrets") }, join(scratch(), "s"), { token: minted.token }),
     ).rejects.toThrow("404");
-    expect(downloadRepository(worker, { fullName: "acme/api", sha: fake.headSha("api") }, join(scratch(), "n"))).rejects.toThrow(
+    await expect(downloadRepository(worker, { fullName: "acme/api", sha: fake.headSha("api") }, join(scratch(), "n"))).rejects.toThrow(
       "no credentials of its own",
     );
   });
@@ -436,10 +436,10 @@ describe("content", () => {
     const files: Record<string, string> = {};
     for (let i = 0; i < 50; i++) files[`f${i}.txt`] = "x".repeat(1000);
     const archive = () => stream(tarGz(Object.entries(files).map(([path, content]) => ({ path: `top/${path}`, content }))));
-    expect(extractTarGz(archive(), join(scratch(), "a"), { limits: { maxBytes: 10_000 } })).rejects.toThrow(
+    await expect(extractTarGz(archive(), join(scratch(), "a"), { limits: { maxBytes: 10_000 } })).rejects.toThrow(
       "The repository is larger than the limit of 10000 bytes",
     );
-    expect(extractTarGz(archive(), join(scratch(), "b"), { limits: { maxEntries: 20 } })).rejects.toThrow(
+    await expect(extractTarGz(archive(), join(scratch(), "b"), { limits: { maxEntries: 20 } })).rejects.toThrow(
       "The archive has more than 20 entries",
     );
     expect(await extractTarGz(archive(), join(scratch(), "c"))).toMatchObject({ files: 50, bytes: 50_000 });
@@ -465,7 +465,7 @@ describe("content", () => {
     const whole = tarGz([{ path: "top/a.txt", content: "x".repeat(5000) }]);
     const tar = Bun.gunzipSync(whole as Uint8Array<ArrayBuffer>);
     const cut = Bun.gzipSync(tar.slice(0, 512 + 1000));
-    expect(extractTarGz(stream(cut), join(scratch(), "t"))).rejects.toThrow("The archive ends in the middle of an entry");
+    await expect(extractTarGz(stream(cut), join(scratch(), "t"))).rejects.toThrow("The archive ends in the middle of an entry");
   });
 
   test("memory stays flat while a large archive is extracted", async () => {
@@ -527,6 +527,6 @@ test("a personal token in place of an App never writes (M3 WR6)", async () => {
     workflows: false,
     reason: "A personal token in place of a GitHub App never writes: fixes are delivered as the App.",
   });
-  expect(provider.openWriter("acme/api")).rejects.toThrow("A personal token in place of a GitHub App never writes");
+  await expect(provider.openWriter("acme/api")).rejects.toThrow("A personal token in place of a GitHub App never writes");
   expect(fake.git.writes).toEqual([]);
 });

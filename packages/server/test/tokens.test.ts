@@ -8,8 +8,8 @@ import { createHash } from "node:crypto";
 import type { AccessPolicy } from "@lanterna-rubra/core";
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
-import { type ApiToken, createApp } from "../src/api/app.ts";
 import { silentLogger } from "../src/log.ts";
+import { type ApiToken, createApp } from "./app.ts";
 import { API_TOKEN } from "./support.ts";
 
 // Responses are checked by the assertions, not by the compiler.

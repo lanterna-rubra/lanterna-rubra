@@ -9,7 +9,7 @@ line tool you write, test and run them with. There is no server involved in any 
 
 ## 1. Install
 
-You need [Bun](https://bun.sh) 1.4 or later, and Git.
+You need [Bun](https://bun.sh) 1.5 or later, and Git.
 
 Install `lr` from the npm registry:
 

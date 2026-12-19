@@ -175,6 +175,17 @@ Nothing else needs doing. Also new, for whoever wants them:
 `migrate` adds to each catalog version where its recipes came from, and changes nothing that
 is stored. Nothing needs doing.
 
+**Bun 1.5.** The server is built on Bun 1.5, and `lr` is tested on it: on the machines where
+recipes are written, `bun upgrade`. The image is some 60 MB larger than it was, which is the
+size of the runtime.
+
+**Fewer libraries.** What Bun 1.5 does itself is no longer brought along: the server answers
+through Bun's own routes, and diffs are Bun's. The list of what the server is built on — its
+SBOM — is shorter by two. One thing shows: a hunk of a single line is headed the way git heads
+it, `@@ -0,0 +1 @@` where it was `@@ -0,0 +1,1 @@`, in `lr fix` and in the diff of a fix asked
+of the API. Both forms are a unified diff, and whatever applies one reads the other. Diffs
+stored before the upgrade stay as they were written.
+
 New, for whoever wants it: a control repo can name
 [packages of recipes](configuration.md#recipes-from-packages), and their recipes join its
 catalog. In the API, a recipe's `origin` can now be `package`, and a recipe has a `package`.

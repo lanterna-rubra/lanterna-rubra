@@ -6,10 +6,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
-import { createApp } from "../src/api/app.ts";
 import { badgeSvg } from "../src/api/badge.ts";
 import { silentLogger } from "../src/log.ts";
 import { readSettings } from "../src/settings.ts";
+import { createApp } from "./app.ts";
 import { API_TOKEN } from "./support.ts";
 
 // Responses are checked by the assertions, not by the compiler.

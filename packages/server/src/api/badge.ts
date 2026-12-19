@@ -8,8 +8,8 @@
  * repository that may be private.
  */
 import type { Db } from "@lanterna-rubra/store";
-import type { Context, Hono } from "hono";
 
+import { pathOf, type Register } from "./http.ts";
 import { ApiError, type Route, route } from "./route.ts";
 import * as s from "./schemas.ts";
 
@@ -54,13 +54,10 @@ export function badgeSvg(score: { grade: string | null; score: number | null }):
 }
 
 /** `GET /badges/<key>.svg`, answered to anyone who has the address — when badges are switched on. */
-export function registerBadges(
-  app: Hono<any>,
-  options: { db: Db; enabled: boolean; fail: (c: Context, error: ApiError) => Response },
-): void {
-  app.get("/badges/:file", async (c) => {
-    const missing = () => options.fail(c, new ApiError(404, "not_found", `${c.req.path} does not exist`));
-    const key = /^([0-9a-f]{32})\.svg$/.exec(c.req.param("file"))?.[1];
+export function registerBadges(register: Register, options: { db: Db; enabled: boolean; fail: (error: ApiError) => Response }): void {
+  register("GET", "/badges/:file", async (request) => {
+    const missing = () => options.fail(new ApiError(404, "not_found", `${pathOf(request)} does not exist`));
+    const key = /^([0-9a-f]{32})\.svg$/.exec((request.params as { file: string }).file)?.[1];
     // Switched off, an address that was handed out answers like one that never was.
     if (!options.enabled || key === undefined) return missing();
     const row = await options.db
@@ -71,12 +68,14 @@ export function registerBadges(
       .where("repository.deleted_at", "is", null)
       .executeTakeFirst();
     if (!row) return missing();
-    return c.body(badgeSvg(row), 200, {
-      "content-type": "image/svg+xml; charset=utf-8",
-      // An image proxy keeps what it fetched; five minutes is how stale a README may be.
-      "cache-control": "public, max-age=300",
-      "content-security-policy": "default-src 'none'",
-      "x-content-type-options": "nosniff",
+    return new Response(badgeSvg(row), {
+      headers: {
+        "content-type": "image/svg+xml; charset=utf-8",
+        // An image proxy keeps what it fetched; five minutes is how stale a README may be.
+        "cache-control": "public, max-age=300",
+        "content-security-policy": "default-src 'none'",
+        "x-content-type-options": "nosniff",
+      },
     });
   });
 }

@@ -95,10 +95,10 @@ describe("the bill of materials", () => {
   test("of this repository: every package from the registry has a hash, and the server lists what it is built on", async () => {
     const server = await bom("lanterna-rubra", await readLockfile());
     const names = new Set(server.components.map((component) => component.name));
-    for (const expected of ["bun", "hono", "kysely", "pg", "solid-js", "zod", "@lanterna-rubra/core", "@lanterna-rubra/ui"])
+    for (const expected of ["bun", "kysely", "pg", "solid-js", "zod", "@lanterna-rubra/core", "@lanterna-rubra/ui"])
       expect(names.has(expected)).toBe(true);
     // Development only.
-    for (const absent of ["typescript", "@types/bun", "embedded-postgres"]) expect(names.has(absent)).toBe(false);
+    for (const absent of ["@types/bun", "@types/pg", "embedded-postgres"]) expect(names.has(absent)).toBe(false);
     for (const component of server.components.filter(
       (entry) => entry.purl.startsWith("pkg:npm/") && !entry.name.startsWith("@lanterna-rubra/"),
     )) {

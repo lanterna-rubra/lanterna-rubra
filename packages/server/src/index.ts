@@ -1,4 +1,5 @@
 export { type ApiToken, type AppOptions, createApp } from "./api/app.ts";
+export type { App } from "./api/http.ts";
 export { openApiDocument } from "./api/openapi.ts";
 export { ApiError, type Route, routes } from "./api/routes.ts";
 export { BrokerRefusedError, BrokerUnreachableError, httpBroker, issueToken, localBroker, Pacer } from "./run/broker.ts";

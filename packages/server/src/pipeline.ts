@@ -312,17 +312,24 @@ async function runHealth(
     from job, jsonb_each_text(coalesce(job.result -> 'requests', '{}'::jsonb)) as entry
     where job.run_id = ${run.id} group by 1, 2 order by 1, 2`.execute(db);
 
-  const apiCalls: Record<string, Record<string, number>> = {};
+  // Counted in maps: the names come from what jobs reported, and a name such as `__proto__`
+  // must be a key like any other, not a way to the prototype of every object.
+  const calls = new Map<string, Map<string, number>>();
   const add = (connection: string, kind: string, count: number) => {
-    const entry = apiCalls[connection] ?? {};
-    entry[kind] = (entry[kind] ?? 0) + count;
-    apiCalls[connection] = entry;
+    const entry = calls.get(connection) ?? new Map<string, number>();
+    entry.set(kind, (entry.get(kind) ?? 0) + count);
+    calls.set(connection, entry);
   };
   const inventory = (run.stages.inventory?.detail as { connections?: InventoryResult[] } | undefined)?.connections ?? [];
   for (const connection of inventory)
     for (const [kind, count] of Object.entries(connection.requests)) add(connection.connectionId, kind, count);
   for (const row of requests.rows) add(row.connection_id, row.kind, row.count);
-  for (const entry of Object.values(apiCalls)) entry.total = Object.values(entry).reduce((sum, count) => sum + count, 0);
+  const apiCalls: Record<string, Record<string, number>> = Object.fromEntries(
+    [...calls].map(([connection, entry]) => {
+      const total = [...entry.values()].reduce((sum, count) => sum + count, 0);
+      return [connection, { ...Object.fromEntries(entry), total }];
+    }),
+  );
 
   const durationsMs: Record<string, number> = {};
   for (const [name, record] of Object.entries(run.stages)) {

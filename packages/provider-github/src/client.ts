@@ -1,4 +1,4 @@
-import { ProviderError, type RateLimit, RateLimitedError } from "@lanterna-rubra/core";
+import { ProviderError, type RateLimit, RateLimitedError, withoutTrailingSlashes } from "@lanterna-rubra/core";
 
 export interface GitHubClientOptions {
   /** API base URL, without a trailing slash. `https://api.github.com`, or `https://host/api/v3` on Enterprise Server. */
@@ -45,7 +45,7 @@ export class GitHubClient {
   private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(private readonly options: GitHubClientOptions) {
-    this.apiUrl = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/+$/, "");
+    this.apiUrl = withoutTrailingSlashes(options.apiUrl ?? DEFAULT_API_URL);
     this.fetchImpl = options.fetch ?? fetch;
     this.sleep = options.sleep ?? Bun.sleep;
   }

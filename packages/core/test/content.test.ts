@@ -12,8 +12,26 @@ import {
   normalizeRepoPath,
   OverlayContent,
   readLocalRepoInfo,
+  withoutTrailingSlashes,
 } from "../src/index.ts";
 import { repo } from "./helpers.ts";
+
+describe("withoutTrailingSlashes", () => {
+  test("takes the slashes at the end, and only those", () => {
+    expect(withoutTrailingSlashes("https://api.example.com/")).toBe("https://api.example.com");
+    expect(withoutTrailingSlashes("https://api.example.com/v3///")).toBe("https://api.example.com/v3");
+    expect(withoutTrailingSlashes("https://api.example.com")).toBe("https://api.example.com");
+    expect(withoutTrailingSlashes("/")).toBe("");
+    expect(withoutTrailingSlashes("")).toBe("");
+  });
+
+  test("a long run of slashes that is not at the end costs nothing", () => {
+    const started = performance.now();
+    const text = `${"/".repeat(200_000)}x`;
+    expect(withoutTrailingSlashes(text)).toBe(text);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
 
 describe("normalizeRepoPath", () => {
   test("normalizes harmless paths", () => {

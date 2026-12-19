@@ -118,12 +118,15 @@ export function readFooter(body: string): Footer | undefined {
  * it mentions a person or a team, closes an issue, begins a comment or ends ours, or is HTML.
  */
 export function inert(text: string): string {
-  return redactText(text)
-    .replace(/<!--|-->/g, (mark) => (mark === "<!--" ? "<\\!--" : "--\\>"))
-    .replace(/[<>]/g, (mark) => (mark === "<" ? "&lt;" : "&gt;"))
-    .replace(/@(?=[A-Za-z0-9])/g, "@​")
-    .replace(/#(?=\d)/g, "#​")
-    .replace(/\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s+)(?=\S*#|https?:)/gi, "$1​$2");
+  return (
+    redactText(text)
+      // A comment ends at `-->` and, to a browser, at `--!>` as well.
+      .replace(/<!--|--!?>/g, (mark) => (mark === "<!--" ? "<\\!--" : `${mark.slice(0, -1)}\\>`))
+      .replace(/[<>]/g, (mark) => (mark === "<" ? "&lt;" : "&gt;"))
+      .replace(/@(?=[A-Za-z0-9])/g, "@​")
+      .replace(/#(?=\d)/g, "#​")
+      .replace(/\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s+)(?=\S*#|https?:)/gi, "$1​$2")
+  );
 }
 
 /** As one line of code: no backticks, no line breaks. */

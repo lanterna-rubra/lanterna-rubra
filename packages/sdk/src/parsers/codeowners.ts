@@ -19,7 +19,10 @@ export interface Codeowners {
 }
 
 const USER_OR_TEAM = /^@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)?$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Something, an @, and a name with a dot inside it. The name is read up to its first dot that
+// is not its first character, so that a text can be matched in one way only: with the dot left
+// free on both sides, a long run of dots took time that grows with the square of its length.
+const EMAIL = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 
 export function isValidOwner(owner: string): boolean {
   return USER_OR_TEAM.test(owner) || EMAIL.test(owner);

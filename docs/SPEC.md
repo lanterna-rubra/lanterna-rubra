@@ -774,6 +774,7 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 | `LR_SECRET_<NAME>` *(secret)* | `all`, `worker` | The secret `<NAME>`, for the recipes that declare it (§4.8). Any number. Refused by the other roles. |
 | `LR_HOST`, `LR_PORT` | any | `0.0.0.0`, `8080`. |
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by the process. Default `4`. |
+| `LR_WORKER_STOP_SECONDS` | `all`, `worker` | How long a worker that is asked to stop goes on with what it holds before it gives the rest back (§13.2). Default `90`. |
 | `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace of fetching, per connection. Default `700`; `0` turns pacing off. |
 | `LR_WRITE_REQUESTS_PER_MINUTE`, `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The pace of requests that create content, per connection. Defaults `60`, `400`. |
 | `LR_ISOLATION` | `all`, `worker` | `process` (default) or `sandbox` (§12.3). |
@@ -971,6 +972,7 @@ sequenceDiagram
 | A repository cannot be downloaded | Retried up to `execution.maxAttempts`. Then the recipes that needed files get `error` of kind `provider`; recipes that read only settings are evaluated all the same. |
 | The provider's rate limit is reached | Work on that connection pauses until the limit resets. Nothing fails. |
 | A worker dies | Its jobs are taken by other workers once their lease runs out. |
+| A worker is asked to stop | It takes nothing more, gives back a job that waits for a token, and finishes the rest. A job or a fix that has not ended after `LR_WORKER_STOP_SECONDS` is ended and put back, without counting an attempt, to be taken at once. |
 | No scheduler answers a worker that asks for a token | The worker keeps asking for two minutes, the job in its hands simply taking longer. Then it puts the job back, without counting an attempt, to be taken again a little later. A job waits for a scheduler for as long as it takes; none fails for one's absence. |
 | A job kills every worker that touches it | After `execution.maxAttempts` starts it is given up, with `error` of kind `infrastructure`. |
 | The scheduler dies | A standby takes over when the lease runs out and continues the run from its stage. Without a standby, the run continues when a scheduler is back. |
@@ -1683,7 +1685,8 @@ it unset no such port is opened and nothing is counted.
   answered and the requests it sent to the provider.
 - What is a fact of the installation — the jobs of the run in progress and how long the
   oldest has waited, the stage in progress, when the last run of each kind ended and how many
-  repositories it evaluated and gave up, the workers that report, the provider's budgets, the
+  repositories it evaluated and gave up, the workers that report, the jobs and fixes a worker
+  holds or could take now (`lr_worker_slots_wanted`), the provider's budgets, the
   fixes by state, whether writing is paused, which connections can be written to, which
   recipes had `auto` suspended — is read from the database when the page is asked for, at
   most once in ten seconds, and said by the scheduler that leads and by no other process.
@@ -2180,13 +2183,31 @@ all of the above, and differs in this:
   scheduler, anyone the API and nobody the rest, without limiting what the pods may reach;
   no remediator at all; the throwaway PostgreSQL; metrics from every pod, with a Service
   that has all of them behind it, a rule of the network policies for whoever collects them
-  and a ServiceMonitor where the Prometheus operator runs; traces to a collector.
+  and a ServiceMonitor where the Prometheus operator runs; traces to a collector; a number
+  of workers that follows the work there is (§13.2).
 
 ### 13.2 Scaling
 
 - **Workers** scale horizontally and need no registration. Add them when recipes are slow or
   repositories are large — not when there are many repositories: the provider's pace is the
   ceiling (§6.8).
+- **The number of workers can follow the work there is.** The scheduler that leads serves
+  `lr_worker_slots_wanted` (§9.5): the jobs and fixes a worker holds or could take now — a
+  job that is queued and due, of a run in progress, whose connection is not paused if it
+  needs content; a job in a worker's hands; a fix that is requested and due, or being
+  generated. A job that rests is not counted, and the number is zero between runs. It is
+  written from the same conditions a worker's claim is, so it is above zero whenever a worker
+  that asked would be given something. Optionally, and off by default, the chart renders a
+  KEDA `ScaledObject` that reads the number from a Prometheus the operator names, and keeps
+  one worker for every `worker.concurrency` of it between `worker.autoscaling.minReplicas` —
+  which may be zero — and `maxReplicas`; the Kubernetes manifests have the same as a
+  kustomize component. While the number cannot be read there are `worker.replicas` workers.
+  KEDA and the Prometheus are the cluster's, not the product's.
+- **A worker that is asked to stop** takes nothing more and finishes what it holds. After
+  `LR_WORKER_STOP_SECONDS` — 90 by default; thirty less than the pod's grace period, in the
+  chart — it ends the recipe processes of what is still in its hands and puts each job and
+  fix back with the attempt it was taken with, so that being scaled away costs a repository
+  nothing.
 - **API servers** are stateless; several may run behind a load balancer.
 - **Scheduler and remediator**: more than one of each may run; one leads, the others stand by.
 - An installation without a remediator writes nothing, and says that this is why.
@@ -2503,11 +2524,19 @@ this version, not a defect.
   release was refused by the database while one inside was not. It ran with an App that does
   not exist, so no run got past reading the control repo. Not tried: its Ingress, an upgrade
   between two versions of the product, and the chart as a release publishes it.
-- Metrics have been read by the tests' own reader of the text format, and traces received by
-  a stand-in collector written for the tests. No Prometheus has scraped an installation, and
-  no OpenTelemetry Collector or tracing backend has received its spans; the chart's
-  ServiceMonitor and its rule for whoever collects metrics have been rendered and not
-  installed.
+- Metrics are read by the tests' own reader of the text format, and a Prometheus has read an
+  installation on the single-node cluster through whole runs. Traces have been received only
+  by a stand-in collector written for the tests: no OpenTelemetry Collector or tracing
+  backend has received its spans. The chart's ServiceMonitor and its rule for whoever
+  collects metrics have been rendered and not installed.
+- Workers that follow the work have been tried on the same single-node cluster, from the
+  Kubernetes manifests, with KEDA 2.21 and that Prometheus: a run that began with no worker,
+  workers deleted in the middle of a run, and a Prometheus stopped. Not tried: the chart's
+  `ScaledObject` installed — it is rendered, and is the same object — a cluster of several
+  nodes or one that adds them, a Prometheus that asks who is reading, and two schedulers. A
+  worker that stops gives back what it holds but does not interrupt a download: one that is
+  still downloading when its time is over is left behind, and its job is taken by another
+  worker all the same.
 - Recipes from packages have run through whole runs with a package placed beside a control repo
   that is a directory, and through a build that installs a package from the lockfile of a
   fetched control repo — a package that is a directory of that control repo. The authoring

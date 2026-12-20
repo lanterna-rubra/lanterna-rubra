@@ -36,6 +36,16 @@ export async function enqueueJobs(db: Querier, jobs: readonly NewJob[]): Promise
 }
 
 /**
+ * When a job can be taken, over `job j`, its run `r` and its connection `c`: it waits and is
+ * due, or its worker let its lease run out; its run is in progress; and it does not need the
+ * API of a paused connection. Said once, so that the count of what workers are wanted for
+ * cannot say "nothing" while a worker that asked would be given a job.
+ */
+const JOB_CAN_BE_TAKEN = sql`r.status = 'running'
+  and ((j.status = 'queued' and j.available_at <= now()) or (j.status = 'active' and j.leased_until < now()))
+  and (not j.needs_content or c.paused_until is null or c.paused_until <= now())`;
+
+/**
  * Take the next job, if there is one: a job that is waiting, or one whose worker let its lease
  * run out. `FOR UPDATE SKIP LOCKED` gives each job to exactly one caller however many ask at
  * once. Jobs that need a paused connection's API stay where they are.
@@ -51,16 +61,29 @@ export async function claimJob(db: Db, workerId: string, leaseMs: number): Promi
     where id = (
       select j.id
       from job j
-      join run r on r.id = j.run_id and r.status = 'running'
+      join run r on r.id = j.run_id
       join connection c on c.id = j.connection_id
-      where ((j.status = 'queued' and j.available_at <= now()) or (j.status = 'active' and j.leased_until < now()))
-        and (not j.needs_content or c.paused_until is null or c.paused_until <= now())
+      where ${JOB_CAN_BE_TAKEN}
       order by j.available_at, j.id
       for update of j skip locked
       limit 1
     )
     returning *`.execute(db);
   return result.rows[0];
+}
+
+/**
+ * The jobs a worker holds or could take now: what there is for workers to do, whatever the
+ * queue holds besides — a job that rests until a budget resets is not work yet.
+ */
+export async function jobsWanted(db: Querier): Promise<number> {
+  const result = await sql<{ count: string }>`
+    select count(*) as count
+    from job j
+    join run r on r.id = j.run_id
+    join connection c on c.id = j.connection_id
+    where (${JOB_CAN_BE_TAKEN}) or (r.status = 'running' and j.status = 'active' and j.leased_until >= now())`.execute(db);
+  return Number(result.rows[0]?.count ?? 0);
 }
 
 /** Keep a job while it is being worked on. False when it is no longer this worker's. */

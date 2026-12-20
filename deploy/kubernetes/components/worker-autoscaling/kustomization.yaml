@@ -1,0 +1,22 @@
+# The number of workers, changed as there is work for them: none or one between runs, and one
+# for every four repositories and fixes there are to work on during a run (docs/operations.md,
+# "Scaling workers"). It needs KEDA in the cluster, LR_METRICS_PORT in the ConfigMap, and a
+# Prometheus that reads the pods.
+#
+# Named by a kustomization of yours, beside `resources`:
+#
+#   components:
+#     - ../components/worker-autoscaling
+#
+# and the address of your Prometheus set over the one in scaledobject.yaml.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - scaledobject.yaml
+
+patches:
+  # The number is somebody else's to set now: applying the files again must not set it back.
+  - target: { kind: Deployment, name: worker }
+    patch: |-
+      - { op: remove, path: /spec/replicas }

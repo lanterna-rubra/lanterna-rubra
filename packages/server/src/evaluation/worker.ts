@@ -101,6 +101,13 @@ export interface WorkerOptions {
   /** How long a job rests after no scheduler answered a request for its token. */
   schedulerRetryMs?: number;
   /**
+   * How long a worker that is asked to stop goes on with what it holds. What has not ended by
+   * then is given back with its attempt: whoever stops workers — an autoscaler, an upgrade —
+   * gives them a time to go in, and a job must not pay for having been in the wrong hands.
+   * Unset: as long as it takes.
+   */
+  stopMs?: number;
+  /**
    * Secrets for recipes, by name. A recipe is handed the values of the ones it declares, when it
    * asks; they are kept out of everything this worker stores and logs.
    */
@@ -120,7 +127,7 @@ interface LoadedCatalog {
 }
 
 /** Why a job was put back to be taken again. */
-type PutBack = "pace" | "budget" | "scheduler" | "content" | "sandbox" | "error";
+type PutBack = "pace" | "budget" | "scheduler" | "content" | "sandbox" | "error" | "stopping";
 /** How a job this worker took ended. */
 type JobEnd = { outcome: "completed" | "given_up" } | { outcome: "put_back"; reason: PutBack };
 /** Put-backs that say something went wrong: such a job's spans are exported whatever the ratio says. */
@@ -145,6 +152,9 @@ const MB = 1024 * 1024;
 
 class LeaseLostError extends Error {}
 
+/** How long a stop waits, after it gave back what was in hand, for the work on it to notice. */
+const GIVEN_BACK_WAIT_MS = 5_000;
+
 /**
  * The `worker` role: claim scan jobs, fetch the repository once per job, run the recipes in a
  * sandbox process, and store the results. A worker holds no long-lived credentials and no state
@@ -165,6 +175,10 @@ export class Worker {
   private slots: Promise<void>[] = [];
   private stopping = false;
   private killed = false;
+  /** The time to stop ran out, and what was in hand was given back: nothing more is said or written of it here. */
+  private outOfTime = false;
+  private readonly jobsInHand = new Set<number>();
+  private readonly fixesInHand = new Set<number>();
   /** Aborted when the worker stops, so that nothing it is waiting for holds it back. */
   private readonly leaving = new AbortController();
   private active = 0;
@@ -295,14 +309,53 @@ export class Worker {
 
   private readonly startedAt = new Date();
 
-  /** Stop claiming, finish the jobs in flight — a job that is waiting for a token is given back — and leave. */
+  /**
+   * Stop claiming, finish the jobs in flight — a job that is waiting for a token is given back —
+   * and leave. With a time to stop in, what has not ended when it is over is given back too.
+   */
   async stop(): Promise<void> {
     this.stopping = true;
     this.leaving.abort();
-    await Promise.all(this.slots);
+    const idle = Promise.all(this.slots);
+    if (this.options.stopMs === undefined) await idle;
+    else {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const inTime = await Promise.race([
+        idle.then(() => true),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), this.options.stopMs);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (!inTime) await this.giveBack();
+    }
     clearInterval(this.beat);
     await removeWorker(this.deps.db, this.id).catch(() => {});
     this.deps.log.info("worker stopped", { worker: this.id, completed: this.completed });
+  }
+
+  /**
+   * Give back what is still in hand, each with the attempt it was taken with, and end the
+   * recipe processes that work on it. Whatever those were part of then finds that the job is
+   * no longer this worker's, as it would had another worker taken it over.
+   */
+  private async giveBack(): Promise<void> {
+    this.outOfTime = true;
+    const jobs = [...this.jobsInHand];
+    const fixes = [...this.fixesInHand];
+    const error = "The worker was stopped before this ended; it was given back";
+    await Promise.all([
+      ...jobs.map((id) => releaseJob(this.deps.db, id, this.id, { delayMs: 0, error, refund: true }).catch(() => {})),
+      ...fixes.map((id) => releaseFix(this.deps.db, id, this.id, { delayMs: 0, error, refund: true }).catch(() => {})),
+    ]);
+    for (const child of this.children) child.kill();
+    this.deps.log.warn("the time to stop ran out: what was still in hand was given back", {
+      worker: this.id,
+      jobs: jobs.length,
+      fixes: fixes.length,
+    });
+    // A recipe process that was ended is noticed at once. A download is not, and is left behind.
+    await Promise.race([Promise.all(this.slots), Bun.sleep(GIVEN_BACK_WAIT_MS)]);
   }
 
   /**
@@ -332,16 +385,18 @@ export class Worker {
       }
       if (fix) {
         this.active++;
+        this.fixesInHand.add(fix.id);
         try {
           await this.processFix(fix);
         } catch (error) {
-          if (this.killed || error instanceof LeaseLostError || error instanceof BrokerRefusedError) continue;
+          if (this.killed || this.outOfTime || error instanceof LeaseLostError || error instanceof BrokerRefusedError) continue;
           this.deps.log.error("fix failed unexpectedly", { worker: this.id, fix: fix.id, error: (error as Error).message });
           await releaseFix(this.deps.db, fix.id, this.id, { delayMs: this.backoff(fix.attempts), error: (error as Error).message }).catch(
             () => {},
           );
         } finally {
           this.active--;
+          this.fixesInHand.delete(fix.id);
         }
         continue;
       }
@@ -350,10 +405,11 @@ export class Worker {
         continue;
       }
       this.active++;
+      this.jobsInHand.add(job.id);
       try {
         await this.process(job);
       } catch (error) {
-        if (this.killed || error instanceof LeaseLostError || error instanceof BrokerRefusedError) continue;
+        if (this.killed || this.outOfTime || error instanceof LeaseLostError || error instanceof BrokerRefusedError) continue;
         // Whatever went wrong here is ours, not the recipe's: give the job back and let it be retried.
         this.deps.log.error("job failed unexpectedly", { worker: this.id, job: job.id, run: job.run_id, error: (error as Error).message });
         await releaseJob(this.deps.db, job.id, this.id, { delayMs: this.backoff(job.attempts), error: (error as Error).message }).catch(
@@ -361,6 +417,7 @@ export class Worker {
         );
       } finally {
         this.active--;
+        this.jobsInHand.delete(job.id);
       }
     }
   }
@@ -432,12 +489,14 @@ export class Worker {
       end = await tracer.run(scope, () => this.evaluateJob(job, run, scope));
     } catch (error) {
       // Lost to another worker, or this worker is going: nothing is said of the job here. Anything else puts it back.
-      if (!(this.killed || error instanceof LeaseLostError || error instanceof BrokerRefusedError)) {
+      if (!(this.killed || this.outOfTime || error instanceof LeaseLostError || error instanceof BrokerRefusedError)) {
         end = { outcome: "put_back", reason: "error" };
         failure = (error as Error).message;
       }
       throw error;
     } finally {
+      // Given back when the time to stop ran out, whatever the work on it made of losing its recipe processes.
+      if (this.outOfTime && end?.outcome !== "completed" && end?.outcome !== "given_up") end = { outcome: "put_back", reason: "stopping" };
       const outcome = end?.outcome ?? "lost";
       metrics.jobsEnded.inc({ outcome });
       if (end?.outcome === "put_back") metrics.jobsPutBack.inc({ reason: end.reason });
@@ -622,7 +681,7 @@ export class Worker {
           const done = await runInSandbox({
             job: sandboxJob,
             spawn: async () => {
-              if (leaseLost || this.killed) throw new LeaseLostError("the job is no longer this worker's");
+              if (leaseLost || this.killed || this.outOfTime) throw new LeaseLostError("the job is no longer this worker's");
               const child = this.options.spawn ? await this.options.spawn() : spawnSandbox(this.launcher as SandboxLauncher);
               this.children.add(child);
               mine.add(child);
@@ -656,7 +715,7 @@ export class Worker {
           return done;
         });
         const result = this.withoutSecrets(ran);
-        if (this.killed || leaseLost) throw new LeaseLostError();
+        if (this.killed || this.outOfTime || leaseLost) throw new LeaseLostError();
 
         if (result.failure !== undefined && job.attempts < limits.maxAttempts) {
           await releaseJob(db, job.id, this.id, { delayMs: this.backoff(job.attempts), error: result.failure });
@@ -721,7 +780,7 @@ export class Worker {
         }
       }
 
-      if (this.killed || leaseLost) throw new LeaseLostError();
+      if (this.killed || this.outOfTime || leaseLost) throw new LeaseLostError();
       const summary = {
         evaluated: stats.size,
         errors: writes.filter((item) => item.status === "error").length,
@@ -805,12 +864,13 @@ export class Worker {
       const scope = span;
       end = await tracer.run(scope, () => this.generateFix(attempt, run));
     } catch (error) {
-      if (!(this.killed || error instanceof LeaseLostError || error instanceof BrokerRefusedError)) {
+      if (!(this.killed || this.outOfTime || error instanceof LeaseLostError || error instanceof BrokerRefusedError)) {
         end = { outcome: "put_back" };
         span.fail((error as Error).message);
       }
       throw error;
     } finally {
+      if (this.outOfTime && (end === undefined || end.outcome === "failed")) end = { outcome: "put_back" };
       if (end) metrics.fixesGenerated.inc({ outcome: end.outcome });
       if (end?.outcome === "rejected") metrics.fixRejections.inc({ reason: end.reason });
       span.set({ "lr.fix.outcome": end?.outcome ?? "lost", ...(end?.outcome === "rejected" ? { "lr.fix.rejection": end.reason } : {}) });
@@ -963,7 +1023,7 @@ export class Worker {
           const done = await runInSandbox({
             job,
             spawn: async () => {
-              if (leaseLost || this.killed) throw new LeaseLostError("the fix is no longer this worker's");
+              if (leaseLost || this.killed || this.outOfTime) throw new LeaseLostError("the fix is no longer this worker's");
               const child = this.options.spawn ? await this.options.spawn() : spawnSandbox(this.launcher as SandboxLauncher);
               this.children.add(child);
               mine.add(child);
@@ -1006,7 +1066,7 @@ export class Worker {
       };
 
       const first = await sandbox(content, true);
-      if (this.killed || leaseLost) throw new LeaseLostError();
+      if (this.killed || this.outOfTime || leaseLost) throw new LeaseLostError();
       if (first.failure !== undefined) return again(first.failure);
       const outcome = first.outcomes.map((item) => redactOutcome(item, this.mask)).find((item) => item.recipeId === recipeId);
       if (first.fixFailure !== undefined) return end("rejected", first.fixFailure, known, "stopped");
@@ -1050,7 +1110,7 @@ export class Worker {
         // A change that holds the value of a secret would be written to a repository: it is refused.
         ...(this.mask ? { mask: this.mask } : {}),
       });
-      if (this.killed || leaseLost) throw new LeaseLostError();
+      if (this.killed || this.outOfTime || leaseLost) throw new LeaseLostError();
       if (sandboxFailure !== undefined) return again(sandboxFailure);
       if (!verified.ok) return end("rejected", verified.reason, known);
       if (verified.changes.size === 0) return end("rejected", "The fix changes nothing.", known, "no_change");

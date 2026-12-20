@@ -313,6 +313,20 @@ export async function releaseFixAttempts(db: Querier, ids: readonly number[]): P
     .execute();
 }
 
+/** When a fix can be taken to be generated, over `fix_attempt a` and its connection `c`. Said once, as for a job. */
+const FIX_CAN_BE_TAKEN = sql`((a.state = 'requested' and a.available_at <= now()) or (a.state = 'generating' and a.leased_until < now()))
+  and (c.paused_until is null or c.paused_until <= now())`;
+
+/** The fixes a worker is generating or could take now. One can wait outside any run: the remediator asks for a fix again. */
+export async function fixesWanted(db: Querier): Promise<number> {
+  const result = await sql<{ count: string }>`
+    select count(*) as count
+    from fix_attempt a
+    join connection c on c.id = a.connection_id
+    where (${FIX_CAN_BE_TAKEN}) or (a.state = 'generating' and a.leased_until >= now())`.execute(db);
+  return Number(result.rows[0]?.count ?? 0);
+}
+
 /**
  * Take the next fix to generate: one that waits, or one whose worker let its lease run out.
  * Each goes to exactly one caller, and none whose connection is paused.
@@ -323,8 +337,7 @@ export async function claimFix(db: Db, workerId: string, leaseMs: number): Promi
       select a.id, a.state
       from fix_attempt a
       join connection c on c.id = a.connection_id
-      where ((a.state = 'requested' and a.available_at <= now()) or (a.state = 'generating' and a.leased_until < now()))
-        and (c.paused_until is null or c.paused_until <= now())
+      where ${FIX_CAN_BE_TAKEN}
       order by a.available_at, a.id
       for update of a skip locked
       limit 1`.execute(tx);

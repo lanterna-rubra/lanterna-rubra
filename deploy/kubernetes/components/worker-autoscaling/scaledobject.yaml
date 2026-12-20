@@ -1,0 +1,38 @@
+# A worker for every four jobs and fixes a worker holds or could take now — four being
+# LR_WORKER_CONCURRENCY — between `minReplicaCount` and `maxReplicaCount`. The kind is KEDA's.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker
+  labels:
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: worker
+  # 0: no worker between runs. The first repository of a run, a preview and a fix that
+  # somebody waits for then wait a minute or two for a worker to start.
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  pollingInterval: 15
+  # With `minReplicaCount: 0`: how long after there was last work the last worker goes.
+  cooldownPeriod: 300
+  # A number that cannot be read is not a nought: after three readings that failed there are
+  # this many workers, until it can be read again.
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+  triggers:
+    - type: prometheus
+      metricType: AverageValue
+      metadata:
+        # The Prometheus that reads this installation.
+        serverAddress: http://prometheus.monitoring:9090
+        # Served by the scheduler that leads, and by no other: one series, or for a moment none.
+        query: max(lr_worker_slots_wanted)
+        threshold: "4"
+        ignoreNullValues: "false"

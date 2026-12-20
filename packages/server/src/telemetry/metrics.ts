@@ -187,6 +187,13 @@ export const DEFINITIONS = {
     by: LEADER,
     help: "Jobs and fixes those workers held when they last reported.",
   }),
+  workerSlotsWanted: define({
+    name: `${PREFIX}worker_slots_wanted`,
+    type: "gauge",
+    labels: [],
+    by: LEADER,
+    help: "Jobs and fixes a worker holds or could take now: what a number of workers is scaled on. Zero between runs.",
+  }),
 
   // --- Jobs -----------------------------------------------------------------------------------
   jobsStarted: define({
@@ -208,7 +215,7 @@ export const DEFINITIONS = {
     type: "counter",
     labels: ["reason"],
     by: WORKER,
-    help: "Jobs put back to be taken again, by reason: pace, budget, scheduler, content, sandbox, error.",
+    help: "Jobs put back to be taken again, by reason: pace, budget, scheduler, content, sandbox, error, stopping.",
   }),
   jobSeconds: define({
     name: `${PREFIX}job_seconds`,

@@ -24,6 +24,14 @@ pods when they are started again:
 
   kubectl -n {{ .Release.Namespace }} rollout restart deployment -l app.kubernetes.io/instance={{ .Release.Name }}
 {{- end }}
+{{- if .Values.worker.autoscaling.enabled }}
+
+The number of workers is KEDA's to change, between {{ .Values.worker.autoscaling.minReplicas }} and {{ .Values.worker.autoscaling.maxReplicas }}: one for every
+{{ .Values.worker.concurrency }} jobs and fixes there are for workers, as the Prometheus at
+{{ .Values.worker.autoscaling.prometheus.serverAddress }} reads `lr_worker_slots_wanted`. To see what it does:
+
+  kubectl -n {{ .Release.Namespace }} get scaledobject {{ include "lanterna-rubra.fullname" . }}-worker
+{{- end }}
 {{- if not .Values.remediator.enabled }}
 
 There is no remediator: nothing can be written to a repository.

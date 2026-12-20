@@ -23,6 +23,11 @@ Metrics for Prometheus and traces for an OpenTelemetry collector are off until a
 `--set metrics.enabled=true` — and `metrics.serviceMonitor.enabled=true` where the Prometheus
 operator runs — and `--set tracing.endpoint=http://otel-collector.observability:4318`.
 
+The number of workers is `worker.replicas`. Where the cluster has [KEDA](https://keda.sh) and
+a Prometheus that reads the metrics, it can follow the work there is instead — none or one
+between runs, more during one: `--set worker.autoscaling.enabled=true` and
+`--set worker.autoscaling.prometheus.serverAddress=http://prometheus-operated.monitoring:9090`.
+
 `values.yaml` says what every value is. The guide is
 [Operations](https://github.com/lanterna-rubra/lanterna-rubra/blob/main/docs/operations.md#kubernetes):
 what each role does and holds, upgrading, and what must be reachable from the pods.

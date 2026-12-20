@@ -24,6 +24,9 @@ data:
   LR_ISOLATION: process
   # How many repositories one worker evaluates at a time.
   LR_WORKER_CONCURRENCY: "4"
+  # Optional: how long a worker that is asked to stop goes on with what it holds. Thirty
+  # seconds less than the worker's terminationGracePeriodSeconds; the default, 90, fits 120.
+  # LR_WORKER_STOP_SECONDS: "90"
   # Optional: metrics for Prometheus, from every pod, at :9464/metrics (docs/operations.md).
   # LR_METRICS_PORT: "9464"
   # Optional: traces, to a collector of yours that takes OTLP over HTTP. What the collector

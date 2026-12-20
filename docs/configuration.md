@@ -40,6 +40,7 @@ value — the way container platforms mount secrets.
 | `LR_HOST` | any | Address to listen on. Default `0.0.0.0`. |
 | `LR_PORT` | any | Port to listen on. Default `8080`. |
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by this process. Default `4`. |
+| `LR_WORKER_STOP_SECONDS` | `all`, `worker` | How long a worker that is asked to stop goes on with the repositories and fixes in its hands. What has not ended by then is given back, with its attempt, for another worker to take. Default `90`; set it some thirty seconds under the time the process is given before it is killed. See [scaling workers](operations.md#scaling-workers). |
 | `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace at which repositories are fetched from the provider, per connection, in the provider's rate-limit points per minute. Default `700`; `0` turns pacing off. See [the provider's rate limits](operations.md#the-providers-rate-limits). |
 | `LR_WRITE_REQUESTS_PER_MINUTE` | `all`, `remediator` | The most requests that create content — a commit, a branch, a pull request, a comment — the remediator makes on one connection in a minute. Default `60`: GitHub refuses more than 80. See [Remediation](operations.md#remediation). |
 | `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The same, in an hour. Default `400`: GitHub refuses more than 500. |

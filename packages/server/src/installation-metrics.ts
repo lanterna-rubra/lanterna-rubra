@@ -4,7 +4,7 @@
  * for — by the scheduler that leads and by no other process, so that there is one series of
  * each and not one for every replica; and at most once in ten seconds, whoever asks how often.
  */
-import { type Db, effectiveMode, FIX_STATES, jobCounts, remediatorRunning } from "@lanterna-rubra/store";
+import { type Db, effectiveMode, FIX_STATES, fixesWanted, jobCounts, jobsWanted, remediatorRunning } from "@lanterna-rubra/store";
 import { sql } from "kysely";
 
 import { remediationStanding } from "./api/routes-fixes.ts";
@@ -28,6 +28,7 @@ export function collectInstallation(telemetry: Telemetry, db: Db, leads: () => b
     m.workers,
     m.workerSlots,
     m.workerActive,
+    m.workerSlotsWanted,
     m.providerBudgetRemaining,
     m.providerBudgetLimit,
     m.providerBudgetReset,
@@ -90,6 +91,8 @@ export function collectInstallation(telemetry: Telemetry, db: Db, leads: () => b
       ])
       .where("last_seen_at", ">", new Date(Date.now() - WORKER_ALIVE_MS))
       .executeTakeFirstOrThrow();
+    // Not the queue of the run above: a fix can wait for a worker when no run is in progress.
+    const wanted = (await jobsWanted(db)) + (await fixesWanted(db));
     const connections = await db.selectFrom("connection").selectAll().where("removed_at", "is", null).execute();
     const fixes = await db
       .selectFrom("fix_attempt")
@@ -118,6 +121,7 @@ export function collectInstallation(telemetry: Telemetry, db: Db, leads: () => b
     m.workers.set({}, Number(workers.count));
     m.workerSlots.set({}, Number(workers.slots));
     m.workerActive.set({}, Number(workers.active));
+    m.workerSlotsWanted.set({}, wanted);
     for (const connection of connections) {
       for (const [resource, limit] of Object.entries(connection.rate_limits ?? {})) {
         const labels = { connection: connection.id, resource };

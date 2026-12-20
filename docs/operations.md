@@ -93,6 +93,7 @@ with nothing.**
 | A repository is larger than `execution.maxArchiveMb`, or its archive is malformed | The same, without retries. |
 | The provider's rate limit is reached | Work on that connection pauses until the limit resets. Nothing fails. |
 | A worker dies | Its jobs are taken by other workers once their lease runs out — about a minute. Results already stored are not evaluated again. |
+| A worker is asked to stop — scaled down, upgraded, its node drained | It takes nothing more and finishes what it holds. What has not ended after `LR_WORKER_STOP_SECONDS` it gives back, with the attempt it was taken with, and another worker takes it at once. |
 | A job kills every worker that touches it | After `execution.maxAttempts` starts it is given up, with `error` of kind `infrastructure`. |
 | The scheduler dies | Another scheduler, if one is running, takes over when the lease runs out and continues the run from its current stage. Otherwise the run continues when the scheduler is back. |
 | The database is unreachable | Everything waits and retries. No state is kept outside the database. |
@@ -197,6 +198,7 @@ address and the version. The chart runs the image of its own version unless `ima
 | `existingSecret` | The Secret above. Without it, the chart makes one from `secrets.*` — which puts the secrets in the values, and in what Helm stores of a release. |
 | `publicUrl`, `signIn.github.clientId`, `signIn.users`, `signIn.organizationMembers` | [Sign-in](sign-in.md) through GitHub, and who may. |
 | `worker.replicas`, `worker.concurrency` | How many workers, and how many repositories each evaluates at a time. |
+| `worker.autoscaling.*` | The number of workers follows the work there is, between a floor and a ceiling. See [scaling workers](#scaling-workers). |
 | `remediator.enabled` | `false`: no remediator, and nothing can be written to a repository. |
 | `ingress.*` | An Ingress in front of the API. Off: nothing is reachable from outside the cluster. |
 | `networkPolicy.enabled` | Workers may connect to the scheduler, anyone to the API, nobody to the other pods. What the pods may connect to is not limited. |
@@ -241,9 +243,10 @@ of its release before them.
   — or, with the chart, the upgrade's own step before it.
   Read [Upgrading](upgrading.md) before changing the version.
 - **Scale workers** with `worker.replicas` of the chart, or
-  `kubectl -n lanterna-rubra scale deployment/worker --replicas=4` with the manifests. A
-  worker that is deleted finishes the repositories in its hands first; one that is killed
-  loses nothing, since the others take them over.
+  `kubectl -n lanterna-rubra scale deployment/worker --replicas=4` with the manifests — or
+  have their number [follow the work there is](#scaling-workers). A worker that is deleted
+  finishes the repositories in its hands first, and gives back what it cannot finish in time;
+  one that is killed loses nothing, since the others take them over.
 - **The pods are locked down**: not root, a read-only root file system, no capabilities, no
   token for the cluster's API. The server writes only to an `emptyDir`.
 - **What must be reachable from the pods**: the provider, from the scheduler, the workers and
@@ -258,6 +261,93 @@ of its release before them.
   chart: `trialDatabase.enabled=true`, with the secrets given as `secrets.*` and no
   `databaseUrl` among them. The manifests: `kubectl apply -k deploy/kubernetes/trial`, with
   `postgres://lanterna:lanterna@postgres:5432/lanterna` as the `database-url`.
+
+### Scaling workers
+
+Workers have nothing to do between runs, and a run has work for more of them than the hours
+between runs do. Their number can follow the work: up when a run queues its repositories,
+down to one — or to none — when it is over. This is off unless switched on, and asks two
+things of the cluster that the product does not bring:
+
+- **[KEDA](https://keda.sh)**, which changes the number of workers. Tried with 2.21.
+- **A Prometheus that reads the installation's [metrics](#metrics)**, which KEDA asks for the
+  number. So `metrics.enabled`, or `LR_METRICS_PORT`, is needed too.
+
+The number is `lr_worker_slots_wanted`: the repositories and fixes a worker holds or could
+take *now*. A repository that rests until the provider's budget resets is not counted, nor
+one whose connection is paused; one in a worker's hands is, so workers are not taken from
+under the last repositories of a run. There is one worker for every `worker.concurrency` of
+them, between the floor and the ceiling.
+
+```yaml
+# values.yaml
+metrics:
+  enabled: true
+worker:
+  replicas: 2            # while the number cannot be read
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 10
+    prometheus:
+      serverAddress: http://prometheus-operated.monitoring:9090
+```
+
+With the manifests, the same is a component named by a kustomization of yours, beside its
+`resources`; the address of the Prometheus, the floor and the ceiling are in its
+`scaledobject.yaml`:
+
+```yaml
+# kustomization.yaml
+resources:
+  - deploy/kubernetes/base
+components:
+  - deploy/kubernetes/components/worker-autoscaling
+```
+
+| Value | Is |
+|---|---|
+| `minReplicas` | The fewest workers. Default `1`. `0`: none between runs — see below. |
+| `maxReplicas` | The most. Default `10`. More workers than the [provider's pace](#the-providers-rate-limits) feeds do nothing. |
+| `pollingIntervalSeconds` | With a floor of none: how often the number is read while there is no worker. Default `15`. With workers, Kubernetes reads it every fifteen seconds by itself. |
+| `cooldownSeconds` | With a floor of none: how long after there was last work the last worker goes. Default `300`. |
+| `scaleDownStabilizationSeconds` | Workers are not taken away faster than what the last so many seconds asked for. Default `300`. |
+| `prometheus.serverAddress` | The Prometheus. Required. |
+| `prometheus.selector` | Labels that single this installation out, where the Prometheus reads more than one: `namespace="lanterna-rubra"`. |
+| `prometheus.authModes`, `prometheus.authenticationRef` | For a Prometheus that asks who is reading: how KEDA says so, and the `TriggerAuthentication` of yours it says it with. |
+
+**A floor of none.** With `minReplicas: 0` there is no worker until there is work, and the
+first repository of a run waits for one: for Prometheus to read the number, for KEDA to read
+Prometheus, and for a pod to start — nineteen seconds
+[where it was tried](validations/worker-autoscaling.md), on a node that had the image, and
+longer where a node has to pull it or be added. A nightly run does not
+notice. A [preview](recipes.md) or a fix that somebody asked for and is waiting on waits the
+same, each time; a floor of one answers those at once.
+
+**A stop costs nothing.** Scaling down stops workers, and not the idle ones first. A worker
+that is asked to stop takes nothing more and finishes what it holds; thirty seconds before
+its pod would be killed — `LR_WORKER_STOP_SECONDS`, which the chart sets from
+`worker.terminationGracePeriodSeconds` — it gives back what has not ended, with the attempt
+it was taken with. No repository is given up for having been in the hands of a worker that
+was scaled away. `lr_jobs_put_back_total{reason="stopping"}` counts them.
+
+**When the number cannot be read** — Prometheus is away, or no scheduler leads for a moment —
+that is not taken for a nought. After three readings that failed there are `worker.replicas`
+workers, until it can be read again.
+
+**Turning it on** changes who sets the number of workers, and at that moment Kubernetes sets
+it to one until KEDA has read the number. Do it between runs.
+
+To see what it does:
+
+```bash
+kubectl -n lanterna-rubra get scaledobject,hpa
+```
+
+`ACTIVE` says whether there is work, `FALLBACK` whether the number could not be read. When
+workers do not come: that the scheduler serves the number
+(`max(lr_worker_slots_wanted)` in your Prometheus), that the address the `ScaledObject`
+names is the one KEDA can reach, and the log of the `keda-operator`.
 
 ## Secrets for recipes
 
@@ -695,9 +785,10 @@ connection `(control)`.
 | `lr_workers` | gauge | — | the scheduler that leads | Workers that reported in the last two minutes. |
 | `lr_worker_slots` | gauge | — | the scheduler that leads | Jobs those workers can hold at once, together. |
 | `lr_worker_active_jobs` | gauge | — | the scheduler that leads | Jobs and fixes those workers held when they last reported. |
+| `lr_worker_slots_wanted` | gauge | — | the scheduler that leads | Jobs and fixes a worker holds or could take now: what a number of workers is scaled on. Zero between runs. |
 | `lr_jobs_started_total` | counter | `kind` | worker | Jobs this worker took: first, or retry for a job that was started before. |
 | `lr_jobs_ended_total` | counter | `outcome` | worker | How the jobs this worker took ended: completed, given_up, put_back, or lost to another worker. |
-| `lr_jobs_put_back_total` | counter | `reason` | worker | Jobs put back to be taken again, by reason: pace, budget, scheduler, content, sandbox, error. |
+| `lr_jobs_put_back_total` | counter | `reason` | worker | Jobs put back to be taken again, by reason: pace, budget, scheduler, content, sandbox, error, stopping. |
 | `lr_job_seconds` | histogram | — | worker | Time from taking a job to letting go of it, in seconds. |
 | `lr_job_step_seconds` | histogram | `step` | worker | Time the steps of a job or of a fix took, in seconds: token, download, evaluate; for a fix, generate and verify. |
 | `lr_download_bytes_total` | counter | — | worker | Bytes of repository content written to this worker's disk. |
@@ -736,7 +827,7 @@ minutes.
 | No run completed in a day and a half | `time() - max(lr_last_run_finished_timestamp_seconds{status="completed"}) > 129600` |
 | Repositories were given up in the last run | `max(lr_last_run_repositories{state="failed"}) > 0` |
 | The queue does not drain | `max(lr_jobs_oldest_queued_seconds) > 900` |
-| A run is in progress and no worker reports | `max(lr_jobs{status="queued"}) > 0 and max(lr_workers) == 0` |
+| There is work for workers and none reports, for ten minutes | `max(lr_worker_slots_wanted) > 0 and max(lr_workers) == 0`, with `for: 10m` — with a floor of no workers, none for a minute is how a run begins |
 | No scheduler leads | `sum(lr_scheduler_leader) == 0` |
 | The provider's budget ran out | `increase(lr_provider_wait_seconds_total{reason="budget"}[15m]) > 0` |
 | A connection declared read-write cannot be written to | `min(lr_connection_writable) == 0` |

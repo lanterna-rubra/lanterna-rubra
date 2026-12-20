@@ -183,6 +183,9 @@ capabilities: { drop: [ALL] }
     secretKeyRef: { name: {{ include "lanterna-rubra.secretName" . }}, key: internal-token }
 - name: LR_WORKER_CONCURRENCY
   value: {{ .Values.worker.concurrency | quote }}
+{{- /* The pod is killed when its grace period is over: the worker gives back what it holds a little before. */}}
+- name: LR_WORKER_STOP_SECONDS
+  value: {{ max 1 (sub (int (.Values.worker.terminationGracePeriodSeconds | default 30)) 30) | quote }}
 - name: LR_ISOLATION
   value: {{ .Values.isolation | quote }}
 {{- end }}
@@ -259,7 +262,10 @@ metadata:
     {{- include "lanterna-rubra.labels" $root | nindent 4 }}
     app.kubernetes.io/component: {{ $role }}
 spec:
+  {{- /* A number that something else changes is not set back by an upgrade in the middle of a run. */}}
+  {{- if not (and (eq $role "worker") $root.Values.worker.autoscaling.enabled) }}
   replicas: {{ $values.replicas }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "lanterna-rubra.selectorLabels" $root | nindent 6 }}

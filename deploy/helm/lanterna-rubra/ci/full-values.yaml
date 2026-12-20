@@ -25,6 +25,7 @@ secrets:
   githubPrivateKey: not-a-key
   githubWritePrivateKey: not-a-key
   signinGithubClientSecret: not-a-secret
+  otlpHeaders: authorization=Bearer not-a-secret
 scheduler:
   replicas: 2
   providerPointsPerMinute: 300
@@ -45,6 +46,21 @@ ingress:
       hosts: [lanterna.example.com]
 networkPolicy:
   enabled: true
+metrics:
+  enabled: true
+  port: 9464
+  scrapeFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    labels: { release: prometheus }
+tracing:
+  endpoint: http://otel-collector.observability:4318
+  jobRatio: 0
+  serviceName: standards
+  resourceAttributes: deployment.environment=test
 trialDatabase:
   enabled: true
 podAnnotations:

@@ -46,6 +46,12 @@ value — the way container platforms mount secrets.
 | `LR_ISOLATION` | `all`, `worker` | How recipe code is confined: `process` (default) or `sandbox`, which adds the operating system's sandbox. See [isolation levels](operations.md#isolation-levels). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. Default: a directory under the system's temporary directory. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn` or `error`. |
+| `LR_METRICS_PORT` | any | Switches [metrics](operations.md#metrics) on: the process serves `GET /metrics` on this port, apart from `LR_PORT`, without a token. Unset: no such port, and nothing is counted. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | any | Switches [traces](operations.md#traces) on: the address of a collector that takes OTLP over HTTP, such as `http://collector:4318`. Unset: nothing is traced, and nothing is sent anywhere. |
+| `OTEL_EXPORTER_OTLP_HEADERS` *(secret)* | any | Headers for that collector, where it asks for a key: `name=value`, separated by commas. |
+| `OTEL_SERVICE_NAME` | any | The name the spans carry. Default `lanterna-rubra`. |
+| `OTEL_RESOURCE_ATTRIBUTES` | any | More to say of every span, `name=value` separated by commas: `deployment.environment=production`. |
+| `LR_TRACE_JOB_RATIO` | `all`, `worker` | The share of jobs whose spans are sent though nothing went wrong with them, from `0` to `1`. Default `0.01`. A job that failed or was tried again is always sent. |
 
 A `worker` or `api` process that is given GitHub credentials refuses to start. They belong to
 the scheduler and the remediator alone, and the credentials for writing (`LR_GITHUB_WRITE_*`)
@@ -54,6 +60,9 @@ repository, and the `api` role is where they belong.
 
 Secrets for recipes (`LR_SECRET_*`) belong where recipes run: an `api`, `scheduler` or
 `remediator` process that is given one refuses to start.
+
+The four `OTEL_` variables are the ones OpenTelemetry defines, so that whatever sets them for
+the other services of a cluster sets them here too. No other variable of that family is read.
 
 A process checks all of its settings at start-up and, when any is wrong, lists every problem
 and exits with code 2.

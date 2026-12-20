@@ -18,6 +18,13 @@ x-server: &server
 x-database: &database
   LR_DATABASE_URL: postgres://lanterna:${POSTGRES_PASSWORD}@postgres:5432/lanterna
 
+# Metrics and traces, for every role; all empty leaves both off (docs/operations.md).
+x-observability: &observability
+  LR_METRICS_PORT: ${LR_METRICS_PORT:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  LR_TRACE_JOB_RATIO: ${LR_TRACE_JOB_RATIO:-}
+
 services:
   postgres:
     image: postgres:18
@@ -54,7 +61,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      <<: *database
+      <<: [*database, *observability]
       LR_CONTROL_REPO: ${LR_CONTROL_REPO:?Set LR_CONTROL_REPO in .env}
       LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
       LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
@@ -69,7 +76,7 @@ services:
       scheduler:
         condition: service_healthy
     environment:
-      <<: *database
+      <<: [*database, *observability]
       LR_BROKER_URL: http://scheduler:8080
       LR_INTERNAL_TOKEN: ${LR_INTERNAL_TOKEN:?Set LR_INTERNAL_TOKEN in .env}
       LR_WORKER_CONCURRENCY: ${LR_WORKER_CONCURRENCY:-4}
@@ -90,7 +97,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      <<: *database
+      <<: [*database, *observability]
       LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
       LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
       LR_GITHUB_WRITE_APP_ID: ${LR_GITHUB_WRITE_APP_ID:-}
@@ -106,7 +113,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      <<: *database
+      <<: [*database, *observability]
       LR_API_TOKENS: ${LR_API_TOKENS:?Set LR_API_TOKENS in .env}
       LR_PUBLIC_URL: ${LR_PUBLIC_URL:-}
       LR_SIGNIN_GITHUB_CLIENT_ID: ${LR_SIGNIN_GITHUB_CLIENT_ID:-}

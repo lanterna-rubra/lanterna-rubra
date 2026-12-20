@@ -30,6 +30,7 @@ export { closureOf, dependentsOf, fingerprints, type PlanCatalog, type PlanRecip
 export { type PlanResult, planRun } from "./run/planner.ts";
 export { lastDue, Scheduler, type SchedulerOptions } from "./run/scheduler.ts";
 export { type GitHubCredentials, ROLES, type Role, readSettings, type ServerSettings, SettingsError } from "./settings.ts";
+export { createTelemetry, type Telemetry, type TelemetryOptions } from "./telemetry/index.ts";
 export { ENGINE_VERSION } from "./version.ts";
 export { controlSourceFor, githubKit, rateLimitReporter } from "./wiring.ts";
 export { Worker, type WorkerDeps, type WorkerOptions } from "./evaluation/worker.ts";

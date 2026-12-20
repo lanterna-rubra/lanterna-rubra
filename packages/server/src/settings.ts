@@ -7,6 +7,7 @@ import { readSecrets, SECRET_ENV_PREFIX, type Secrets, withoutTrailingSlashes } 
 import type { ApiToken } from "./api/app.ts";
 import type { IsolationLevel } from "./evaluation/isolation.ts";
 import type { LogLevel } from "./log.ts";
+import { parsePairs } from "./telemetry/otlp.ts";
 
 export const ROLES = ["api", "scheduler", "worker", "remediator", "all", "migrate"] as const;
 export type Role = (typeof ROLES)[number];
@@ -42,6 +43,17 @@ export interface ServerSettings {
   brokerUrl?: string;
   host: string;
   port: number;
+  /** Where `GET /metrics` is served. Unset: nowhere, and nothing is counted. */
+  metricsPort?: number;
+  /** Where spans are sent, over OTLP. Unset: nothing is traced. */
+  tracing?: {
+    endpoint: string;
+    headers?: Record<string, string>;
+    serviceName: string;
+    resource?: Record<string, string>;
+    /** The share of jobs whose spans are exported though nothing went wrong with them. */
+    jobRatio: number;
+  };
   workerConcurrency: number;
   /** Provider rate-limit points the installation may spend per minute and connection on repository content. 0: no pacing. */
   providerPointsPerMinute: number;
@@ -151,6 +163,30 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
       problems.push(
         `The ${role} role must not be given secrets for recipes (${given.sort().join(", ")}): it runs no recipe. Give them to the workers alone.`,
       );
+  }
+
+  if (plain("LR_METRICS_PORT") !== undefined) settings.metricsPort = integer("LR_METRICS_PORT", 0, 0, 65_535);
+
+  // Traces go by the names OpenTelemetry gave these settings, so that whatever sets them for
+  // the other services of a cluster sets them here.
+  const otlpEndpoint = plain("OTEL_EXPORTER_OTLP_ENDPOINT");
+  const ratioText = plain("LR_TRACE_JOB_RATIO");
+  const jobRatio = ratioText === undefined ? 0.01 : Number(ratioText);
+  if (!(jobRatio >= 0 && jobRatio <= 1)) problems.push(`LR_TRACE_JOB_RATIO: "${ratioText}" is not a number between 0 and 1.`);
+  if (otlpEndpoint !== undefined) {
+    if (!/^https?:\/\//i.test(otlpEndpoint))
+      problems.push("OTEL_EXPORTER_OTLP_ENDPOINT: must be the address of a collector that takes OTLP over HTTP: http://collector:4318.");
+    const headers = parsePairs(secret("OTEL_EXPORTER_OTLP_HEADERS"));
+    if (headers === undefined) problems.push("OTEL_EXPORTER_OTLP_HEADERS: written name=value, separated by commas.");
+    const resource = parsePairs(plain("OTEL_RESOURCE_ATTRIBUTES"));
+    if (resource === undefined) problems.push("OTEL_RESOURCE_ATTRIBUTES: written name=value, separated by commas.");
+    settings.tracing = {
+      endpoint: withoutTrailingSlashes(otlpEndpoint),
+      serviceName: plain("OTEL_SERVICE_NAME") ?? "lanterna-rubra",
+      jobRatio: jobRatio >= 0 && jobRatio <= 1 ? jobRatio : 0,
+      ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
+      ...(resource && Object.keys(resource).length > 0 ? { resource } : {}),
+    };
   }
 
   const schedules = role === "scheduler" || role === "all";

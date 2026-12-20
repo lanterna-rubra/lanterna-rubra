@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { ProviderKit } from "../deps.ts";
 import type { Logger } from "../log.ts";
 import { BrokerRefusedError, issueToken, type Pacer } from "../run/broker.ts";
+import { OFF, parseTraceparent, statusClass, type Telemetry } from "../telemetry/index.ts";
 import { registerAuth, type Session, type SignInSettings } from "./auth.ts";
 import { registerBadges } from "./badge.ts";
 import { type App, type Handler, json, type Method, pathOf, queriesOf, queryOf, type Register, type Req, type Routes } from "./http.ts";
@@ -32,6 +33,8 @@ export interface ApiToken {
 export interface AppOptions {
   db: Db;
   log: Logger;
+  /** What the process measures and traces. Nothing, unless it was handed something. */
+  telemetry?: Telemetry;
   /** Serve `/api/v1`. */
   api?: {
     tokens: ApiToken[];
@@ -113,15 +116,38 @@ export function createApp(options: AppOptions): App {
       }
     };
 
+  const { metrics, tracer } = options.telemetry ?? OFF;
+  /**
+   * Count and time what a route answers — under the pattern it was registered with, never the
+   * address that was asked for: an address names a repository, and the series would grow with
+   * the estate.
+   */
+  const measured =
+    (route: string, handler: Handler): Handler =>
+    async (request) => {
+      const began = performance.now();
+      let status = 500;
+      try {
+        const response = await handler(request);
+        status = response.status;
+        return response;
+      } finally {
+        metrics.httpRequests.inc({ route, method: request.method, class: statusClass(status) });
+        metrics.httpSeconds.observe({}, (performance.now() - began) / 1000);
+      }
+    };
+
   const routes: Routes = {};
   const register: Register = (method, path, handler) => {
     const methods = (routes[path] ??= {}) as Partial<Record<Method, Handler>>;
-    methods[method] = guarded(handler);
+    methods[method] = measured(path, guarded(handler));
   };
 
   const ui = options.ui ? createUi(options.ui) : undefined;
   // The UI finds its own way among its pages: every address that is not the server's is its page.
-  const fallback = (request: Request) => ui?.page(request) ?? notPartOfThis(request);
+  const fallback = measured("*", (request: Request) => ui?.page(request) ?? notPartOfThis(request)) as (
+    request: Request,
+  ) => Promise<Response>;
   if (ui) {
     const asset: Handler = (request) => ui.asset(request) ?? notPartOfThis(request);
     register("GET", "/assets/*", asset);
@@ -158,6 +184,7 @@ export function createApp(options: AppOptions): App {
     const auth = registerAuth(register, {
       db: options.db,
       log: options.log,
+      onSignIn: (outcome) => metrics.signIns.inc({ outcome }),
       tokens,
       policy,
       fail,
@@ -209,7 +236,7 @@ export function createApp(options: AppOptions): App {
 
     // An address under the API that is no operation is answered like one: only to whoever is
     // let in, so that nobody else learns which addresses exist.
-    const unknown = guarded(authenticated((request) => notPartOfThis(request)));
+    const unknown = measured("/api/v1/*", guarded(authenticated((request) => notPartOfThis(request))));
     routes["/api/v1"] = unknown;
     routes["/api/v1/*"] = unknown;
 
@@ -310,15 +337,30 @@ export function createApp(options: AppOptions): App {
         return fail(new ApiError(401, "unauthorized", "The internal token is missing or wrong"));
       const parsed = asked.safeParse(await request.json().catch(() => undefined));
       if (!parsed.success) return fail(new ApiError(400, "invalid_request", "Expected { jobId, workerId }"));
+      // The worker says which span it asks from. What is done here for it is sent when the
+      // worker has decided to send its own: a night of jobs that went well leaves no spans here either.
+      const asking = parseTraceparent(request.headers.get("traceparent"));
+      const issue = () =>
+        issueToken(
+          options.db,
+          kit,
+          { id: parsed.data.jobId, workerId: parsed.data.workerId, ...(parsed.data.kind ? { kind: parsed.data.kind } : {}) },
+          pacer,
+        );
       try {
         // The answer is a credential: it is returned and never logged.
         return json(
-          await issueToken(
-            options.db,
-            kit,
-            { id: parsed.data.jobId, workerId: parsed.data.workerId, ...(parsed.data.kind ? { kind: parsed.data.kind } : {}) },
-            pacer,
-          ),
+          asking?.sampled
+            ? await tracer.span(
+                "token issue",
+                {
+                  parent: asking,
+                  kind: "server",
+                  attributes: { "lr.job.id": parsed.data.jobId, "lr.token.for": parsed.data.kind ?? "job" },
+                },
+                issue,
+              )
+            : await issue(),
         );
       } catch (error) {
         if (error instanceof BrokerRefusedError) return fail(new ApiError(403, "forbidden", error.message));

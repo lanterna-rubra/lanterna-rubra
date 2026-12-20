@@ -8,6 +8,7 @@ import { FakeGitHub, generateEstate } from "@lanterna-rubra/provider-github/fake
 import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
 import { configYaml } from "../src/testing.ts";
+import { parseMetrics, standInCollector } from "./metrics-page.ts";
 import { API_TOKEN, appKeys, controlRepoFiles, FILES_GIVEN_UP, INTERNAL_TOKEN, TEST_ISOLATION, until } from "./support.ts";
 
 // Responses are checked by the assertions, not by the compiler.
@@ -22,6 +23,8 @@ interface Role {
   stderr: () => string;
   /** The address from the "server started" line. */
   url: Promise<string>;
+  /** The "server started" line itself. */
+  startedLine: Promise<Json>;
 }
 
 /**
@@ -41,10 +44,11 @@ describe("roles as separate processes", () => {
     const child = Bun.spawn([...COMMAND, role], { env: { PATH: process.env.PATH ?? "", ...base, ...env }, stdout: "pipe", stderr: "pipe" });
     const lines: Json[] = [];
     let errors = "";
-    let resolveUrl: (url: string) => void = () => {};
-    const url = new Promise<string>((resolve) => {
-      resolveUrl = resolve;
+    let resolveStarted: (line: Json) => void = () => {};
+    const startedLine = new Promise<Json>((resolve) => {
+      resolveStarted = resolve;
     });
+    const url = startedLine.then((line) => line.url as string);
     void (async () => {
       let buffer = "";
       for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
@@ -55,7 +59,7 @@ describe("roles as separate processes", () => {
           try {
             const entry = JSON.parse(line);
             lines.push(entry);
-            if (entry.message === "server started") resolveUrl(entry.url);
+            if (entry.message === "server started") resolveStarted(entry);
           } catch {
             lines.push({ raw: line });
           }
@@ -65,7 +69,7 @@ describe("roles as separate processes", () => {
     void (async () => {
       for await (const chunk of child.stderr.pipeThrough(new TextDecoderStream())) errors += chunk;
     })();
-    const handle = { process: child, lines, stderr: () => errors, url };
+    const handle = { process: child, lines, stderr: () => errors, url, startedLine };
     started.push(handle);
     return handle;
   }
@@ -126,7 +130,21 @@ describe("roles as separate processes", () => {
     ]);
     expect((await run("migrate", {})).lines.map((line) => line.message)).toEqual(["database is up to date"]);
 
+    // A stand-in for the operator's collector, and a page of metrics on a port of its own, for
+    // the scheduler and the workers. The API server is left as it comes: with neither.
+    const COLLECTOR_KEY = "c0llector-key-for-the-test";
+    const collectorKeys = new Set<string | null>();
+    const collector = standInCollector((request) => void collectorKeys.add(request.headers.get("authorization")));
+    const observed = {
+      LR_METRICS_PORT: "0",
+      LR_TRACE_JOB_RATIO: "1",
+      OTEL_EXPORTER_OTLP_ENDPOINT: collector.url,
+      OTEL_EXPORTER_OTLP_HEADERS: `authorization=Bearer ${COLLECTOR_KEY}`,
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment=test",
+    };
+
     const scheduler = start("scheduler", {
+      ...observed,
       LR_CONTROL_REPO: "https://github.com/acme/lanterna-control",
       LR_GITHUB_APP_ID: "4242",
       LR_GITHUB_PRIVATE_KEY: keys.privateKey,
@@ -142,6 +160,7 @@ describe("roles as separate processes", () => {
       LR_GITHUB_API_URL: fake.url,
       LR_WORKER_CONCURRENCY: "2",
       LR_ISOLATION: TEST_ISOLATION,
+      ...observed,
     };
     const workers = [start("worker", workerEnv), start("worker", workerEnv)];
     const api = start("api", { LR_API_TOKENS: `ci:${API_TOKEN}` });
@@ -204,6 +223,61 @@ describe("roles as separate processes", () => {
     expect((await fetch(`${workerUrl}/`)).status).toBe(404);
     expect((await fetch(`${schedulerUrl}/`)).status).toBe(404);
 
+    // The metrics of each process, read the way a scraper reads them.
+    const pageOf = async (role: Role) => {
+      const address = (await role.startedLine).metrics as string;
+      const response = await fetch(address);
+      expect([response.status, response.headers.get("content-type")]).toEqual([200, "text/plain; version=0.0.4; charset=utf-8"]);
+      const text = await response.text();
+      return { text, page: parseMetrics(text), address };
+    };
+    const schedulerPage = await pageOf(scheduler);
+    const workerPages = [await pageOf(workers[0] as Role), await pageOf(workers[1] as Role)];
+    const pages = [schedulerPage, ...workerPages];
+    // The page is on a port of its own, and the port the role serves on has none.
+    expect(new URL(schedulerPage.address).port).not.toBe(new URL(schedulerUrl).port);
+    expect((await fetch(`${schedulerUrl}/metrics`)).status).toBe(404);
+    expect((await fetch(`${workerUrl}/metrics`)).status).toBe(404);
+    // Off unless asked for: the API server was not asked, listens on one port, and says nothing of metrics or traces.
+    const apiStarted = await api.startedLine;
+    expect(apiStarted.metrics).toBeUndefined();
+    expect(apiStarted.traces).toBeUndefined();
+    // (Where the build carries the web UI, that address is one of its pages; it is never the metrics.)
+    expect((await fetch(`${apiUrl}/metrics`)).headers.get("content-type")).not.toContain("text/plain");
+    expect((await scheduler.startedLine).traces).toBe(collector.url);
+
+    const version = (await scheduler.startedLine).version as string;
+    expect(schedulerPage.page.value("lr_build_info", { version, role: "scheduler", isolation: "" })).toBe(1);
+    for (const { page } of workerPages) expect(page.value("lr_build_info", { version, role: "worker", isolation: TEST_ISOLATION })).toBe(1);
+    for (const { page } of pages) {
+      expect(page.value("process_resident_memory_bytes")).toBeGreaterThan(1_000_000);
+      expect(page.value("lr_database_connections", { state: "in_use" })).toBeGreaterThanOrEqual(0);
+    }
+    // The scheduler says what is the installation's: the run, the estate, the workers, the budgets.
+    expect(schedulerPage.page.value("lr_scheduler_leader")).toBe(1);
+    expect(schedulerPage.page.value("lr_runs_total", { kind: "full", status: "completed" })).toBe(1);
+    expect(schedulerPage.page.value("lr_last_run_repositories", { state: "evaluated" })).toBe(31);
+    expect(schedulerPage.page.value("lr_workers")).toBe(2);
+    expect(schedulerPage.page.value("lr_worker_slots")).toBe(4);
+    expect(schedulerPage.page.value("lr_provider_budget_remaining", { connection: "main", resource: "core" })).toBeGreaterThan(0);
+    // The workers say what is theirs, and none of the installation's.
+    expect(workerPages.reduce((sum, { page }) => sum + (page.value("lr_jobs_ended_total", { outcome: "completed" }) ?? 0), 0)).toBe(31);
+    expect(workerPages.reduce((sum, { page }) => sum + (page.value("lr_job_seconds_count") ?? 0), 0)).toBe(31);
+    for (const { page } of workerPages) {
+      expect(page.of("lr_workers")).toEqual([]);
+      expect(page.of("lr_runs_total")).toEqual([]);
+      expect(page.value("lr_jobs_ended_total", { outcome: "completed" })).toBeGreaterThan(0);
+    }
+    // Every request the provider received was counted by the process that made it.
+    const counted = pages.reduce((sum, { page }) => sum + page.sum("lr_provider_requests_total"), 0);
+    // The control repo is fetched before there is any connection: its requests are counted under a name of their own.
+    expect(schedulerPage.page.sum("lr_provider_requests_total", { connection: "(control)" })).toBe(5);
+    expect(new Set(pages.flatMap(({ page }) => page.of("lr_provider_requests_total").map((sample) => sample.labels.connection)))).toEqual(
+      new Set(["main", "(control)"]),
+    );
+    expect(counted).toBe(Object.values(fake.requests).reduce((sum, count) => sum + count, 0));
+    expect(workerPages.reduce((sum, { page }) => sum + page.sum("lr_provider_requests_total", { kind: "content.archive" }), 0)).toBe(31);
+
     const running = [scheduler, ...workers, api];
     if (process.platform === "linux") {
       // Every role holds something in its environment — the scheduler, the App's key. This test
@@ -235,9 +309,108 @@ describe("roles as separate processes", () => {
     for (const role of running) role.process.kill("SIGTERM");
     expect(await Promise.all(running.map((role) => role.process.exited))).toEqual([0, 0, 0, 0]);
     for (const role of running) expect(role.lines.some((line) => line.message === "shutting down")).toBe(true);
+
+    // What was waiting to be sent when the processes were told to stop was sent: the run is one
+    // trace, told by three processes that share nothing but the database and the token endpoint.
+    const spans = collector.spans;
+    const runTrace = (await database.db.selectFrom("run").select("trace").executeTakeFirstOrThrow()).trace as string;
+    const [, traceId, rootId] = runTrace.split("-");
+    expect(new Set(spans.map((span) => span.traceId))).toEqual(new Set([traceId as string]));
+    expect([...collectorKeys]).toEqual([`Bearer ${COLLECTOR_KEY}`]);
+    const byId = new Map(spans.map((span) => [span.spanId, span]));
+    expect(byId.size).toBe(spans.length);
+    const roots = spans.filter((span) => span.parentSpanId === undefined);
+    expect(roots.map((span) => [span.name, span.spanId, span.resource["lr.role"]])).toEqual([["run full", rootId, "scheduler"]]);
+    expect(roots[0]?.resource).toMatchObject({
+      "service.name": "lanterna-rubra",
+      "service.version": version,
+      "deployment.environment": "test",
+    });
+    for (const span of spans) if (span.parentSpanId !== undefined) expect(byId.has(span.parentSpanId), span.name).toBe(true);
+    const stages = spans.filter((span) => span.name.startsWith("stage "));
+    expect(stages.length).toBe(7);
+    expect(stages.every((span) => span.parentSpanId === rootId && span.resource["lr.role"] === "scheduler")).toBe(true);
+    // A job is a worker's span under the scheduler's stage, by nothing but the run's row.
+    const evaluate = stages.find((span) => span.name === "stage evaluate");
+    const jobSpans = spans.filter((span) => span.name === "job");
+    expect(jobSpans.length).toBe(31);
+    expect(jobSpans.every((span) => span.parentSpanId === evaluate?.spanId && span.resource["lr.role"] === "worker")).toBe(true);
+    expect(new Set(jobSpans.map((span) => span.resource["service.instance.id"])).size).toBe(2);
+    // The token a worker asks the scheduler for: the scheduler's span is under the worker's, over HTTP.
+    const issued = spans.filter((span) => span.name === "token issue");
+    expect(issued.length).toBe(31);
+    for (const span of issued) {
+      const asked = byId.get(span.parentSpanId as string);
+      expect([span.resource["lr.role"], span.kind, asked?.name, asked?.resource["lr.role"]]).toEqual(["scheduler", 2, "token", "worker"]);
+      expect(byId.get(asked?.parentSpanId as string)?.name).toBe("job");
+    }
+    // And every request to the provider is a span under what asked for it, with its kind and its status, and no address.
+    const requests = spans.filter((span) => span.name.startsWith("provider "));
+    expect(requests.length).toBe(counted);
+    expect(requests.every((span) => span.kind === 3 && span.attributes["http.response.status_code"] !== undefined)).toBe(true);
+    const archives = requests.filter((span) => span.name === "provider content.archive");
+    // The estate's, each under the download of its job; and the control repo's, under the stage that builds the catalog.
+    expect(archives.map((span) => byId.get(span.parentSpanId as string)?.name).sort()).toEqual([
+      ...Array.from({ length: 31 }, () => "download"),
+      "stage catalog",
+    ]);
+    expect(JSON.stringify(requests.map((span) => [span.name, span.attributes, span.events]))).not.toContain(new URL(fake.url).host);
+    // Every line the scheduler logged while it drove the run names the trace, and the span it was written in.
+    const within = scheduler.lines.filter((line) => line.trace !== undefined);
+    expect(within.every((line) => line.trace === traceId && byId.has(line.span))).toBe(true);
+    expect(within.filter((line) => line.message === "stage finished").map((line) => byId.get(line.span)?.name)).toEqual(
+      ["catalog", "inventory", "plan", "evaluate", "resolve", "remediate", "finalize"].map((stage) => `stage ${stage}`),
+    );
+    expect(scheduler.lines.find((line) => line.message === "server started")?.trace).toBeUndefined();
     // Nothing secret was written to any log.
     const everything = JSON.stringify(started.map((role) => [role.lines, role.stderr()]));
-    for (const secret of [API_TOKEN, INTERNAL_TOKEN, keys.privateKey.split("\n")[1] as string, ...fake.tokens.keys()])
+    // Nor to a page of metrics, nor into a span — and the collector's key is in no log either.
+    const left = JSON.stringify([pages.map(({ text }) => text), collector.bodies]);
+    for (const secret of [API_TOKEN, INTERNAL_TOKEN, keys.privateKey.split("\n")[1] as string, ...fake.tokens.keys()]) {
       expect(everything).not.toContain(secret);
+      expect(left).not.toContain(secret);
+    }
+    expect(everything).not.toContain(COLLECTOR_KEY);
+    expect(left).not.toContain(COLLECTOR_KEY);
+    await collector.stop();
   }, 240_000);
+
+  test("every role serves its metrics when it is given a port for them", async () => {
+    const app = { LR_GITHUB_APP_ID: "4242", LR_GITHUB_PRIVATE_KEY: keys.privateKey, LR_GITHUB_API_URL: fake.url };
+    const roles: Record<string, Record<string, string>> = {
+      api: { LR_API_TOKENS: `ci:${API_TOKEN}` },
+      remediator: app,
+      scheduler: { ...app, LR_CONTROL_REPO: "https://github.com/acme/lanterna-control", LR_INTERNAL_TOKEN: INTERNAL_TOKEN },
+      all: {
+        ...app,
+        LR_CONTROL_REPO: "https://github.com/acme/lanterna-control",
+        LR_API_TOKENS: `ci:${API_TOKEN}`,
+        LR_ISOLATION: TEST_ISOLATION,
+      },
+    };
+    const running = Object.entries(roles).map(([role, env]) => ({ role, handle: start(role, { ...env, LR_METRICS_PORT: "0" }) }));
+    try {
+      for (const { role, handle } of running) {
+        const line = await handle.startedLine;
+        const response = await fetch(line.metrics as string);
+        expect([role, response.status]).toEqual([role, 200]);
+        const page = parseMetrics(await response.text());
+        const info = page.of("lr_build_info");
+        expect(info.map((sample) => [sample.labels.role, sample.labels.version, sample.value])).toEqual([[role, line.version, 1]]);
+        expect(info[0]?.labels.isolation).toBe(role === "all" ? TEST_ISOLATION : "");
+        expect(page.value("process_start_time_seconds")).toBeGreaterThan(Date.now() / 1000 - 600);
+        // The port people are served on is another, and has no such page.
+        expect(new URL(line.metrics as string).port).not.toBe(new URL(line.url as string).port);
+        // A process that was asked for its health has counted the asking, under the pattern of the route.
+        expect((await fetch(`${line.url}/healthz`)).status).toBe(200);
+        const after = parseMetrics(await (await fetch(line.metrics as string)).text());
+        expect(after.value("lr_http_requests_total", { route: "/healthz", method: "GET", class: "2xx" })).toBe(1);
+        // No collector was named: nothing is traced, and the line that says how the process started says so.
+        expect(line.traces).toBeUndefined();
+      }
+    } finally {
+      for (const { handle } of running) handle.process.kill("SIGTERM");
+      expect(await Promise.all(running.map(({ handle }) => handle.process.exited))).toEqual([0, 0, 0, 0]);
+    }
+  }, 120_000);
 });

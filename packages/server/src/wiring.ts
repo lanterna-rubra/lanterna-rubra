@@ -10,6 +10,7 @@ import {
   type GitHubClient,
   GitHubProvider,
   githubSignIn,
+  type ObservedRequest,
   parseRepositoryReference,
 } from "@lanterna-rubra/provider-github";
 import { type Db, reportRateLimit } from "@lanterna-rubra/store";
@@ -17,6 +18,7 @@ import { type Db, reportRateLimit } from "@lanterna-rubra/store";
 import { directoryControlSource, providerControlSource } from "./catalog/control.ts";
 import type { ConnectionRef, ControlSource, ProviderKit } from "./deps.ts";
 import type { GitHubCredentials, ServerSettings } from "./settings.ts";
+import { statusClass, type Telemetry } from "./telemetry/index.ts";
 
 /**
  * Pass on what a provider says about its limits to the database, where every process of the
@@ -37,11 +39,54 @@ export function rateLimitReporter(db: Db): (connectionId: string, limit: RateLim
   };
 }
 
+/** What is told of the requests a kit makes: each one, and each wait for a limit of the provider. */
+export interface ProviderObserver {
+  onRequest(connectionId: string, request: ObservedRequest): void;
+  onWait(connectionId: string, wait: { resource: string; ms: number }): void;
+}
+
+/**
+ * Count and time what is asked of the provider, and put a span for each request under whatever
+ * made it. A span says what kind of request it was and how it was answered — not its address,
+ * which names a repository in ways an attribute need not, and never what it carried.
+ */
+export function providerObserver(telemetry: Telemetry): ProviderObserver {
+  const { metrics, tracer } = telemetry;
+  return {
+    onRequest(connection, request) {
+      metrics.providerRequests.inc({ connection, kind: request.kind });
+      metrics.providerResponses.inc({ connection, class: request.status === undefined ? "failed" : statusClass(request.status) });
+      tracer.record(`provider ${request.kind}`, {
+        kind: "client",
+        start: request.startedAt,
+        end: request.startedAt + request.durationMs,
+        attributes: {
+          "lr.connection": connection,
+          "lr.provider.request": request.kind,
+          "http.request.method": request.method,
+          "http.response.status_code": request.status,
+          "lr.provider.resource": request.resource,
+          "lr.provider.remaining": request.remaining,
+        },
+        ...(request.error !== undefined
+          ? { error: "the request got no answer" }
+          : request.status !== undefined && request.status >= 500
+            ? { error: `HTTP ${request.status}` }
+            : {}),
+      });
+    },
+    onWait(connection, wait) {
+      metrics.providerWaitSeconds.inc({ connection, reason: "budget" }, wait.ms / 1000);
+    },
+  };
+}
+
 export interface GitHubKitOptions {
   credentials?: GitHubCredentials;
   /** Overrides the API URL of every connection. For GitHub Enterprise Server set it per connection instead. */
   apiUrl?: string;
   onRateLimit?(connectionId: string, limit: RateLimit): void;
+  observe?: ProviderObserver;
   fetch?: typeof fetch;
 }
 
@@ -72,6 +117,12 @@ export function githubKit(options: GitHubKitOptions): ProviderKit {
           ...(apiUrl === undefined ? {} : { apiUrl }),
           ...(options.fetch ? { fetch: options.fetch } : {}),
           onRateLimit: (limit) => options.onRateLimit?.(connection.id, limit),
+          ...(options.observe
+            ? {
+                onRequest: (request: ObservedRequest) => options.observe?.onRequest(connection.id, request),
+                onWait: (wait: { resource: string; ms: number }) => options.observe?.onWait(connection.id, wait),
+              }
+            : {}),
         });
         providers.set(key, provider);
       }
@@ -92,6 +143,12 @@ export function githubKit(options: GitHubKitOptions): ProviderKit {
           ...(apiUrl === undefined ? {} : { apiUrl }),
           ...(options.fetch ? { fetch: options.fetch } : {}),
           onRateLimit: (limit) => options.onRateLimit?.(connection.id, limit),
+          ...(options.observe
+            ? {
+                onRequest: (request: ObservedRequest) => options.observe?.onRequest(connection.id, request),
+                onWait: (wait: { resource: string; ms: number }) => options.observe?.onWait(connection.id, wait),
+              }
+            : {}),
         });
         clients.set(key, client);
       }
@@ -102,10 +159,17 @@ export function githubKit(options: GitHubKitOptions): ProviderKit {
   };
 }
 
+/**
+ * What the requests for the control repo are counted under, where a connection's are counted
+ * under its id: they are made before there is any connection, and this is no id a connection can have.
+ */
+export const CONTROL_REQUESTS = "(control)";
+
 /** The control repo named by `LR_CONTROL_REPO`: a repository at the provider, or a directory. */
 export function controlSourceFor(
   settings: Pick<ServerSettings, "controlRepo" | "controlRef" | "github" | "githubApiUrl">,
   fetchImpl?: typeof fetch,
+  observe?: ProviderObserver,
 ): ControlSource {
   const location = settings.controlRepo;
   if (location === undefined) throw new Error("LR_CONTROL_REPO is not set");
@@ -122,6 +186,12 @@ export function controlSourceFor(
     auth: settings.github,
     apiUrl: settings.githubApiUrl ?? apiUrlForHost(reference.host),
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    ...(observe
+      ? {
+          onRequest: (request: ObservedRequest) => observe.onRequest(CONTROL_REQUESTS, request),
+          onWait: (wait: { resource: string; ms: number }) => observe.onWait(CONTROL_REQUESTS, wait),
+        }
+      : {}),
   });
   return providerControlSource(provider, reference.fullName, settings.controlRef);
 }

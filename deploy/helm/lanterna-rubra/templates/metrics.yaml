@@ -1,0 +1,40 @@
+{{- if .Values.metrics.enabled }}
+# Every pod of the release that serves metrics, behind one name: what a Prometheus is pointed
+# at. It has no address of its own — each pod is read by itself.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "lanterna-rubra.fullname" . }}-metrics
+  labels:
+    {{- include "lanterna-rubra.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+spec:
+  clusterIP: None
+  selector:
+    {{- include "lanterna-rubra.selectorLabels" . | nindent 4 }}
+  ports:
+    - { name: metrics, port: {{ .Values.metrics.port }}, targetPort: metrics }
+{{- if .Values.metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "lanterna-rubra.fullname" . }}
+  labels:
+    {{- include "lanterna-rubra.labels" . | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "lanterna-rubra.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: metrics
+  endpoints:
+    - port: metrics
+      path: /metrics
+      {{- with .Values.metrics.serviceMonitor.interval }}
+      interval: {{ . }}
+      {{- end }}
+{{- end }}
+{{- end }}

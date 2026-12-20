@@ -83,7 +83,8 @@
         "apiTokens": { "type": "string" },
         "githubPrivateKey": { "type": "string" },
         "githubWritePrivateKey": { "type": "string" },
-        "signinGithubClientSecret": { "type": "string" }
+        "signinGithubClientSecret": { "type": "string" },
+        "otlpHeaders": { "type": "string" }
       }
     },
     "migration": {
@@ -163,6 +164,34 @@
       "type": "object",
       "additionalProperties": false,
       "properties": { "enabled": { "type": "boolean" } }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1024, "maximum": 65535, "not": { "const": 8080 } },
+        "scrapeFrom": { "type": "array", "items": { "type": "object" } },
+        "serviceMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": { "type": "string", "pattern": "^([0-9]+(ms|s|m|h))?$" },
+            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "tracing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": { "type": "string", "pattern": "^(https?://.+)?$" },
+        "jobRatio": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "serviceName": { "type": "string" },
+        "resourceAttributes": { "type": "string" }
+      }
     },
     "podAnnotations": { "type": "object" },
     "podLabels": { "type": "object" },

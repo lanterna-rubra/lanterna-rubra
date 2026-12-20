@@ -142,9 +142,12 @@ export function registerAuth(
     policy: AccessPolicy;
     signIn?: SignInSettings;
     fail: (error: ApiError) => Response;
+    /** Told how each sign-in ended, for whoever counts them. */
+    onSignIn?(outcome: "signed_in" | "refused" | "failed" | "expired" | "cancelled"): void;
   },
 ): Auth {
   const { db, log, tokens, policy, fail } = options;
+  const signedIn = (outcome: Parameters<NonNullable<typeof options.onSignIn>>[0]) => options.onSignIn?.(outcome);
   const settings = options.signIn ?? {};
   const providers = new Map((settings.providers ?? []).map((provider) => [provider.id, provider]));
   const allowed = new Set((settings.users ?? []).map((login) => login.toLowerCase()));
@@ -278,10 +281,15 @@ export function registerAuth(
       state === undefined ||
       !sameSecret(state, pending.state)
     ) {
+      signedIn("expired");
       return back("expired");
     }
     const code = queryOf(request, "code");
-    if (code === undefined) return back(queryOf(request, "error") === "access_denied" ? "cancelled" : "provider");
+    if (code === undefined) {
+      const cancelled = queryOf(request, "error") === "access_denied";
+      signedIn(cancelled ? "cancelled" : "failed");
+      return back(cancelled ? "cancelled" : "provider");
+    }
 
     let identity: Awaited<ReturnType<SignInProvider["identify"]>>;
     try {
@@ -293,6 +301,7 @@ export function registerAuth(
     } catch (error) {
       if (!(error instanceof SignInError)) throw error;
       log.warn("sign-in failed at the provider", { provider: provider.id, error: error.message });
+      signedIn("failed");
       return back("provider");
     }
     const membership = await membershipOf(db, identity.provider, identity.login);
@@ -305,6 +314,7 @@ export function registerAuth(
         action: "signin.refused",
         detail: { provider: identity.provider, reason: "not a member, and not named in LR_SIGNIN_USERS" },
       });
+      signedIn("refused");
       return back("not_allowed");
     }
     await open(request, {
@@ -322,6 +332,7 @@ export function registerAuth(
       action: "signin",
       detail: { provider: identity.provider, organizations: membership.organizations, ...(named ? { named: true } : {}) },
     });
+    signedIn("signed_in");
     return redirect(localPath(typeof pending.returnTo === "string" ? pending.returnTo : undefined));
   });
 
@@ -335,7 +346,10 @@ export function registerAuth(
     if (!match) {
       // Not one of the deployment's: perhaps one that was made here.
       const made = await findApiToken(db, hashSecret(body.data.token), now());
-      if (!made) return fail(new ApiError(401, "unauthorized", "This is not a token the installation knows"));
+      if (!made) {
+        signedIn("refused");
+        return fail(new ApiError(401, "unauthorized", "This is not a token the installation knows"));
+      }
       const subjectId = `token:${made.id}`;
       await open(request, {
         provider: "token",
@@ -347,6 +361,7 @@ export function registerAuth(
         permissions: made.permissions,
       });
       await audit(db, { actor: `${made.name} (${subjectId})`, action: "signin", detail: { provider: "token" } });
+      signedIn("signed_in");
       return empty();
     }
     await open(request, {
@@ -358,6 +373,7 @@ export function registerAuth(
       ...(match.permissions ? { permissions: match.permissions } : {}),
     });
     await audit(db, { actor: match.name, action: "signin", detail: { provider: "token" } });
+    signedIn("signed_in");
     return empty();
   });
 

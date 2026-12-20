@@ -4,7 +4,7 @@
 |---|---|
 | **Document** | What is planned, deferred or considered, and not built |
 | **Companion of** | [The specification](SPEC.md), which describes what is built |
-| **Date** | 2026-12-17 |
+| **Date** | 2026-12-20 |
 
 ## About this document
 
@@ -36,8 +36,8 @@ What separates the product as built from a version 1.0.
 |---|---|---|
 | **Azure DevOps provider** | Planned | A second implementation of the provider interface: inventory, settings, directory, content, tokens, pull requests. With it, the normalization of settings across providers — which fields of branch policies map to which normalized setting — and provider-specific attributes. |
 | **Notifications** | Planned | Messages driven by what *changed* in a run, never by unchanged state: new failures, regressions, exemptions about to expire, a run that failed, a recipe that was suspended. Channels: Slack, Microsoft Teams, e-mail, a generic webhook. Digests per run, routed by attribute selectors. |
-| **Workers scaled on the depth of the queue** | Planned | The Helm chart deploys a number of workers that is set by hand. Scaling them on how many repositories wait needs the metrics below. |
-| **Metrics and traces** | Planned | Prometheus metrics for runs, jobs, the queue, provider budgets and remediation; OpenTelemetry traces through a run and a job. Today a run's health record and the JSON logs carry this. The plan: [tasks and completion conditions](metrics-and-traces-tasks.md). |
+| **Workers scaled on the depth of the queue** | Planned | The Helm chart deploys a number of workers that is set by hand. The number to scale them on is served — `lr_jobs{status="queued"}`, from the scheduler that leads; what is left is an autoscaler in the chart that reads it, through KEDA or a metrics adapter, and brings workers down to few between runs. |
+| **Metrics and traces against a real backend** | Owed | Metrics and traces are built and held by tests that read them with a reader and a collector of their own. A Prometheus that scrapes an installation and a tracing backend that receives a run have not been tried, nor the chart's ServiceMonitor installed. |
 | **A recipe process of its own for a recipe that holds a secret** | Considered | The recipes of one job share a process, so a recipe that was made hostile can be handed a secret another recipe of its job declares. Evaluating each recipe that declares secrets in a process of its own would make the declaration hold against that too — at the `sandbox` level, where the process cannot reach the worker's environment either. It costs a process for each such recipe and repository. |
 | **No network at the `process` level** | Considered | On Linux the recipe process gives up the file system by itself; Landlock, from Linux 6.7, lets it give up TCP connections in the same way. It would leave a recipe that was made hostile nowhere to send what it was handed, without the sandbox — and would break a recipe that opens a connection of its own where it should have used `ctx.http`, on some kernels and not on others. |
 | **A worker that insists on what its recipe processes gave up** | Considered | Where the kernel lets a recipe process neither close itself nor give up the file system, a worker warns and goes on. A setting that makes it refuse to start instead, as it does for a sandbox it cannot have. |

@@ -106,6 +106,20 @@ export async function updateRun(
     .execute();
 }
 
+/**
+ * Give a run its trace context, unless it has one: whoever asks gets the one that is stored,
+ * so that two schedulers that both believe they lead still write to one trace.
+ */
+export async function ensureRunTrace(db: Querier, id: number, traceparent: string): Promise<string> {
+  const row = await db
+    .updateTable("run")
+    .set({ trace: sql`coalesce(trace, ${traceparent})` })
+    .where("id", "=", id)
+    .returning("trace")
+    .executeTakeFirst();
+  return row?.trace ?? traceparent;
+}
+
 /** Record that a stage started or finished. Merged into the run's `stages` map atomically. */
 export async function recordStage(
   db: Querier,

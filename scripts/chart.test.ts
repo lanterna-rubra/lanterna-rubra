@@ -111,10 +111,16 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
 
   test("each role is given the secrets it reads, and no other", () => {
     const manifests = render("full");
-    expect(secretKeysOf(manifests, "scheduler")).toEqual(["database-url", "github-private-key", "internal-token"]);
-    expect(secretKeysOf(manifests, "worker")).toEqual(["database-url", "internal-token"]);
-    expect(secretKeysOf(manifests, "remediator")).toEqual(["database-url", "github-private-key", "github-write-private-key"]);
-    expect(secretKeysOf(manifests, "api")).toEqual(["api-tokens", "database-url", "signin-github-client-secret"]);
+    // The headers the collector of traces asks for go to every role: every role sends it spans.
+    expect(secretKeysOf(manifests, "scheduler")).toEqual(["database-url", "github-private-key", "internal-token", "otlp-headers"]);
+    expect(secretKeysOf(manifests, "worker")).toEqual(["database-url", "internal-token", "otlp-headers"]);
+    expect(secretKeysOf(manifests, "remediator")).toEqual([
+      "database-url",
+      "github-private-key",
+      "github-write-private-key",
+      "otlp-headers",
+    ]);
+    expect(secretKeysOf(manifests, "api")).toEqual(["api-tokens", "database-url", "otlp-headers", "signin-github-client-secret"]);
     // The pod that runs recipes mounts no key, and neither does the one that people reach.
     for (const name of ["worker", "api"])
       expect((role(manifests, name).volumeMounts ?? []).map((mount) => mount.name).sort()).toEqual(["home", "tmp"]);
@@ -122,7 +128,17 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
 
   test("each role is given the settings it reads", () => {
     const manifests = render("full");
-    const everywhere = ["LR_DATABASE_URL", "LR_GITHUB_API_URL", "LR_LOG_LEVEL"];
+    const everywhere = [
+      "LR_DATABASE_URL",
+      "LR_GITHUB_API_URL",
+      "LR_LOG_LEVEL",
+      "LR_METRICS_PORT",
+      "LR_TRACE_JOB_RATIO",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_RESOURCE_ATTRIBUTES",
+      "OTEL_SERVICE_NAME",
+    ];
     const expected: Record<string, string[]> = {
       scheduler: [
         "LR_CONTROL_REF",
@@ -160,6 +176,63 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
     const api = role(manifests, "api").env ?? [];
     expect(api.find((one) => one.name === "LR_SIGNIN_USERS")?.value).toBe("alice,bob");
     expect(api.find((one) => one.name === "LR_SIGNIN_ORG_MEMBERS")?.value).toBe("false");
+  });
+
+  test("metrics and traces: off unless asked for; asked for, a port on every role, one name for all of them, and a rule for who may read", () => {
+    const off = render("minimal");
+    expect(off.some((one) => one.kind === "ServiceMonitor" || one.metadata.name.endsWith("-metrics"))).toBe(false);
+    for (const name of ["scheduler", "worker", "remediator", "api"]) {
+      expect(
+        envOf(role(off, name)).filter((one) => one.startsWith("OTEL_") || one === "LR_METRICS_PORT" || one === "LR_TRACE_JOB_RATIO"),
+      ).toEqual([]);
+      expect(named(off, "Deployment", `lr-lanterna-rubra-${name}`).spec.template.spec.containers[0].ports).toEqual([
+        { name: "http", containerPort: 8080 },
+      ]);
+    }
+
+    const on = render("full");
+    for (const name of ["scheduler", "worker", "remediator", "api"]) {
+      const container = named(on, "Deployment", `lr-lanterna-rubra-${name}`).spec.template.spec.containers[0];
+      expect(container.ports).toEqual([
+        { name: "http", containerPort: 8080 },
+        { name: "metrics", containerPort: 9464 },
+      ]);
+      const env = (container as Container).env ?? [];
+      expect(env.find((one) => one.name === "LR_METRICS_PORT")?.value).toBe("9464");
+      expect(env.find((one) => one.name === "OTEL_EXPORTER_OTLP_ENDPOINT")?.value).toBe("http://otel-collector.observability:4318");
+      expect(env.find((one) => one.name === "LR_TRACE_JOB_RATIO")?.value).toBe("0");
+      expect(env.find((one) => one.name === "OTEL_SERVICE_NAME")?.value).toBe("standards");
+      // The headers may hold a key: they come from the Secret, and are written in no Deployment.
+      expect(env.find((one) => one.name === "OTEL_EXPORTER_OTLP_HEADERS")?.valueFrom?.secretKeyRef?.key).toBe("otlp-headers");
+    }
+    // The migration serves and sends nothing.
+    expect(envOf(named(on, "Job", "lr-lanterna-rubra-migrate").spec.template.spec.containers[0])).toEqual(["LR_DATABASE_URL"]);
+
+    // A Service with no address of its own: asked for by name, it gives every pod, and a pod is what is read.
+    const service = named(on, "Service", "lr-lanterna-rubra-metrics");
+    expect(service.spec.clusterIP).toBe("None");
+    expect(service.spec.ports).toEqual([{ name: "metrics", port: 9464, targetPort: "metrics" }]);
+    const monitor = named(on, "ServiceMonitor", "lr-lanterna-rubra");
+    expect(monitor.metadata.labels?.release).toBe("prometheus");
+    expect(monitor.spec.endpoints).toEqual([{ port: "metrics", path: "/metrics", interval: "30s" }]);
+    for (const [label, value] of Object.entries(monitor.spec.selector.matchLabels as Record<string, string>))
+      expect(service.metadata.labels?.[label]).toBe(value);
+    // With the policies on, whoever was named reaches the metrics port, and that rule opens no other.
+    const policy = named(on, "NetworkPolicy", "lr-lanterna-rubra-metrics");
+    expect(policy.spec.policyTypes).toEqual(["Ingress"]);
+    expect(policy.spec.ingress).toEqual([
+      {
+        ports: [{ port: "metrics" }],
+        from: [
+          {
+            namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "monitoring" } },
+            podSelector: { matchLabels: { "app.kubernetes.io/name": "prometheus" } },
+          },
+        ],
+      },
+    ]);
+    // Without the operator's kind, no ServiceMonitor is asked of the cluster.
+    expect(render("full", "metrics.serviceMonitor.enabled=false").some((one) => one.kind === "ServiceMonitor")).toBe(false);
   });
 
   test("every pod of the server is held to the same limits", () => {
@@ -212,6 +285,7 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
       "github-private-key",
       "github-write-private-key",
       "internal-token",
+      "otlp-headers",
       "signin-github-client-secret",
     ]);
     expect(secret.stringData?.["database-url"]).toBe("postgres://lanterna:lanterna@lr-lanterna-rubra-postgres:5432/lanterna");
@@ -238,17 +312,33 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
         expect(result.ok ? "" : result.err).toBe("");
         expect(result.out).toContain("kind: Deployment");
       }
+      const laidOver = async (holding: string): Promise<Manifest[]> => {
+        const sample = samples.find((one) => one.includes(holding));
+        expect(sample, holding).toBeDefined();
+        await Bun.write(part, sample as string);
+        return (Bun.YAML.parse(helm("template", "lr", CHART, "-f", whole, "-f", part).out) as (Manifest | null)[]).filter(
+          (one): one is Manifest => one !== null,
+        );
+      };
+      // The sample of metrics: every role serves them, and there is something to point a Prometheus at.
+      const measured = await laidOver("serviceMonitor:");
+      expect(measured.filter((one) => one.kind === "ServiceMonitor").map((one) => one.metadata.name)).toEqual(["lr-lanterna-rubra"]);
+      for (const name of ["scheduler", "worker", "remediator", "api"])
+        expect(role(measured, name).env?.find((one) => one.name === "LR_METRICS_PORT")?.value).toBe("9464");
+      // The sample of traces: every role is told where the collector is.
+      const traced = await laidOver("tracing:");
+      for (const name of ["scheduler", "worker", "remediator", "api"])
+        expect(role(traced, name).env?.find((one) => one.name === "OTEL_EXPORTER_OTLP_ENDPOINT")?.value).toBe(
+          "http://otel-collector.observability:4318",
+        );
       // The sample of secrets for recipes: the workers are given the variable, and no other role is.
-      const manifests = Bun.YAML.parse(helm("template", "lr", CHART, "-f", whole, "-f", part).out) as (Manifest | null)[];
+      const manifests = await laidOver("LR_SECRET_");
       const given = manifests
         .filter((one): one is Manifest => one?.kind === "Deployment")
         .filter((one) => JSON.stringify(one.spec.template.spec).includes("LR_SECRET_"))
         .map((one) => one.metadata.name);
       expect(given).toEqual(["lr-lanterna-rubra-worker"]);
-      const worker = role(
-        manifests.filter((one): one is Manifest => one !== null),
-        "worker",
-      );
+      const worker = role(manifests, "worker");
       expect(worker.env?.find((one) => one.name === "LR_SECRET_QUALITY_TOKEN")).toEqual({
         name: "LR_SECRET_QUALITY_TOKEN",
         valueFrom: { secretKeyRef: { name: "recipe-secrets", key: "quality-token" } },

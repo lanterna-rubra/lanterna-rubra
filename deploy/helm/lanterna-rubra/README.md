@@ -19,6 +19,10 @@ helm install lanterna oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra \
   --set existingSecret=lanterna-rubra
 ```
 
+Metrics for Prometheus and traces for an OpenTelemetry collector are off until asked for:
+`--set metrics.enabled=true` — and `metrics.serviceMonitor.enabled=true` where the Prometheus
+operator runs — and `--set tracing.endpoint=http://otel-collector.observability:4318`.
+
 `values.yaml` says what every value is. The guide is
 [Operations](https://github.com/lanterna-rubra/lanterna-rubra/blob/main/docs/operations.md#kubernetes):
 what each role does and holds, upgrading, and what must be reachable from the pods.

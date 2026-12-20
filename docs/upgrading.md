@@ -170,6 +170,18 @@ Nothing else needs doing. Also new, for whoever wants them:
 - **`lr preview`** asks the server what a change to the control repo would do, before it is
   merged ([Reference](reference.md)).
 
+## To the version after 0.4
+
+`migrate` adds one column to the table of runs — where a run's trace is kept — and changes
+nothing that is stored. Nothing needs doing.
+
+New, for whoever wants it, and off until switched on:
+[metrics](operations.md#metrics) for Prometheus, on a port of its own (`LR_METRICS_PORT`), and
+[traces](operations.md#traces) of runs sent to an OpenTelemetry collector
+(`OTEL_EXPORTER_OTLP_ENDPOINT`). An installation that sets neither behaves as it did: no port
+is opened, nothing is counted, and nothing is sent anywhere. With traces on, log lines gain
+`trace` and `span`. In the chart: `metrics.*` and `tracing.*`.
+
 ## To 0.4
 
 `migrate` adds to each catalog version where its recipes came from, and changes nothing that

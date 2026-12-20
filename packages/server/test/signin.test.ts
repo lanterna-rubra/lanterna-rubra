@@ -14,7 +14,9 @@ import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 import { AUTH_OPERATIONS, localPath, type SignInSettings } from "../src/api/auth.ts";
 import { openApiDocument } from "../src/api/openapi.ts";
 import { silentLogger } from "../src/log.ts";
+import { createTelemetry } from "../src/telemetry/index.ts";
 import { type ApiToken, createApp } from "./app.ts";
+import { parseMetrics } from "./metrics-page.ts";
 import { API_TOKEN } from "./support.ts";
 
 // Responses are checked by the assertions, not by the compiler.
@@ -492,6 +494,36 @@ describe("signing in", () => {
     rotated.cookies.set("lr_session", cookie);
     expect((await rotated.request("/api/v1/session")).status).toBe(401);
     expect((await sessions()).map((row) => row.subject_id)).toEqual(["reader"]);
+  });
+
+  test("every sign-in is counted by how it ended, and by nothing that says whose it was", async () => {
+    const telemetry = createTelemetry({ metrics: true, role: "api", version: "0.0.0-test" });
+    const counted = async () =>
+      Object.fromEntries(
+        parseMetrics(await telemetry.registry.render())
+          .of("lr_signins_total")
+          .map((sample) => [sample.labels.outcome, sample.value]),
+      );
+    const app = createApp({ db: database.db, log: silentLogger, telemetry, api: { tokens: TOKENS, signIn: settings() } });
+    const chrome = new Browser(app);
+    await chrome.own("/auth/token", { method: "POST", body: { token: "definitely-not-a-token" } });
+    await chrome.own("/auth/token", { method: "POST", body: { token: API_TOKEN } });
+    expect(await counted()).toEqual({ refused: 1, signed_in: 1 });
+    // Through the provider: one who is let in, one who is not, one who says no, one whom GitHub
+    // fails, and an answer to nothing that was asked.
+    expect((await new Browser(app).signInWithGitHub()).landed).toBe("/");
+    signedInAs({ id: 1004, login: "dave" });
+    expect((await new Browser(app).signInWithGitHub()).landed).toBe("/sign-in?error=not_allowed");
+    fake.oauth.approves = false;
+    expect((await new Browser(app).signInWithGitHub()).landed).toBe("/sign-in?error=cancelled");
+    fake.oauth.approves = true;
+    fake.failNext(/GET \/user/, 500);
+    expect((await new Browser(app).signInWithGitHub()).landed).toBe("/sign-in?error=provider");
+    await new Browser(app).request("/auth/github/callback?code=x&state=y");
+    expect(await counted()).toEqual({ refused: 2, signed_in: 2, cancelled: 1, failed: 1, expired: 1 });
+    const page = await telemetry.registry.render();
+    for (const name of ["alice", "dave", "ops", API_TOKEN]) expect(page).not.toContain(name);
+    expect(parseMetrics(page).value("lr_http_requests_total", { route: "/auth/:provider/callback", method: "GET", class: "3xx" })).toBe(5);
   });
 
   test("HTTP6: every operation of signing in is in the OpenAPI document, and its answers match it", () => {

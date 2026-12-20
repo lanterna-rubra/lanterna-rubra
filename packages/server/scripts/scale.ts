@@ -30,6 +30,11 @@ import { generateKeyPairSync } from "node:crypto";
  *   --changed <share>    Share of repositories pushed to before the incremental run. Default 0.1.
  *   --nights <n>         Further nights to simulate, each with 1% of repositories pushed to. Default 0.
  *   --core-limit <n>     REST requests the fake allows per hour. Default 12500.
+ *   --observed           Metrics and traces on, as an operator would have them: every process
+ *                        serves its metrics and is read every fifteen seconds, and sends
+ *                        its spans to a collector on this machine that counts them.
+ *   --job-ratio <share>  With --observed: the share of jobs traced though nothing went wrong
+ *                        with them. Default 0.01, the server's.
  *   --bin <path>         A compiled server executable. Default: the sources.
  *   --out <file>         Also write the measurements as JSON.
  *
@@ -66,6 +71,8 @@ const { values } = parseArgs({
     changed: { type: "string", default: "0.1" },
     nights: { type: "string", default: "0" },
     "core-limit": { type: "string", default: "12500" },
+    observed: { type: "boolean", default: false },
+    "job-ratio": { type: "string", default: "0.01" },
     bin: { type: "string" },
     out: { type: "string" },
   },
@@ -253,15 +260,45 @@ interface Child {
   process: ReturnType<typeof Bun.spawn>;
   url: Promise<string>;
   errors: string[];
+  /** Where the process serves its metrics, once it said so. */
+  metrics?: string;
 }
+
+// With --observed: a collector that counts what it is sent, and the settings that point every process at it.
+const observed = { spans: 0, batches: 0, scrapes: 0, series: {} as Record<string, number> };
+const collector = values.observed
+  ? Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { resourceSpans?: Array<{ scopeSpans?: Array<{ spans?: unknown[] }> }> };
+        observed.batches++;
+        for (const resource of body.resourceSpans ?? [])
+          for (const scope of resource.scopeSpans ?? []) observed.spans += scope.spans?.length ?? 0;
+        return Response.json({});
+      },
+    })
+  : undefined;
+const observing: Record<string, string> = collector
+  ? {
+      LR_METRICS_PORT: "0",
+      OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${collector.port}`,
+      LR_TRACE_JOB_RATIO: values["job-ratio"] as string,
+    }
+  : {};
 const children: Child[] = [];
 function start(role: string, env: Record<string, string>): Child {
-  const child = Bun.spawn([...command, role], { env: { PATH: process.env.PATH ?? "", ...env }, stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn([...command, role], {
+    env: { PATH: process.env.PATH ?? "", ...(role === "migrate" ? {} : observing), ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   let resolveUrl: (url: string) => void = () => {};
   const url = new Promise<string>((done) => {
     resolveUrl = done;
   });
   const errors: string[] = [];
+  const handle: Child = { process: child, url, errors };
   void (async () => {
     let buffer = "";
     for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
@@ -271,7 +308,10 @@ function start(role: string, env: Record<string, string>): Child {
         buffer = buffer.slice(index + 1);
         try {
           const entry = JSON.parse(line);
-          if (entry.message === "server started") resolveUrl(entry.url);
+          if (entry.message === "server started") {
+            handle.metrics = entry.metrics;
+            resolveUrl(entry.url);
+          }
           if (entry.level === "error") errors.push(line);
         } catch {
           errors.push(line);
@@ -282,10 +322,28 @@ function start(role: string, env: Record<string, string>): Child {
   void (async () => {
     for await (const chunk of child.stderr.pipeThrough(new TextDecoderStream())) errors.push(chunk);
   })();
-  const handle = { process: child, url, errors };
   children.push(handle);
   return handle;
 }
+// Read as a Prometheus would: every process, every fifteen seconds.
+const scraper = values.observed
+  ? setInterval(() => {
+      for (const child of children) {
+        if (child.metrics === undefined || child.process.exitCode !== null) continue;
+        void fetch(child.metrics)
+          .then((response) => response.text())
+          .then((page) => {
+            observed.scrapes++;
+            const role = /lr_build_info\{[^}]*role="([a-z]+)"/.exec(page)?.[1] ?? "unknown";
+            observed.series[role] = Math.max(
+              observed.series[role] ?? 0,
+              page.split("\n").filter((line) => line !== "" && !line.startsWith("#")).length,
+            );
+          })
+          .catch(() => {});
+      }
+    }, 15_000)
+  : undefined;
 
 const started = Date.now();
 const note = (text: string) => console.error(`[${String(Math.round((Date.now() - started) / 1000)).padStart(5)}s] ${text}`);
@@ -351,6 +409,9 @@ const measurements: Json = {
     isolation: values.isolation,
     server: values.bin ? "compiled executable" : "sources",
     restLimitPerHour: Number(values["core-limit"]),
+    observed: values.observed
+      ? { metrics: "every process, read every 15 s", traces: "to a collector on the machine", jobRatio: Number(values["job-ratio"]) }
+      : false,
   },
   estate: { repositories: REPOS, recipes: RECIPES, policies: POLICIES, exemptions: EXEMPTIONS },
   runs: [] as Json[],
@@ -846,6 +907,17 @@ try {
   for (const child of children) child.process.kill("SIGTERM");
   await Promise.race([Promise.all(children.map((child) => child.process.exited)), Bun.sleep(15_000)]);
   for (const child of children) child.process.kill("SIGKILL");
+  if (scraper) clearInterval(scraper);
+  // The processes sent what they still held when they were asked to stop.
+  if (collector) {
+    measurements.observed = {
+      spansReceived: observed.spans,
+      batches: observed.batches,
+      scrapes: observed.scrapes,
+      seriesPerProcess: observed.series,
+    };
+    await collector.stop(true);
+  }
   await fake.stop();
   await database.close();
   await rm(control, { recursive: true, force: true });

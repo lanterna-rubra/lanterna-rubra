@@ -77,7 +77,7 @@ logLevel: ""
 #     --from-literal=api-tokens="admin:$(openssl rand -hex 24)" \
 #     --from-file=github-private-key=./github-app.pem
 #
-# Optional keys: `signin-github-client-secret`, `github-write-private-key`.
+# Optional keys: `signin-github-client-secret`, `github-write-private-key`, `otlp-headers`.
 existingSecret: ""
 
 # -- Or give them here, and the chart makes the Secret. Read only when `existingSecret` is empty.
@@ -94,6 +94,9 @@ secrets:
   githubWritePrivateKey: ""
   # With `signIn.github.clientId`: a client secret of the App.
   signinGithubClientSecret: ""
+  # With `tracing.endpoint`, where the collector asks for a key: the headers to send it,
+  # written `name=value` and separated by commas.
+  otlpHeaders: ""
 
 # -- Migration of the database. Every pod migrates before it starts, in an init container, and
 # they take turns. Besides that, an upgrade can migrate first, as a step of its own: if the
@@ -173,6 +176,36 @@ serviceAccount:
 # rest. What the pods may connect to is not limited: it depends on where your provider is.
 networkPolicy:
   enabled: false
+
+# -- Metrics for Prometheus (docs/operations.md): every pod serves `/metrics` on a port of its
+# own, apart from the port it serves people and workers on. A Service without an address of
+# its own, `<release>-metrics`, has every pod behind it.
+metrics:
+  enabled: false
+  port: 9464
+  # With `networkPolicy`: who may read the metrics, as the peers of a NetworkPolicy. Empty: any pod of the cluster.
+  #   - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  #     podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+  scrapeFrom: []
+  # A ServiceMonitor, for a cluster that runs the Prometheus operator. Its kind exists nowhere else.
+  serviceMonitor:
+    enabled: false
+    # How often to read. Empty: as the Prometheus is set.
+    interval: ""
+    # Labels by which your Prometheus chooses its ServiceMonitors.
+    labels: {}
+
+# -- Traces (docs/operations.md): spans of runs, of the jobs that went wrong and of a share of
+# the rest, sent to a collector of yours as OTLP over HTTP.
+tracing:
+  # The collector: http://otel-collector.observability:4318. Empty: nothing is traced.
+  endpoint: ""
+  # The share of jobs traced though nothing went wrong with them, from 0 to 1. Empty: 0.01.
+  jobRatio: null
+  # The name the spans carry. Empty: lanterna-rubra.
+  serviceName: ""
+  # More to say of every span: deployment.environment=production,team=platform
+  resourceAttributes: ""
 
 # -- For every pod.
 podAnnotations: {}

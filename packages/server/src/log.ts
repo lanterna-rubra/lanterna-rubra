@@ -1,5 +1,7 @@
 import { type Mask, redactValue } from "@lanterna-rubra/core";
 
+import { activeContext } from "./telemetry/trace.ts";
+
 export type LogLevel = "debug" | "info" | "warn" | "error";
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
@@ -22,7 +24,8 @@ export interface LoggerOptions {
 
 /**
  * Structured logs: one JSON object per line, with whatever identifies the work — run, job,
- * repository, recipe — as fields. Everything passes through the redactor before it is written.
+ * repository, recipe — as fields, and the trace and span it was written within, where there is
+ * one. Everything passes through the redactor before it is written.
  */
 export function createLogger(options: LoggerOptions = {}): Logger {
   const threshold = ORDER[options.level ?? "info"];
@@ -32,7 +35,10 @@ export function createLogger(options: LoggerOptions = {}): Logger {
     if (ORDER[level] < threshold) return;
     let line: string;
     try {
-      line = JSON.stringify(redactValue({ time: new Date().toISOString(), level, message, ...base, ...fields }, options.mask));
+      // A line written within a span names it: a trace leads to its lines, and a line to its trace.
+      const span = activeContext();
+      const within = span ? { trace: span.traceId, span: span.spanId } : undefined;
+      line = JSON.stringify(redactValue({ time: new Date().toISOString(), level, message, ...base, ...within, ...fields }, options.mask));
     } catch {
       line = JSON.stringify({ time: new Date().toISOString(), level, message: String(message) });
     }

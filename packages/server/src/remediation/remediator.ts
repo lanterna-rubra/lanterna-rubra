@@ -33,6 +33,7 @@ import type { Selectable } from "kysely";
 
 import { type PlanCatalog, planCatalog, repoInfoFromRow } from "../catalog/plan.ts";
 import type { ConnectionRef, CoreDeps, ProviderKit } from "../deps.ts";
+import { OFF, type Span, type SpanContext, stageContext, type Telemetry } from "../telemetry/index.ts";
 import { branchFor, commitHash, commitMessage, fixBasis, pullRequestText, readFooter, whyNotFixable, WORKFLOWS } from "./fixes.ts";
 
 export interface RemediatorDeps extends CoreDeps {
@@ -109,6 +110,7 @@ export class Remediator {
   private lost = false;
   private loop: Promise<void> | undefined;
   private accessCheckedAt = 0;
+  private readonly telemetry: Telemetry;
   /** Pull requests this remediator opened or moved, for tests and logs. */
   delivered = 0;
 
@@ -121,6 +123,31 @@ export class Remediator {
     this.leaseMs = options.leaseMs ?? 30_000;
     this.holdMs = options.holdMs ?? 120_000;
     this.now = options.now ?? (() => new Date());
+    this.telemetry = deps.telemetry ?? OFF;
+  }
+
+  private lead(leading: boolean): boolean {
+    this.telemetry.metrics.remediatorLeader.set({}, leading ? 1 : 0);
+    return leading;
+  }
+
+  /** The `remediate` stage of a run, as the span to put this remediator's work for that run under. */
+  private async under(runId: number | null): Promise<SpanContext | undefined> {
+    if (!this.telemetry.tracer.enabled || runId === null) return undefined;
+    const run = await this.deps.db.selectFrom("run").select("trace").where("id", "=", runId).executeTakeFirst();
+    return run ? stageContext(run, "remediate") : undefined;
+  }
+
+  /** A span around a piece of work for a run. Without a run that is traced, the work is done all the same. */
+  private async traced<T>(
+    name: string,
+    runId: number | null,
+    attributes: Record<string, string | number | null>,
+    body: (span: Span) => Promise<T>,
+  ): Promise<T> {
+    const parent = await this.under(runId).catch(() => undefined);
+    if (!parent) return body(this.telemetry.tracer.none);
+    return this.telemetry.tracer.span(name, { parent, attributes }, body);
   }
 
   start(): void {
@@ -143,6 +170,7 @@ export class Remediator {
     this.stopping = true;
     await this.loop;
     await releaseLease(this.deps.db, REMEDIATOR_LEASE, this.id).catch(() => {});
+    this.lead(false);
   }
 
   /** Disappear without a word, as a killed process does. For tests. */
@@ -156,14 +184,14 @@ export class Remediator {
   async tick(): Promise<"standby" | "idle" | "worked"> {
     const { db } = this.deps;
     if (this.killed) return "standby";
-    if (!(await acquireLease(db, REMEDIATOR_LEASE, this.id, this.leaseMs))) return "standby";
+    if (!this.lead(await acquireLease(db, REMEDIATOR_LEASE, this.id, this.leaseMs))) return "standby";
     this.lost = false;
     const keeper = setInterval(
       () => {
         if (this.killed) return;
         acquireLease(db, REMEDIATOR_LEASE, this.id, this.leaseMs)
           .then((leading) => {
-            if (!leading) this.lost = true;
+            if (!this.lead(leading)) this.lost = true;
           })
           .catch(() => {});
       },
@@ -181,7 +209,12 @@ export class Remediator {
       while (this.leading()) {
         const attempt = await claimDelivery(db, this.holdMs);
         if (!attempt) break;
-        await this.deliver(attempt);
+        await this.traced(
+          "fix deliver",
+          attempt.run_id,
+          { "lr.run.id": attempt.run_id, "lr.fix.id": attempt.id, "lr.recipe": attempt.recipe_id, "lr.connection": attempt.connection_id },
+          (span) => this.deliver(attempt, span),
+        );
         worked = true;
       }
       return worked ? "worked" : "idle";
@@ -299,12 +332,23 @@ export class Remediator {
    * at what is there before it does anything, so that a delivery interrupted anywhere is
    * finished by doing it again — and one already made costs no write request at all.
    */
-  private async deliver(attempt: FixAttemptRow): Promise<void> {
+  private async deliver(attempt: FixAttemptRow, span: Span): Promise<void> {
     const { db } = this.deps;
+    const { metrics } = this.telemetry;
     const log = this.deps.log.child({ remediator: this.id, fix: attempt.id, recipe: attempt.recipe_id });
+    const said = (outcome: string) => {
+      metrics.deliveries.inc({ outcome });
+      span.set({ "lr.delivery.outcome": outcome });
+    };
     const end = async (state: "failed" | "not_needed" | "dry_run" | "abandoned", reason: string) => {
       await changeFix(db, attempt.id, { from: "delivering", to: state, cause: `delivery ended: ${state}`, reason, at: this.now() });
+      said(state);
+      if (state === "failed") span.fail("the fix was not delivered");
       log.info("fix not delivered", { state, reason });
+    };
+    const postpone = (delayMs: number, why: string) => {
+      said("postponed");
+      return postponeDelivery(db, attempt.id, delayMs, why);
     };
     const { repository, connection } = await this.rows(attempt);
     if (!repository || !connection || repository.deleted_at !== null)
@@ -346,7 +390,7 @@ export class Remediator {
         );
     }
     const wait = this.roomToWrite(connection.id);
-    if (wait > 0) return postponeDelivery(db, attempt.id, wait, "Waiting for the provider's limit on requests that create content.");
+    if (wait > 0) return postpone(wait, "Waiting for the provider's limit on requests that create content.");
 
     const recipe = plan.byId.get(attempt.recipe_id);
     const text = pullRequestText({
@@ -477,20 +521,21 @@ export class Remediator {
         at,
       });
       this.delivered++;
+      said("open");
+      metrics.pullRequests.inc({ outcome: attempt.pr_number === null ? "opened" : "updated" });
       log.info("fix delivered", { repository: repository.full_name, pullRequest: pull.number, branch });
     } catch (error) {
       if (error instanceof Killed) throw error;
-      if (error instanceof Paused) return postponeDelivery(db, attempt.id, 5_000, `Waiting: ${error.message}.`);
+      if (error instanceof Paused) return postpone(5_000, `Waiting: ${error.message}.`);
       const message = (error as Error).message;
-      if (error instanceof RateLimitedError)
-        return postponeDelivery(db, attempt.id, Math.max(1_000, error.resetAt.getTime() - Date.now()), message);
+      if (error instanceof RateLimitedError) return postpone(Math.max(1_000, error.resetAt.getTime() - Date.now()), message);
       const more = attempt.delivery_attempts < (this.options.maxDeliveryAttempts ?? 8);
       // The branch is not as it was a moment ago: look again, soon — and not for ever.
-      if (error instanceof BranchMovedError && more) return postponeDelivery(db, attempt.id, 2_000, message);
+      if (error instanceof BranchMovedError && more) return postpone(2_000, message);
       const transient = !(error instanceof ProviderError) || error.transient;
       if (transient && more) {
         log.warn("delivery failed; it will be tried again", { attempt: attempt.delivery_attempts, error: message });
-        return postponeDelivery(db, attempt.id, Math.min(300_000, 2_000 * 2 ** (attempt.delivery_attempts - 1)), message);
+        return postpone(Math.min(300_000, 2_000 * 2 ** (attempt.delivery_attempts - 1)), message);
       }
       // For good. A branch this delivery made, with no pull request to show for it, is taken away again.
       if (created && writer && attempt.pr_number === null) {
@@ -509,7 +554,22 @@ export class Remediator {
     const { db, log } = this.deps;
     try {
       await this.refreshAccess(true);
-      const result = await this.reconcile(task);
+      const result = await this.traced(
+        "pull requests reconcile",
+        task.run_id,
+        { "lr.run.id": task.run_id, "lr.task.id": task.id },
+        async (span) => {
+          const found = await this.reconcile(task);
+          span.set({ "lr.pull_requests.checked": found.checked });
+          return found;
+        },
+      );
+      const { pullRequests } = this.telemetry.metrics;
+      pullRequests.inc({ outcome: "merged" }, result.merged);
+      pullRequests.inc({ outcome: "declined" }, result.declined);
+      pullRequests.inc({ outcome: "obsolete" }, result.obsolete);
+      pullRequests.inc({ outcome: "abandoned" }, result.abandoned);
+      pullRequests.inc({ outcome: "taken_over" }, result.takenOver);
       await finishRemediationTask(db, task.id, { result });
       log.info("pull requests reconciled", { task: task.id, ...result });
     } catch (error) {

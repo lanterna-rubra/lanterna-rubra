@@ -779,6 +779,10 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 | `LR_ISOLATION` | `all`, `worker` | `process` (default) or `sandbox` (§12.3). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn`, `error`. |
+| `LR_METRICS_PORT` | any | Serves metrics on this port (§9.5). Unset: no metrics. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` *(secret)* | any | The collector traces are sent to, and the headers it asks for (§9.5). Unset: no traces. |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | any | The name spans carry — default `lanterna-rubra` — and more to say of each. |
+| `LR_TRACE_JOB_RATIO` | `all`, `worker` | The share of jobs traced though nothing went wrong with them. Default `0.01`. |
 
 - A process checks all of its settings at start-up; when any is wrong it lists every problem
   and exits with code 2.
@@ -1655,7 +1659,7 @@ one per repository. The picture names neither the repository nor anything a reci
 badges off, every badge address answers "not found". The picture may be cached for five
 minutes.
 
-### 9.5 Health and logs
+### 9.5 Health, logs, metrics and traces
 
 - Every process answers `GET /healthz` (it is up) and `GET /readyz` (it can reach a database
   with a current schema). `lanterna-rubra healthcheck` asks the latter from inside a container.
@@ -1664,6 +1668,53 @@ minutes.
   `worker`, `connection`.
 - Tokens and keys are removed from everything that is logged or stored. A recipe's own output
   is kept with its evaluation record, not in the server's log.
+
+**Metrics.** They are off unless `LR_METRICS_PORT` is set. With it, a process serves
+`GET /metrics` on that port, in the Prometheus text format, and nothing else on it: the port
+is apart from the one that serves the API and the token broker, and asks for no token. With
+it unset no such port is opened and nothing is counted.
+
+- Names begin with `lr_`, are in seconds and bytes, and a counter ends in `_total`; the
+  process's own start time, memory and processor time go by the names every process uses for
+  them.
+- A process says what it did itself: a scheduler its runs and stages, a worker its jobs,
+  their steps, the evaluations of each recipe and the recipe processes it ended, a
+  remediator its deliveries and what became of pull requests, every process the requests it
+  answered and the requests it sent to the provider.
+- What is a fact of the installation — the jobs of the run in progress and how long the
+  oldest has waited, the stage in progress, when the last run of each kind ended and how many
+  repositories it evaluated and gave up, the workers that report, the provider's budgets, the
+  fixes by state, whether writing is paused, which connections can be written to, which
+  recipes had `auto` suspended — is read from the database when the page is asked for, at
+  most once in ten seconds, and said by the scheduler that leads and by no other process.
+- The labels are of a fixed list, none of which is a repository, a run, a job, a commit or a
+  person. The number of series does not grow with the estate.
+- The figures of a run agree with its health record: jobs that ended completed with the
+  repositories it evaluated, jobs given up with those it failed, evaluations by status and
+  errors by kind with the record's own.
+
+**Traces.** They are off unless `OTEL_EXPORTER_OTLP_ENDPOINT` names a collector. With it,
+every process sends spans there as OTLP over HTTP with a JSON body; with it unset nothing is
+traced and no connection is made.
+
+- A run is one trace: a span for the run, one for each stage, and under the stages the work
+  of every process that took part — a worker's job under `evaluate`, with its token, its
+  download and its evaluation; the generation of a fix, its delivery and the reconciliation
+  of pull requests under `remediate`; every request to the provider under whatever made it;
+  and the scheduler's answer to a worker's request for a token under that request, the
+  context carried over HTTP as W3C `traceparent`. A run that passes from one scheduler to
+  another stays one trace: the trace's context is stored with the run.
+- A job that failed, was put back for a failure or was tried again is always sent, whole. Of
+  the other jobs a share is, `LR_TRACE_JOB_RATIO`, by default one in a hundred. Runs, stages
+  and fixes are always sent.
+- A span names the run, job, fix, recipe, connection and repository it is about, and carries
+  durations, the kind and status of a provider request, and the kind of an error. It never
+  carries a token, the address or body of a request, file content or a recipe's output, and
+  what it does carry passes through the redaction of log lines.
+- Sending holds no work back: spans wait in a bounded queue and go in batches; a collector
+  that does not answer within five seconds, or refuses, is not tried again; what is not sent
+  is dropped and counted. A process that is asked to stop sends what it holds first.
+- Every log line written within a span carries its `trace` and `span`.
 
 ---
 
@@ -1902,7 +1953,7 @@ erDiagram
 | `repository` | The inventory: identity at the provider, head commit, attributes, normalized settings and their hash, scope and the reason for exclusion, owners, badge key, when first and last seen, when deleted. | Repositories | Always, also after deletion at the provider |
 | `catalog_version` | An immutable build of the control repo: commit, digest, configuration, validation issues, policies and exemptions, templates, engine version, whether it is a preview. | Commits of the control repo | Always |
 | `recipe`, `recipe_version`, `catalog_recipe` | The recipes ever seen; each distinct digest of each with its manifest and its bundle or document; which digest each catalog version contains, and where that recipe came from — for a package's, the package and its version. | Changes to recipes | Always |
-| `run` | Every run: kind, status, trigger, who asked, catalog version, stages with timings, health, clock, error. | Runs | Always |
+| `run` | Every run: kind, status, trigger, who asked, catalog version, stages with timings, health, clock, error, and — where traces are on — the context of its trace. | Runs | Always |
 | `job` | The queue: one row per repository a run evaluates, with status, attempts, lease, worker, error. | Repositories evaluated | Always; small |
 | `result_state` | The current result of every (repository, recipe) pair: raw and effective status, enforcement, weight, deciding policy, exemption, fingerprint, commit, recipe digest, message, evidence, error, since when. | Repositories × recipes. Updated in place. | While the pair is applied |
 | `result_transition` | One row for every change of effective status, with run, commit, digest and cause. | Changes of status | **Always**: past states are reconstructed from it |
@@ -1972,6 +2023,7 @@ never done twice.
 | Secrets leaking through results or logs | Everything a recipe returns or logs, and everything the server logs, is scanned for tokens and keys, which are removed before storing. The secrets handed to recipes are removed by their value, whatever they look like. |
 | A secret for recipes reaching a recipe that should not have it | A worker hands a value to the recipe whose manifest declares it and to no other, and only when asked; the recipe process starts with an empty environment. Between the recipes of one job, and at the `process` level, this holds against a recipe that is wrong and not against one that was made hostile (§17). |
 | A secret for recipes written into a repository | A fix whose change holds the value is refused; the title and the body of a pull request are masked. |
+| Metrics or traces carrying what should stay inside | Both are off until the operator switches them on, and traces go only to the address the operator names. Metrics carry counts, durations and the ids of recipes and connections — no repository, no person. Spans carry, besides, the names of repositories and the ids of runs, jobs and fixes; never a token, a request's address or body, file content or a recipe's output; and the redaction of log lines is applied to them. The metrics port asks for no token: who can reach it is the network's to decide. |
 
 ### 12.2 Credentials
 
@@ -2126,7 +2178,9 @@ all of the above, and differs in this:
 - Values that are missing, unknown or out of range are refused before anything is installed.
 - Optional: an Ingress in front of the API; network policies that let workers reach the
   scheduler, anyone the API and nobody the rest, without limiting what the pods may reach;
-  no remediator at all; the throwaway PostgreSQL.
+  no remediator at all; the throwaway PostgreSQL; metrics from every pod, with a Service
+  that has all of them behind it, a rule of the network policies for whoever collects them
+  and a ServiceMonitor where the Prometheus operator runs; traces to a collector.
 
 ### 13.2 Scaling
 
@@ -2249,6 +2303,10 @@ The guarantees in this document are held by automated tests that run on every ch
   handed — after which every row of every table and every log line is searched for the value;
 - the web UI in a real browser — every view, every state, keyboard, narrow screen, contrast —
   and a check that it calls nothing outside the OpenAPI document;
+- metrics read by a reader of the Prometheus text format that shares no code with what writes
+  it, and compared with the health record of the run they describe; the same series at ten
+  times the repositories; a run of a scheduler and two workers as separate processes received
+  by a stand-in collector as one trace; and a collector that is away, slow or refusing;
 - the samples of the user guides, executed;
 - the built executables and the container image, started and exercised.
 
@@ -2314,7 +2372,8 @@ without a long-lived token.
 ### 16.3 License and telemetry
 
 MIT. The product sends nothing to the project or to anyone else: its only outbound traffic is
-to the provider, to the control repo's package registry, and to hosts that recipes declare.
+to the provider, to the control repo's package registry, to hosts that recipes declare, and —
+where the operator names one — to the operator's own collector of traces (§9.5).
 
 ---
 
@@ -2444,6 +2503,11 @@ this version, not a defect.
   release was refused by the database while one inside was not. It ran with an App that does
   not exist, so no run got past reading the control repo. Not tried: its Ingress, an upgrade
   between two versions of the product, and the chart as a release publishes it.
+- Metrics have been read by the tests' own reader of the text format, and traces received by
+  a stand-in collector written for the tests. No Prometheus has scraped an installation, and
+  no OpenTelemetry Collector or tracing backend has received its spans; the chart's
+  ServiceMonitor and its rule for whoever collects metrics have been rendered and not
+  installed.
 - Recipes from packages have run through whole runs with a package placed beside a control repo
   that is a directory, and through a build that installs a package from the lockfile of a
   fetched control repo — a package that is a directory of that control repo. The authoring

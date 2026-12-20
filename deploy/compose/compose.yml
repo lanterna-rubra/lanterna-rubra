@@ -47,6 +47,11 @@ services:
       LR_SIGNIN_USERS: ${LR_SIGNIN_USERS:-}
       LR_BADGES: ${LR_BADGES:-false}
       LR_ISOLATION: ${LR_ISOLATION:-process}
+      # Metrics and traces; all empty leaves both off (docs/operations.md).
+      LR_METRICS_PORT: ${LR_METRICS_PORT:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      LR_TRACE_JOB_RATIO: ${LR_TRACE_JOB_RATIO:-}
     secrets:
       - github_private_key
     ports:

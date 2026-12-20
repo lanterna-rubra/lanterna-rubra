@@ -90,15 +90,17 @@ test("the server names a provider in one place only", () => {
 });
 
 test("inside the server, a folder imports the folders below it and never the ones above", () => {
-  // The server's source by subject. `catalog` knows none of the others; a run and the
+  // The server's source by subject. `telemetry` — what measures and traces — knows none of
+  // the others, and all of them may use it. `catalog` knows none of the rest; a run and the
   // remediator build on it; evaluation — the worker and the recipe process — and the API are
   // on top, and do not know each other. What starts the process, at the root, wires them.
   const MAY: Record<string, string[]> = {
-    catalog: [],
-    remediation: ["catalog"],
-    run: ["catalog", "remediation"],
-    evaluation: ["catalog", "remediation", "run"],
-    api: ["catalog", "remediation", "run"],
+    telemetry: [],
+    catalog: ["telemetry"],
+    remediation: ["telemetry", "catalog"],
+    run: ["telemetry", "catalog", "remediation"],
+    evaluation: ["telemetry", "catalog", "remediation", "run"],
+    api: ["telemetry", "catalog", "remediation", "run"],
   };
   // What every folder may use of the root: types of the wiring, the logger, the version.
   const SHARED = ["deps.ts", "log.ts", "version.ts"];

@@ -1,5 +1,5 @@
 import { secretMask } from "@lanterna-rubra/core";
-import { migrate, openDatabase, pendingMigrations } from "@lanterna-rubra/store";
+import { migrate, openDatabase, pendingMigrations, poolStats } from "@lanterna-rubra/store";
 
 import { type ApiToken, createApp } from "./api/app.ts";
 import type { SignInSettings } from "./api/auth.ts";
@@ -8,18 +8,23 @@ import { embeddedUi } from "./api/ui-embedded.ts";
 import type { ProviderKit } from "./deps.ts";
 import { closeToOthers } from "./evaluation/confine.ts";
 import { Worker, type WorkerOptions } from "./evaluation/worker.ts";
+import { collectInstallation } from "./installation-metrics.ts";
 import { createLogger, type Logger } from "./log.ts";
 import { Remediator, type RemediatorOptions } from "./remediation/remediator.ts";
 import { backfillHistory } from "./run/backfill.ts";
 import { httpBroker, localBroker, Pacer } from "./run/broker.ts";
 import { Scheduler, type SchedulerOptions } from "./run/scheduler.ts";
 import { readSettings, type Role, ROLES, type ServerSettings, SettingsError } from "./settings.ts";
+import { createTelemetry, serveMetrics, type Telemetry } from "./telemetry/index.ts";
 import { ENGINE_VERSION } from "./version.ts";
-import { controlSourceFor, githubKit, rateLimitReporter, signInProvidersFor } from "./wiring.ts";
+import { controlSourceFor, githubKit, providerObserver, rateLimitReporter, signInProvidersFor } from "./wiring.ts";
 
 export interface RunningServer {
   /** Where the process listens, e.g. `http://127.0.0.1:8080`. */
   url: string;
+  /** Where its metrics are served, when they are: `http://127.0.0.1:9464/metrics`. */
+  metricsUrl?: string;
+  telemetry: Telemetry;
   scheduler?: Scheduler;
   worker?: Worker;
   remediator?: Remediator;
@@ -32,6 +37,8 @@ export interface StartOptions {
   scheduler?: SchedulerOptions;
   worker?: Partial<WorkerOptions>;
   remediator?: RemediatorOptions;
+  /** Measure and trace with this, instead of what the settings ask for. For tests. */
+  telemetry?: Telemetry;
 }
 
 /** Start the components of a role in this process. */
@@ -50,6 +57,27 @@ export async function startServer(settings: ServerSettings, options: StartOption
     applicationName: `lanterna-rubra-${settings.role}`,
   });
   const closers: Array<() => Promise<void>> = [() => db.destroy()];
+  // Off unless asked for: without a port nothing is counted, without a collector nothing is traced.
+  const telemetry =
+    options.telemetry ??
+    createTelemetry({
+      metrics: settings.metricsPort !== undefined,
+      ...(settings.tracing ? { tracing: settings.tracing } : {}),
+      role: settings.role,
+      version: ENGINE_VERSION,
+      ...(works ? { isolation: settings.isolation } : {}),
+      mask: secretMask(Object.values(settings.recipeSecrets)),
+      onExportFailure: (message) => log.warn("spans could not be exported; they are dropped", { error: message }),
+    });
+  // Stopped after every component: what they did while they stopped is still sent.
+  closers.push(() => telemetry.stop());
+  telemetry.registry.onCollect(() => {
+    const pool = poolStats(db);
+    if (!pool) return;
+    telemetry.metrics.databaseConnections.set({ state: "in_use" }, pool.inUse);
+    telemetry.metrics.databaseConnections.set({ state: "idle" }, pool.idle);
+    telemetry.metrics.databaseConnections.set({ state: "waiting" }, pool.waiting);
+  });
   const close = async () => {
     for (const closer of closers.reverse()) await closer().catch(() => {});
   };
@@ -75,15 +103,21 @@ export async function startServer(settings: ServerSettings, options: StartOption
       ...(schedules && settings.github ? { credentials: settings.github } : {}),
       ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }),
       onRateLimit: rateLimitReporter(db),
+      observe: providerObserver(telemetry),
     });
-    const core = { db, log, workDir: settings.workDir };
+    const core = { db, log, workDir: settings.workDir, telemetry };
     const pacer = new Pacer(settings.providerPointsPerMinute);
 
     let scheduler: Scheduler | undefined;
     if (schedules) {
-      scheduler = new Scheduler({ ...core, kit, control: controlSourceFor(settings) }, options.scheduler);
+      scheduler = new Scheduler(
+        { ...core, kit, control: controlSourceFor(settings, undefined, providerObserver(telemetry)) },
+        options.scheduler,
+      );
       const started = scheduler;
       closers.push(() => started.stop());
+      // What is a fact of the installation is served by the scheduler that leads, and by no other process.
+      collectInstallation(telemetry, db, () => started.leading);
     }
 
     // The one component that writes to the provider, with credentials nothing else is handed:
@@ -95,6 +129,7 @@ export async function startServer(settings: ServerSettings, options: StartOption
         ...(credentials ? { credentials } : {}),
         ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }),
         onRateLimit: rateLimitReporter(db),
+        observe: providerObserver(telemetry),
       });
       remediator = new Remediator(
         { ...core, kit: writeKit },
@@ -130,6 +165,7 @@ export async function startServer(settings: ServerSettings, options: StartOption
     const app = createApp({
       db,
       log,
+      telemetry,
       ...(serves ? { api: { tokens, signIn, badges: settings.badges }, ui: embeddedUi } : {}),
       ...(schedules && settings.role !== "all" && settings.internalToken !== undefined
         ? { broker: { kit, internalToken: settings.internalToken, pacer } }
@@ -137,6 +173,14 @@ export async function startServer(settings: ServerSettings, options: StartOption
     });
     const http = app.serve({ hostname: settings.host, port: settings.port });
     closers.push(async () => void (await http.stop(true)));
+    let metricsUrl: string | undefined;
+    if (settings.metricsPort !== undefined) {
+      const metrics = serveMetrics(telemetry, { hostname: settings.host, port: settings.metricsPort }, (error) =>
+        log.warn("a part of the metrics page could not be read", { error: error.message }),
+      );
+      closers.push(async () => void (await metrics.stop(true)));
+      metricsUrl = `http://${settings.host === "0.0.0.0" ? "127.0.0.1" : settings.host}:${metrics.port}/metrics`;
+    }
 
     scheduler?.start();
     remediator?.start();
@@ -144,9 +188,17 @@ export async function startServer(settings: ServerSettings, options: StartOption
     if (serves && embeddedUi["index.html"] === undefined) {
       log.warn("this build carries no web UI; the API is served without it (bun run build:ui, then start again)");
     }
-    log.info("server started", { version: ENGINE_VERSION, url, isolation: works ? settings.isolation : undefined });
+    log.info("server started", {
+      version: ENGINE_VERSION,
+      url,
+      isolation: works ? settings.isolation : undefined,
+      metrics: metricsUrl,
+      traces: settings.tracing?.endpoint,
+    });
     return {
       url,
+      ...(metricsUrl === undefined ? {} : { metricsUrl }),
+      telemetry,
       ...(scheduler ? { scheduler } : {}),
       ...(worker ? { worker } : {}),
       ...(remediator ? { remediator } : {}),

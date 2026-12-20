@@ -160,8 +160,8 @@ export interface ResolvableRecipe {
 export const IMPLICIT_POLICY = "(every recipe)";
 
 /**
- * The policy of a control repo that has no policies: every recipe of the standard catalog and
- * of the control repo's own, enforced, on every repository, with default parameters. The
+ * The policy of a control repo that has no policies: every recipe of the control repo's own,
+ * enforced, on every repository, with default parameters. The
  * recipes of a package are not among them — give this the ids that are (`implicitlyApplied`):
  * naming a package must not by itself change what is evaluated.
  */

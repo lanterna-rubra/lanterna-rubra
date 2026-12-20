@@ -5,7 +5,6 @@ import { join } from "node:path";
 import {
   calendarDay,
   canCarryForward,
-  chainTemplates,
   changeSetDiff,
   changeSetHash,
   type ContentSource,
@@ -27,6 +26,7 @@ import {
   runInSandbox,
   type SandboxJob,
   type SandboxProcess,
+  type SandboxRecipeSpec,
   type SandboxRunResult,
   secretMask,
   type Secrets,
@@ -37,7 +37,6 @@ import {
   verifyFix,
 } from "@lanterna-rubra/core";
 import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
-import { standardTemplates } from "@lanterna-rubra/standard-catalog";
 import {
   buryJob,
   claimFix,
@@ -74,6 +73,7 @@ import {
   govern,
   type PlanCatalog,
   planCatalog,
+  type PlanRecipe,
   repoInfoFromRow,
 } from "../catalog/plan.ts";
 import type { CoreDeps, ProviderKit, TokenBroker } from "../deps.ts";
@@ -122,7 +122,7 @@ interface LoadedCatalog {
   plan: PlanCatalog;
   config: Configuration;
   trusted: Map<string, TrustedRecipeInfo>;
-  /** What a fix renders: the control repo's templates, and behind them the standard ones. */
+  /** What a fix renders: the templates the catalog version was built with. */
   templates: TemplateSource;
 }
 
@@ -144,6 +144,16 @@ const ERROR_KINDS: ReadonlySet<string> = new Set<ErrorKind>([
   "provider",
   "infrastructure",
 ]);
+/**
+ * A stored recipe as the recipe process is given it. A catalog version built before 0.5 may
+ * hold recipes of the standard catalog the product shipped then: they have no source, the
+ * recipe process says so of each, and the next build of the catalog leaves them out.
+ */
+function sandboxSpec(recipe: PlanRecipe): SandboxRecipeSpec {
+  const kind = recipe.stored.kind === "yaml" ? "yaml" : "code";
+  return recipe.stored.source === undefined ? { id: recipe.id, kind } : { id: recipe.id, kind, source: recipe.stored.source };
+}
+
 const errorKind = (kind: string | undefined): string => (kind !== undefined && ERROR_KINDS.has(kind) ? kind : "exception");
 
 /** Errors a recipe is responsible for. Only these count toward its circuit breaker. */
@@ -450,7 +460,7 @@ export class Worker {
           if (recipe.manifest.docsUrl !== undefined) info.docsUrl = recipe.manifest.docsUrl;
           trusted.set(recipe.id, info);
         }
-        const templates = chainTemplates(mapTemplates(version.templates), mapTemplates({ ...standardTemplates }));
+        const templates = mapTemplates(version.templates);
         return { plan, config: configurationDocument.parse(version.config), trusted, templates };
       })();
       this.catalogs.set(id, loaded);
@@ -661,11 +671,7 @@ export class Worker {
         const transports = new Map<string, ContextTransport>();
         const sandboxJob: SandboxJob = {
           repo,
-          recipes: evaluate.map((recipe) =>
-            recipe.stored.source === undefined
-              ? { id: recipe.id, kind: recipe.stored.kind }
-              : { id: recipe.id, kind: recipe.stored.kind, source: recipe.stored.source },
-          ),
+          recipes: evaluate.map(sandboxSpec),
           select: evaluate.map((recipe) => recipe.id),
           params: resolved.params,
           known: {},
@@ -1001,11 +1007,7 @@ export class Worker {
         const transports = new Map<string, ContextTransport>();
         const job: SandboxJob = {
           repo,
-          recipes: recipes.map((recipe) =>
-            recipe.stored.source === undefined
-              ? { id: recipe.id, kind: recipe.stored.kind }
-              : { id: recipe.id, kind: recipe.stored.kind, source: recipe.stored.source },
-          ),
+          recipes: recipes.map(sandboxSpec),
           // Verifying asks about the recipe and everything it is built on: a fix may not break either.
           select: fix ? [recipeId] : recipes.map((recipe) => recipe.id),
           params: resolved.params,

@@ -126,7 +126,7 @@ keep write credentials separate from the web UI and recipe workers.
 
 ## Contributing
 
-We welcome [new recipes for the standard catalog](docs/contributing-recipes.md), bug reports
+We welcome [new recipes for the community library](https://github.com/lanterna-rubra/recipes), bug reports
 with a failing fixture, and feedback on writing and testing recipes.
 See the [contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
 

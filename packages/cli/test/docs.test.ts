@@ -9,7 +9,7 @@
  *   command really emits.
  * - A `ts` or `yaml` block that is none of these fails the test: samples nobody runs go stale.
  * - In the guide to policies, the files shown are a set of policies and exemptions that is valid
- *   against the standard catalog, resolves for a repository the way the guide's table says, and
+ *   against the recipes a new control repo starts with, resolves for a repository the way the guide's table says, and
  *   every worked score is the score the engine computes for the rows of its table.
  * - In the server's guides, every `yaml` block is `lanterna-rubra.yml` or a part of it, and must
  *   be accepted by the configuration schema; the sample that shows the defaults must show the
@@ -21,9 +21,17 @@ import { join, resolve } from "node:path";
 
 import { formatScore, type RepoInfo, resolvePolicies, type ScoredResult, scoreRepository } from "@lanterna-rubra/core";
 import { compileRecipe, loadGovernance, parseConfiguration } from "@lanterna-rubra/declarative";
-import { standardRecipes } from "@lanterna-rubra/standard-catalog";
 
-import { controlRepo, lr, tempDir, write } from "./helpers.ts";
+import { STARTER_PACKAGES } from "../src/scaffold.ts";
+import {
+  controlRepoWithStarterPackages,
+  controlRepoWithTestRecipes,
+  COUNTERPARTS,
+  libraryStandIns,
+  lr,
+  tempDir,
+  write,
+} from "./helpers.ts";
 
 const DOCS = resolve(import.meta.dir, "../../../docs");
 
@@ -87,7 +95,8 @@ for (const name of ["getting-started.md", "reference.md"]) {
     });
 
     test("the files it shows form a control repo that validates, and whose tests pass", async () => {
-      const root = controlRepo(Object.fromEntries(files.map((block) => [block.title as string, block.code])));
+      // As after `lr init` and `bun install`: the packages a control repo starts with are there.
+      const root = controlRepoWithStarterPackages(Object.fromEntries(files.map((block) => [block.title as string, block.code])));
       const validate = await lr(["validate"], root);
       expect(validate.stderr).toBe("");
       expect(validate.code).toBe(0);
@@ -105,12 +114,14 @@ for (const name of ["getting-started.md", "reference.md"]) {
           block.title === "params.yml" ? "--params" : "--context",
           join(root, block.title as string),
         ]);
-        const run = await lr(["run", "--repo", repo, "--format", "json", ...args], root);
+        // Every recipe of the catalog, the packages' included: those that read settings are
+        // evaluated on what context.yml supplies, and none is skipped.
+        const run = await lr(["run", "--repo", repo, "--format", "json", "--all-recipes", ...args], root);
         expect(run.code).not.toBe(3);
         const status = Object.fromEntries(
           run.json().results.map((result: { recipeId: string; status: string }) => [result.recipeId, result.status]),
         );
-        expect(status).toMatchObject({ "readme-has-sections": "pass", "codeowners-members-valid": "pass" });
+        expect(status).toMatchObject({ "readme-has-sections": "pass", "settings-default-branch-protected": "pass" });
         expect(run.json().skipped).toEqual([]);
       }
     });
@@ -120,12 +131,17 @@ for (const name of ["getting-started.md", "reference.md"]) {
       const documented = (command: string) => samples.find((sample) => sample.command === command);
       if (!documented("run")) return;
 
-      const root = controlRepo({
-        "recipes/a.yml": `${HEADER}  check:\n    fileExists: A\n  fix:\n    createFile: { path: A, content: a }\n`.replace(
-          "id: sample",
-          "id: a",
-        ),
-      });
+      // With the tests' package of recipes: some of its recipes need what a checkout lacks,
+      // so the output has skipped recipes to compare with the documented ones.
+      const root = controlRepoWithTestRecipes(
+        {
+          "recipes/a.yml": `${HEADER}  check:\n    fileExists: A\n  fix:\n    createFile: { path: A, content: a }\n`.replace(
+            "id: sample",
+            "id: a",
+          ),
+        },
+        ["a"],
+      );
       const repo = tempDir("lr-repo-");
       write(repo, { "README.md": "# r" });
       Bun.spawnSync(["git", "init", "-q", "-b", "main"], { cwd: repo });
@@ -209,7 +225,7 @@ describe("docs/policies.md", () => {
   const load = () => {
     const root = tempDir("lr-policies-");
     write(root, Object.fromEntries(all.filter((block) => block.title !== undefined).map((block) => [block.title as string, block.code])));
-    return loadGovernance(root, { recipes: standardRecipes, maxExemptionDays: 180, today: TODAY });
+    return loadGovernance(root, { recipes: libraryStandIns, maxExemptionDays: 180, today: TODAY });
   };
 
   test("every yaml sample is a policy or an exemption file", () => {
@@ -217,7 +233,7 @@ describe("docs/policies.md", () => {
     expect(others.map((block) => `line ${block.line}`)).toEqual([]);
   });
 
-  test("the files it shows are valid against the standard catalog", async () => {
+  test("the files it shows are valid against the recipes a new control repo starts with", async () => {
     const governance = await load();
     expect(governance.issues).toEqual([]);
     expect(governance.policies.map((policy) => policy.name).sort()).toEqual(["baseline", "services"]);
@@ -237,26 +253,32 @@ describe("docs/policies.md", () => {
         languages: [],
         attributes: {},
       }) as unknown as RepoInfo;
-    const service = resolvePolicies(policies, repo(["service"]), standardRecipes);
+    const service = resolvePolicies(policies, repo(["service"]), libraryStandIns);
     const row = (id: string) => {
       const applied = service.applied.get(id);
       return [applied?.policy, applied?.enforcement, applied?.weight, applied?.params];
     };
     expect(service.matched).toEqual(["baseline", "services"]);
-    for (const id of ["readme-exists", "gitignore-exists", "ci-workflow-exists", "codeowners-exists", "codeowners-syntax-valid"])
+    for (const id of [
+      "docs-readme-exists",
+      "contents-gitignore-exists",
+      "contents-ci-pipeline-exists",
+      "ownership-codeowners-exists",
+      "ownership-codeowners-syntax-valid",
+    ])
       expect(row(id)).toEqual(["baseline", "enforced", undefined, undefined]);
-    expect(row("security-policy-exists")).toEqual(["services", "enforced", 10, undefined]);
-    expect(row("license-exists")).toEqual(["services", "advisory", undefined, undefined]);
-    expect(row("no-large-binaries")).toEqual(["services", "enforced", undefined, { maxSizeMb: 1 }]);
+    expect(row("docs-security-policy-exists")).toEqual(["services", "enforced", 10, undefined]);
+    expect(row("docs-license-exists")).toEqual(["services", "advisory", undefined, undefined]);
+    expect(row("contents-no-large-files")).toEqual(["services", "enforced", undefined, { maxSizeMb: 1 }]);
 
-    const other = resolvePolicies(policies, repo(["library"]), standardRecipes);
+    const other = resolvePolicies(policies, repo(["library"]), libraryStandIns);
     expect(other.matched).toEqual(["baseline"]);
     expect(other.applied.size).toBe(7);
     expect([...other.applied.values()].every((applied) => applied.enforcement === "enforced" && applied.params === undefined)).toBe(true);
-    expect(other.applied.has("security-policy-exists")).toBe(false);
+    expect(other.applied.has("docs-security-policy-exists")).toBe(false);
     // The exclusion wins over the attributes.
     const sandbox = { ...repo(["service"]), name: "sandbox-1", fullName: "acme/sandbox-1" } as RepoInfo;
-    expect(resolvePolicies(policies, sandbox, standardRecipes).matched).toEqual(["baseline"]);
+    expect(resolvePolicies(policies, sandbox, libraryStandIns).matched).toEqual(["baseline"]);
   });
 
   test("every worked score is what the engine computes for its table", () => {
@@ -274,7 +296,7 @@ describe("docs/policies.md", () => {
       for (const [, recipe, severity, enforcement, weight, status, passedCell, failedCell] of rows) {
         // The severity the guide gives a recipe is the one the recipe has.
         const id = (recipe as string).replaceAll("`", "");
-        expect(`${id}: ${standardRecipes.find((candidate) => candidate.id === id)?.severity}`).toBe(`${id}: ${severity}`);
+        expect(`${id}: ${libraryStandIns.find((candidate) => candidate.id === id)?.severity}`).toBe(`${id}: ${severity}`);
         const result = { status, enforcement, severity } as ScoredResult;
         if (weight) result.weight = Number(weight);
         results.push(result);
@@ -287,5 +309,20 @@ describe("docs/policies.md", () => {
       expect([computed.passedWeight, computed.failedWeight]).toEqual([passed, failed]);
       expect(markdown).toContain(`100 × ${passed} ÷ (${passed} + ${failed}) = **${score}**, grade **${grade}**`);
     }
+  });
+});
+
+describe("docs/upgrading.md", () => {
+  test("the table of old and new ids names every recipe the product carried, and the package lr init starts with", () => {
+    const rows = [
+      ...readFileSync(join(DOCS, "upgrading.md"), "utf8").matchAll(
+        /^\s*\| `([a-z-]+)` \| `([a-z-]+)` \| `(@lanterna-rubra\/recipes-[a-z]+)` \|$/gm,
+      ),
+    ];
+    expect(Object.fromEntries(rows.map(([, before, now]) => [before, now]))).toEqual({ ...COUNTERPARTS });
+    // Each new id is a recipe of the package the table gives it, as a new control repo names it.
+    for (const [, , now, name] of rows)
+      expect([now, STARTER_PACKAGES[name as string]?.recipes.includes(now as string)]).toEqual([now, true]);
+    expect(rows.length).toBe(Object.values(STARTER_PACKAGES).flatMap((item) => item.recipes).length);
   });
 });

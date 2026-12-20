@@ -3,7 +3,6 @@ import { join } from "node:path";
 
 import { calendarDay, type CatalogEntry, hashOf, loadCatalog, resolveCatalogPackages, sha256Hex } from "@lanterna-rubra/core";
 import { compileRecipe, type Configuration, ConfigurationError, loadGovernance, parseConfiguration } from "@lanterna-rubra/declarative";
-import { standardRecipes, standardTemplates } from "@lanterna-rubra/standard-catalog";
 import { findCatalogVersion, insertCatalogVersion, type RecipeManifestRecord, type StoredRecipe } from "@lanterna-rubra/store";
 
 import type { ControlSource, CoreDeps } from "../deps.ts";
@@ -159,10 +158,10 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
   } catch (error) {
     throw new CatalogBuildError([`The control repo (${source.describe()}) could not be resolved: ${(error as Error).message}`]);
   }
-  const standardKey = hashOf(standardRecipes.map((recipe) => recipe.id));
   // `format` changes when a build starts storing something it did not before: policies, in 2;
-  // the templates fixes render, in 3.
-  const key = { engine: ENGINE_VERSION, control: snapshot.key, standard: standardKey, format: 3 };
+  // the templates fixes render, in 3; in 4 it stopped storing recipes of the product's own, so
+  // that a catalog built with them is built again.
+  const key = { engine: ENGINE_VERSION, control: snapshot.key, format: 4 };
   const sourceKey = hashOf(options.preview ? { ...key, preview: true } : key);
   const result = (id: number, built: boolean): CatalogBuildResult =>
     snapshot.commit === undefined ? { id, built } : { id, built, commit: snapshot.commit };
@@ -211,9 +210,7 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
 
     const catalog = await loadCatalog({
       root,
-      standard: config.catalog.standard ? standardRecipes : [],
       packages: named.packages,
-      standardTemplates: Object.keys(standardTemplates),
       compileYaml: compileRecipe,
       cacheDir: join(scratch, "bundles"),
     });
@@ -265,9 +262,7 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
       catalogVersionId: id,
       commit: snapshot.commit,
       recipes: recipes.length,
-      policies: governance.hasPolicies
-        ? governance.policies.length
-        : "none: every recipe of the standard catalog and of the control repo is enforced everywhere",
+      policies: governance.hasPolicies ? governance.policies.length : "none: every recipe of the control repo's own is enforced everywhere",
       packages: named.packages.map((item) => `${item.name}@${item.version}`),
       exemptions: governance.exemptions.length,
       warnings: catalog.issues.length + governance.issues.length,

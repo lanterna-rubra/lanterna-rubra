@@ -11,12 +11,12 @@ import type { DependencyResult, InputKind, RepoInfo } from "../model/index.ts";
  */
 export const LINE_PREFIX = "@lr ";
 
-export type SandboxRecipeKind = "code" | "yaml" | "standard";
+export type SandboxRecipeKind = "code" | "yaml";
 
 export interface SandboxRecipeSpec {
   id: string;
   kind: SandboxRecipeKind;
-  /** The bundle of a code recipe or the document of a declarative one. Absent for standard recipes. */
+  /** The bundle of a code recipe or the document of a declarative one. */
   source?: string;
 }
 

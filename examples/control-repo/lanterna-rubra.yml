@@ -8,3 +8,9 @@
 # recipes locally.
 apiVersion: lanterna-rubra/v1
 kind: Config
+
+# A package of recipes that joins the catalog: a dependency in package.json, at the version
+# the lockfile holds. recipes/codeowners-has-default-owner builds on one of its recipes.
+catalog:
+  packages:
+    - "@lanterna-rubra/recipes-ownership"

@@ -60,8 +60,9 @@ ${check}
 `;
 
 /**
- * The files of a control repo that exercises the whole catalog build: a configuration, two
- * declarative recipes, and a code recipe that needs a dependency installed from the lockfile.
+ * The files of a control repo that exercises the whole catalog build: a configuration, three
+ * declarative recipes — one of them with a fix — and a code recipe that needs a dependency
+ * installed from the lockfile.
  */
 export async function controlRepoFiles(config: string): Promise<FakeFiles> {
   const files: Record<string, string> = {
@@ -71,6 +72,11 @@ export async function controlRepoFiles(config: string): Promise<FakeFiles> {
     "vendor/owners-helper/index.js": `export function handles(text) { return [...text.matchAll(/@([A-Za-z0-9-]+)/g)].map((match) => match[1]); }\n`,
     "recipes/has-readme.yml": yaml("has-readme", "Repository has a README", "    fileExists: README.md"),
     "recipes/has-ci.yml": yaml("has-ci", "Repository has a CI workflow", '    fileExists: ".github/workflows/*.yml"'),
+    "recipes/gitignore-exists.yml": `${yaml("gitignore-exists", "Repository has a .gitignore", "    fileExists: .gitignore")}  fix:
+    title: Add a .gitignore
+    body: Files that are built or local do not belong in the history.
+    createFile: { path: .gitignore, content: ".DS_Store" }
+`,
     "recipes/codeowners-are-members/recipe.ts": `import { handles } from "owners-helper";
 export default {
   id: "codeowners-are-members",

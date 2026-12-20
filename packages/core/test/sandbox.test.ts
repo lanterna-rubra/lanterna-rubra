@@ -93,7 +93,8 @@ function sandboxOptions(overrides: Partial<Parameters<typeof runInSandbox>[0]> =
   );
   const job: SandboxJob = {
     repo,
-    recipes: available.map((r) => ({ id: r.id, kind: "standard" })),
+    // The test's own process stands in for the recipe process and finds each recipe by its id.
+    recipes: available.map((r) => ({ id: r.id, kind: "code" })),
     select: available.map((r) => r.id),
     params: {},
     known: {},

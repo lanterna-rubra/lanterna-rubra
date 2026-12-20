@@ -48,7 +48,11 @@ Commit `bun.lock`. A control repo with a `package.json` and no lockfile is refus
 must install the same dependencies. A control repo that has only declarative (YAML) recipes
 needs no `package.json` at all.
 
-Without any recipes of your own, the server evaluates the [standard catalog](../packages/standard-catalog).
+The server has no recipes of its own: it evaluates those of the control repo and of the
+[packages of recipes](configuration.md#recipes-from-packages) it names. A control repo made by
+`lr init` names four packages of the [community library](https://github.com/lanterna-rubra/recipes)
+and applies their recipes in `policies/baseline.yml`, so there is something to evaluate from
+the first run. The server installs them from the registry the lockfile points to.
 
 ## 2. Create the GitHub App
 

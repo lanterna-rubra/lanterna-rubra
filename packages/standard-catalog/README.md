@@ -1,6 +1,10 @@
 # @lanterna-rubra/standard-catalog
 
-The recipes that ship with Lanterna Rubra. The package is laid out like a control repo —
-`recipes/` and `templates/` — so every recipe here is also an example.
+Recipes that the engine's tests, the scale trials and the examples run with. The package is
+laid out as a package of recipes is — `recipes/` and `templates/` — and is private: it is no
+part of the product, and it is not published.
 
-To propose one, see [Contributing a standard recipe](../../docs/contributing-recipes.md).
+Until 0.5 these recipes shipped inside `lr` and the server. Recipes for use now live in
+packages of recipes, such as those of the
+[community library](https://github.com/lanterna-rubra/recipes), where each of these has a
+counterpart; [Upgrading](../../docs/upgrading.md) has the table.

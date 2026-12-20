@@ -2,7 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { codeRecipe, controlRepo, git, linkSdk, lr, tempDir, write, yamlRecipe } from "./helpers.ts";
+import {
+  codeRecipe,
+  controlRepo,
+  controlRepoWithTestRecipes,
+  git,
+  installStarterPackages,
+  linkSdk,
+  lr,
+  tempDir,
+  write,
+  yamlRecipe,
+} from "./helpers.ts";
 
 describe("skeleton", () => {
   test("--version, --help and per-command help", async () => {
@@ -84,13 +95,31 @@ describe("lr init", () => {
     ]) {
       expect(existsSync(join(root, file)), file).toBe(true);
     }
-    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies["@lanterna-rubra/sdk"]).toBeDefined();
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    expect(manifest.devDependencies["@lanterna-rubra/sdk"]).toBeDefined();
+    // `lr` ships no recipes: a new control repo starts with packages of the community library,
+    // as dependencies and as names in the configuration.
+    const starters = [
+      "@lanterna-rubra/recipes-contents",
+      "@lanterna-rubra/recipes-docs",
+      "@lanterna-rubra/recipes-ownership",
+      "@lanterna-rubra/recipes-settings",
+    ];
+    expect(Object.keys(manifest.dependencies)).toEqual(starters);
+    const configured = readFileSync(join(root, "lanterna-rubra.yml"), "utf8");
+    for (const name of starters) expect(configured).toContain(`    - "${name}"\n`);
 
     expect((await lr(["test"], root)).stderr).toContain("Run `bun install` there first");
+    // Before the packages are installed, the catalog says which are missing.
+    const early = await lr(["validate"], root);
+    expect(early.code).toBe(1);
+    expect(early.stderr).toContain('"@lanterna-rubra/recipes-docs" is not installed. Run "bun install" in the control repo.');
     linkSdk(root);
+    installStarterPackages(root);
     const validate = await lr(["validate"], root);
     expect(validate.stderr).toBe("");
     expect(validate.code).toBe(0);
+    expect(validate.stdout).toContain("14 from packages @lanterna-rubra/recipes-contents@0.1.0, ");
     const tests = await lr(["test"], root);
     expect(tests.stderr).toContain("2 pass");
     expect(tests.code).toBe(0);
@@ -136,13 +165,12 @@ describe("lr recipe new", () => {
     expect((await lr(["test", "nope"], root)).stderr).toContain("No recipe found at recipes/nope/");
   });
 
-  test("refuses an existing id, a standard id and a malformed id", async () => {
+  test("refuses an existing id and a malformed id", async () => {
     const root = controlRepo();
     expect((await lr(["recipe", "new", "mine", "--yaml"], root)).code).toBe(0);
     const again = await lr(["recipe", "new", "mine"], root);
     expect(again.code).toBe(3);
     expect(again.stderr).toContain('Recipe "mine" already exists (recipes/mine/recipe.yml)');
-    expect((await lr(["recipe", "new", "readme-exists"], root)).stderr).toContain("already a recipe in the standard catalog");
     expect((await lr(["recipe", "new", "Not_Kebab"], root)).stderr).toContain("use kebab-case");
   });
 
@@ -184,7 +212,7 @@ describe("lr run", () => {
     const root = statusRepo();
     const repo = tempDir("lr-repo-");
     write(repo, { "README.md": "# r" });
-    const result = await lr(["run", "--repo", repo, "--no-standard"], root);
+    const result = await lr(["run", "--repo", repo], root);
 
     expect(result.stdout).toMatch(/pass\s+a-pass\s+Recipe a-pass/);
     expect(result.stdout).toMatch(
@@ -203,14 +231,14 @@ describe("lr run", () => {
     const repo = tempDir("lr-repo-");
     write(repo, { "README.md": "# r" });
 
-    const blocked = await lr(["run", "--repo", repo, "--no-standard", "--recipe", "d-blocked", "--format", "json"], root);
+    const blocked = await lr(["run", "--repo", repo, "--recipe", "d-blocked", "--format", "json"], root);
     expect(blocked.code).toBe(1);
     expect(blocked.json().results.map((r: { recipeId: string; status: string }) => [r.recipeId, r.status])).toEqual([
       ["b-fail", "fail"],
       ["d-blocked", "blocked"],
     ]);
 
-    expect((await lr(["run", "--repo", repo, "--no-standard", "--recipe", "a-pass"], root)).code).toBe(0);
+    expect((await lr(["run", "--repo", repo, "--recipe", "a-pass"], root)).code).toBe(0);
     expect((await lr(["run", "--repo", repo, "--recipe", "nope"], root)).stderr).toContain('Unknown recipe "nope"');
   });
 
@@ -227,7 +255,7 @@ describe("lr run", () => {
     const repo = tempDir("lr-repo-");
     write(repo, { "README.md": "# r" });
     const status = async (args: string[]) => {
-      const result = await lr(["run", "--repo", repo, "--no-standard", "--format", "json", ...args], root);
+      const result = await lr(["run", "--repo", repo, "--format", "json", ...args], root);
       const json = result.json();
       return {
         ...Object.fromEntries(json.results.map((r: { recipeId: string; status: string }) => [r.recipeId, r.status])),
@@ -272,12 +300,12 @@ describe("lr run", () => {
       headSha: git(repo, "rev-parse", "HEAD").trim(),
     });
     expect(json.controlRepo).toBe(root);
-    // Skipped: the recipes that read settings or the organization, which a checkout does not carry.
-    expect(json.summary).toEqual({ pass: 3, fail: 6, error: 1, blocked: 2, not_applicable: 1, exempt: 0, skipped: 7 });
+    // Skipped: the recipe that reads settings, which a checkout does not carry.
+    expect(json.summary).toEqual({ pass: 1, fail: 1, error: 1, blocked: 1, not_applicable: 1, exempt: 0, skipped: 1 });
     // No policies in this control repo: every recipe is enforced, and the score says so.
     expect(json.policies).toEqual([]);
     expect(json.policyIssues).toEqual([]);
-    expect(json.score.enforced).toMatchObject({ pass: 3, fail: 6, error: 1, blocked: 2, not_applicable: 1 });
+    expect(json.score.enforced).toMatchObject({ pass: 1, fail: 1, error: 1, blocked: 1, not_applicable: 1 });
     expect(json.score.score).toBeCloseTo((100 * json.score.passedWeight) / (json.score.passedWeight + json.score.failedWeight), 10);
     const failed = json.results.find((r: { recipeId: string }) => r.recipeId === "b-fail");
     expect(Object.keys(failed).sort()).toEqual(
@@ -316,14 +344,25 @@ describe("lr run", () => {
     expect(json.results.find((r: { recipeId: string }) => r.recipeId === "e-error").error).toMatchObject({ kind: "exception" });
   });
 
-  test("without a control repo the standard catalog runs; a local recipe replaces the standard one with its id", async () => {
+  test("without a control repo or a package there is nothing to run with, and lr says how to get one", async () => {
     const repo = tempDir("lr-repo-");
     write(repo, { "docs/README.md": "# r" });
-    const standard = await lr(["run", "--repo", repo, "--recipe", "readme-exists"], repo);
-    expect(standard.stdout).toContain("standard catalog only");
-    expect(standard.code).toBe(1);
+    const bare = await lr(["run", "--repo", repo], repo);
+    expect(bare.code).toBe(3);
+    expect(bare.stderr).toContain("No recipes to evaluate with: run lr inside a control repo or a package of recipes");
+    expect(bare.stderr).toContain("`lr init` creates a control repo.");
+    expect(bare.stdout).toBe("");
+  });
 
-    const root = controlRepo({ "recipes/readme-exists.yml": yamlRecipe("readme-exists", "  check:\n    fileExists: docs/README.md") });
+  test("a recipe of the control repo replaces a package's recipe of the same id", async () => {
+    const repo = tempDir("lr-repo-");
+    write(repo, { "docs/README.md": "# r" });
+    const packaged = await lr(["run", "--repo", repo, "--recipe", "readme-exists"], controlRepoWithTestRecipes());
+    expect(packaged.code).toBe(1);
+
+    const root = controlRepoWithTestRecipes({
+      "recipes/readme-exists.yml": yamlRecipe("readme-exists", "  check:\n    fileExists: docs/README.md"),
+    });
     const local = await lr(["run", "--repo", repo, "--recipe", "readme-exists"], root);
     expect(local.stdout).toContain("Recipe readme-exists");
     expect(local.code).toBe(0);
@@ -336,7 +375,7 @@ describe("lr run", () => {
     });
     const repo = tempDir("lr-repo-");
     write(repo, { "README.md": "# r" });
-    const result = await lr(["run", "--repo", repo, "--no-standard"], root);
+    const result = await lr(["run", "--repo", repo], root);
     expect(result.stderr).toMatch(/catalog error\s+recipes\/bad\.yml/);
     expect(result.stdout).toMatch(/pass\s+good/);
     expect(result.code).toBe(2);
@@ -371,7 +410,7 @@ describe("lr run and secrets", () => {
 
   test("a recipe whose secret is not set is skipped, and the variable to set is named", async () => {
     const { root, repo } = setup();
-    const run = await lr(["run", "--repo", repo, "--no-standard", "--recipe", "uses-token"], root, { LR_SECRET_SERVICE_TOKEN: undefined });
+    const run = await lr(["run", "--repo", repo, "--recipe", "uses-token"], root, { LR_SECRET_SERVICE_TOKEN: undefined });
     expect(run.stdout).toContain("Skipped — needs a secret that is not set here:");
     expect(run.stdout).toMatch(/skipped\s+uses-token\s+needs the secret SERVICE_TOKEN \(set LR_SECRET_SERVICE_TOKEN\)/);
     expect(run.code).toBe(0);
@@ -384,10 +423,10 @@ describe("lr run and secrets", () => {
   test("the value is read from the environment, handed to the recipe that declares it, and printed nowhere", async () => {
     const { root, repo } = setup();
     const env = { LR_SECRET_SERVICE_TOKEN: VALUE };
-    const run = await lr(["run", "--repo", repo, "--no-standard"], root, env);
+    const run = await lr(["run", "--repo", repo], root, env);
     expect(run.stdout).toMatch(/FAIL\s+uses-token\s+Recipe uses-token\n\s+The service refused \[REDACTED\]\n\s+sent \[REDACTED\]/);
     expect(run.stdout).toMatch(/ERROR\s+asks-undeclared[\s\S]*was asked for, and the recipe declares no secrets/);
-    const json = await lr(["run", "--repo", repo, "--no-standard", "--format", "json"], root, env);
+    const json = await lr(["run", "--repo", repo, "--format", "json"], root, env);
     expect(`${run.stdout}${run.stderr}${json.stdout}${json.stderr}`).not.toContain(VALUE);
 
     // A fix that would write the value into the repository is refused.
@@ -399,7 +438,7 @@ describe("lr run and secrets", () => {
 
   test("a variable that names no secret is a usage error", async () => {
     const { root, repo } = setup();
-    const run = await lr(["run", "--repo", repo, "--no-standard"], root, { "LR_SECRET_not-a-name": "x" });
+    const run = await lr(["run", "--repo", repo], root, { "LR_SECRET_not-a-name": "x" });
     expect(run.code).toBe(3);
     expect(run.stderr).toContain("LR_SECRET_not-a-name: the name of a secret must be");
   });
@@ -409,6 +448,7 @@ describe("lr fix", () => {
   const setup = () => {
     const root = statusRepo();
     write(root, {
+      "recipes/d-nofix.yml": yamlRecipe("d-nofix", "  check:\n    fileExists: LICENSE"),
       "recipes/h-wrong-fix.yml": yamlRecipe(
         "h-wrong-fix",
         "  check:\n    fileExists: WANTED.md\n  fix:\n    createFile: { path: OTHER.md, content: oops }",
@@ -433,7 +473,7 @@ describe("lr fix", () => {
     expect(applied.code).toBe(0);
     expect(applied.stdout).toContain(`Applied to ${repo}: create MISSING.md`);
     expect(readFileSync(join(repo, "MISSING.md"), "utf8")).toBe("here");
-    expect((await lr(["run", "--repo", repo, "--no-standard", "--recipe", "b-fail"], root)).code).toBe(0);
+    expect((await lr(["run", "--repo", repo, "--recipe", "b-fail"], root)).code).toBe(0);
 
     const again = await lr(["fix", "--repo", repo, "--recipe", "b-fail", "--apply"], root);
     expect(again.stdout).toBe('Nothing to fix: "b-fail" reports pass.');
@@ -443,7 +483,7 @@ describe("lr fix", () => {
   test("a passing recipe, a recipe without a fix, and a skipped recipe each get a clear message and no changes", async () => {
     const { root, repo } = setup();
     expect((await lr(["fix", "--repo", repo, "--recipe", "a-pass"], root)).stdout).toBe('Nothing to fix: "a-pass" reports pass.');
-    const noFix = await lr(["fix", "--repo", repo, "--recipe", "license-exists", "--apply"], root);
+    const noFix = await lr(["fix", "--repo", repo, "--recipe", "d-nofix", "--apply"], root);
     expect(noFix.stdout).toContain("but the recipe does not implement a fix");
     expect(noFix.code).toBe(0);
     const skipped = await lr(["fix", "--repo", repo, "--recipe", "f-settings"], root);
@@ -517,13 +557,13 @@ describe("lr fix", () => {
     expect(json.diff).toContain("+++ b/MISSING.md");
   });
 
-  test("standard fixes render the built-in templates, and the organization can override one", async () => {
+  test("the fix of a package's recipe renders the package's template, and the organization can override it", async () => {
     const repo = tempDir("billing-api-");
     write(repo, { "main.go": "package main\n" });
-    const builtIn = await lr(["fix", "--repo", repo, "--recipe", "readme-exists"], repo);
-    expect(builtIn.stdout).toContain("+> **TODO:** one paragraph");
+    const packaged = await lr(["fix", "--repo", repo, "--recipe", "readme-exists"], controlRepoWithTestRecipes());
+    expect(packaged.stdout).toContain("+> **TODO:** one paragraph");
 
-    const root = controlRepo({ "templates/readme.md.hbs": "# {{repo.name}} (ACME)\n" });
+    const root = controlRepoWithTestRecipes({ "templates/readme.md.hbs": "# {{repo.name}} (ACME)\n" });
     const overridden = await lr(["fix", "--repo", repo, "--recipe", "readme-exists"], root);
     expect(overridden.stdout).toMatch(/\+# billing-api-\w+ \(ACME\)/);
   });
@@ -554,7 +594,6 @@ describe("lr validate", () => {
       ),
       "recipes/no-default-export.ts": "export const nothing = 1;\n",
       "recipes/syntax-error.ts": "export default {{{\n",
-      "recipes/readme-exists.yml": yamlRecipe("readme-exists", "  check:\n    fileExists: README.md"),
     });
     const result = await lr(["validate"], root);
     expect(result.code).toBe(1);
@@ -569,7 +608,6 @@ describe("lr validate", () => {
       /error\s+Recipe "bad-defaults" cannot run with its default parameters \(required: .*\)\. Give every parameter a default\./,
       /error\s+recipes\/no-default-export\.ts: the file has no default export/,
       /error\s+recipes\/syntax-error\.ts: could not bundle/,
-      /warning\s+recipes\/readme-exists\.yml replaces the standard recipe "readme-exists"/,
     ];
     for (const problem of problems) expect(result.stderr).toMatch(problem);
     expect(result.stdout).toMatch(/^\d+ problems — /);
@@ -585,14 +623,13 @@ describe("lr validate", () => {
         "dependency_cycle",
         "missing_template",
         "invalid_param_defaults",
-        "shadows_standard",
       ]),
     );
   });
 
   test("a valid catalog exits 0 and lists what it found; a warning does not fail it", async () => {
     const root = controlRepo({
-      "recipes/one.yml": yamlRecipe("one", "  dependsOn: [codeowners-exists]\n  check:\n    fileExists: A"),
+      "recipes/one.yml": yamlRecipe("one", "  dependsOn: [license-exists]\n  check:\n    fileExists: A"),
       "recipes/two/recipe.ts": codeRecipe("two", "async check() { return pass(); },"),
       "recipes/two/helper.ts": "export const helper = 1;\n",
       "recipes/two/recipe.test.ts": "throw new Error('tests are not recipes');\n",
@@ -601,9 +638,7 @@ describe("lr validate", () => {
     });
     const result = await lr(["validate"], root);
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe(
-      `Valid. 3 recipes in ${root}, 13 from the standard catalog; no policies (every recipe is enforced everywhere), 1 warning.`,
-    );
+    expect(result.stdout).toBe(`Valid. 3 recipes in ${root}; no policies (every recipe is enforced everywhere).`);
 
     const json = (await lr(["validate", "--format", "json"], root)).json();
     expect(json.valid).toBe(true);

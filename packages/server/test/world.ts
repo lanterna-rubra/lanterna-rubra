@@ -28,9 +28,7 @@ connections:
   - id: main
     provider: github
     organization: acme
-${options.mode ? `    mode: ${options.mode}\n` : ""}${options.allowWorkflows ? "    allowWorkflows: true\n" : ""}catalog:
-  standard: false
-${options.remediation ? `remediation:\n${options.remediation}` : ""}`;
+${options.mode ? `    mode: ${options.mode}\n` : ""}${options.allowWorkflows ? "    allowWorkflows: true\n" : ""}${options.remediation ? `remediation:\n${options.remediation}` : ""}`;
 
 export const license = (version = "1.0.0") => `apiVersion: lanterna-rubra/v1
 kind: Recipe

@@ -11,6 +11,7 @@ import { type RunningServer, startServer } from "../src/main.ts";
 import { readSettings } from "../src/settings.ts";
 import { configYaml, writeControlRepo } from "../src/testing.ts";
 import { API_TOKEN, TEST_ISOLATION, until } from "./support.ts";
+import { appliesTestRecipes, DEPENDS_ON_TEST_RECIPES, installTestRecipes, NAMES_TEST_RECIPES } from "./test-recipes.ts";
 
 // Responses are checked by the assertions, not by the compiler.
 type Json = any;
@@ -105,12 +106,17 @@ describe("the command line and the server agree", () => {
     });
     fake.addRepository({ name: "hollow", empty: true });
     fake.addRepository({ name: "stale", pushedAt: "2022-01-01T00:00:00Z", files: { "docs/readme.txt": "lower case, wrong place" } });
+    // The organization's three recipes, and a package of fourteen: recipes that read settings,
+    // the organization and the clock, which the command line and the server must agree on too.
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml(),
+      "lanterna-rubra.yml": configYaml(NAMES_TEST_RECIPES),
+      "package.json": DEPENDS_ON_TEST_RECIPES,
+      "policies/all.yml": appliesTestRecipes(["has-readme", "tier-one-is-private", "small-readme"]),
       "recipes/has-readme.yml": YAML_RECIPE,
       "recipes/tier-one-is-private.yml": TIER_RECIPE,
       "recipes/small-readme.ts": CODE_RECIPE,
     });
+    await installTestRecipes(control);
     database = await testDatabase({ migrate: false, poolSize: 5 });
     workDir = await mkdtemp(join(tmpdir(), "lr-parity-"));
     const settings = readSettings("all", {

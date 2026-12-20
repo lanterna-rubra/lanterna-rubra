@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { controlRepo, lr, tempDir, write, yamlRecipe } from "./helpers.ts";
+import { controlRepo, installStarterPackages, linkSdk, lr, tempDir, write, yamlRecipe } from "./helpers.ts";
 
 const exists = (id: string, file: string, severity = "medium", extra = "") =>
   yamlRecipe(id, `  check:\n    fileExists: ${file}`, extra).replace("severity: medium", `severity: ${severity}`);
@@ -43,7 +43,7 @@ interface Row {
 }
 
 async function run(root: string, repo: string, ...args: string[]) {
-  const result = await lr(["run", "--repo", repo, "--no-standard", "--format", "json", ...args], root);
+  const result = await lr(["run", "--repo", repo, "--format", "json", ...args], root);
   const json = result.json();
   const rows = Object.fromEntries((json.results as Row[]).map((row) => [row.recipeId, row]));
   return { code: result.code, json, rows };
@@ -116,12 +116,12 @@ describe("lr run with policies", () => {
     const repo = tempDir("lr-repo-");
     write(repo, { "README.md": "# r\n" });
 
-    const none = await lr(["run", "--repo", repo, "--no-standard"], root);
+    const none = await lr(["run", "--repo", repo], root);
     expect(none.stdout).toContain("policies: none of them matches this repository");
     expect(none.stdout).toContain("Score: none");
     expect(none.code).toBe(0);
 
-    const advisory = await lr(["run", "--repo", repo, "--no-standard", "--attr", "visibility=public"], root);
+    const advisory = await lr(["run", "--repo", repo, "--attr", "visibility=public"], root);
     expect(advisory.stdout).toMatch(/FAIL\s+has-notes\s+Recipe has-notes {2}\(advisory\)/);
     expect(advisory.stdout).toContain("policies: public");
     expect(advisory.stdout).toContain("Score: none");
@@ -146,7 +146,7 @@ describe("lr run with policies", () => {
 
     const capped = await run(controlRepo(files), repo);
     expect(capped.json.score).toMatchObject({ score: 90, grade: "C", capped: true, criticalFailures: 1 });
-    const human = await lr(["run", "--repo", repo, "--no-standard"], controlRepo(files));
+    const human = await lr(["run", "--repo", repo], controlRepo(files));
     expect(human.stdout).toContain("Score: 90 — grade C (held there by a failing critical recipe)");
 
     const config = (scoring: string) => ({
@@ -211,7 +211,7 @@ describe("exemptions", () => {
     expect(exempt.json.score).toMatchObject({ score: null, grade: null, enforced: { exempt: 2 } });
     expect(exempt.code).toBe(0);
 
-    const human = await lr(["run", "--repo", repo, "--no-standard"], active);
+    const human = await lr(["run", "--repo", repo], active);
     expect(human.stdout).toMatch(
       new RegExp(
         `exempt\\s+has-license.*\\n\\s+exempt until ${day(30)} \\(PLAT-1\\): Vendored code, licensed upstream\\.\\n\\s+still failing: `,
@@ -325,7 +325,7 @@ describe("lr validate with policies and exemptions", () => {
     });
     const result = await lr(["validate"], root);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("14 from the standard catalog; 1 policy, 1 exemption, 2 warnings.");
+    expect(result.stdout).toBe(`Valid. 4 recipes in ${root}; 1 policy, 1 exemption, 2 warnings.`);
     // CMD4: auto mode for a recipe that has no fix opens nothing, and whoever wrote it should know.
     expect(result.stderr).toMatch(
       /warning\s+policies\/all\.yml: policy "all" sets fix mode auto for recipe "has-license", which has no fix: nothing will be opened for it/,
@@ -373,11 +373,11 @@ describe("recipes from a package the control repo names", () => {
     const root = withPackage();
     const text = await lr(["validate"], root);
     expect(text.code).toBe(0);
-    expect(text.stdout).toContain(`1 recipe in ${root}, 14 from the standard catalog, 2 from the package @acme/recipes-docs@1.2.0;`);
+    expect(text.stdout).toContain(`1 recipe in ${root}, 2 from the package @acme/recipes-docs@1.2.0;`);
 
     const json = (await lr(["validate", "--format", "json"], root)).json();
     expect(json.valid).toBe(true);
-    const listed = (json.recipes as Array<Record<string, unknown>>).filter((item) => item.origin !== "standard");
+    const listed = json.recipes as Array<Record<string, unknown>>;
     expect(listed.map((item) => [item.id, item.origin, item.package, item.file])).toEqual([
       [
         "docs-changelog-exists",
@@ -425,12 +425,15 @@ describe("recipes from a package the control repo names", () => {
 });
 
 describe("lr init and lr policy new", () => {
-  test("a new control repo has a baseline policy that says what no policies would mean", async () => {
+  test("a new control repo has a baseline policy that applies the recipes of the packages it starts with", async () => {
     const root = tempDir("lr-init-");
     expect((await lr(["init"], root)).code).toBe(0);
     const baseline = readFileSync(join(root, "policies/baseline.yml"), "utf8");
     expect(baseline).toContain("name: baseline");
-    expect(baseline).toMatch(/- id: readme-exists\n\s+enforcement: enforced/);
+    // A package's recipe applies only where a policy names it: all of them are named.
+    expect(baseline.match(/^ {6}enforcement: enforced$/gm)).toHaveLength(14);
+    expect(baseline).toMatch(/- id: docs-readme-exists\n\s+enforcement: enforced/);
+    expect(baseline).toMatch(/- id: settings-default-branch-protected\n\s+enforcement: enforced/);
     expect(baseline).toMatch(/- id: changelog-exists\n\s+enforcement: advisory/);
   });
 
@@ -444,6 +447,8 @@ describe("lr init and lr policy new", () => {
     expect(baseline).toContain("# A policy says which recipes apply to which repositories");
     expect(baseline).toContain("#   exclude:");
     // Nothing is left unapplied, so validation has nothing to warn about.
+    linkSdk(root);
+    installStarterPackages(root);
     const validated = await lr(["validate"], root);
     expect(validated.stderr).toBe("");
     expect(validated.code).toBe(0);

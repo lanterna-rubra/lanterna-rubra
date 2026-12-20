@@ -182,20 +182,7 @@ describe("W11: the same fix everywhere", () => {
         expect(fix.state).toBe("open");
         const served = (await w.api(`/fixes/${fix.id}/diff`)).body.diff as string;
         const local = Bun.spawn(
-          [
-            process.execPath,
-            LR,
-            "fix",
-            "--recipe",
-            recipe,
-            "--repo",
-            checkout,
-            "--control-repo",
-            w.control,
-            "--no-standard",
-            "--format",
-            "json",
-          ],
+          [process.execPath, LR, "fix", "--recipe", recipe, "--repo", checkout, "--control-repo", w.control, "--format", "json"],
           { env: { PATH: process.env.PATH ?? "", NO_COLOR: "1" }, stdout: "pipe", stderr: "pipe" },
         );
         const printed = JSON.parse(await new Response(local.stdout).text()) as { status: string; diff: string };

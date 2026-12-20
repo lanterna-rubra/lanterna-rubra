@@ -103,7 +103,7 @@ const evaluationsPerPair = async (target: TestInstallation, runId: number) =>
 describe("a run survives what goes wrong around it", () => {
   test("a worker that is killed mid-run loses nothing and repeats nothing that was finished", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(150),
     });
     installation = await testInstallation({
@@ -152,7 +152,7 @@ describe("a run survives what goes wrong around it", () => {
 
   test("a worker that joins mid-run takes its share; one that is asked to stop finishes what it holds", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(120),
     });
     installation = await testInstallation({ control, kit: providerKit({ main: estate(16) }), workers: 1, worker: { concurrency: 1 } });
@@ -176,7 +176,7 @@ describe("a run survives what goes wrong around it", () => {
 
   test("a scheduler that disappears is replaced, and the run continues from where it was", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(150),
     });
     const provider = estate(14);
@@ -216,7 +216,7 @@ describe("a run survives what goes wrong around it", () => {
 
   test("losing every database connection mid-run delays the run and loses nothing", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(120),
     });
     installation = await testInstallation({
@@ -240,9 +240,7 @@ describe("a run survives what goes wrong around it", () => {
 
   test("a repository that cannot be fetched and a recipe that always throws do not fail the run", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml(
-        "catalog:\n  standard: false\nexecution:\n  maxAttempts: 2\ncircuitBreaker:\n  minSample: 5\n  errorRatio: 0.2\n",
-      ),
+      "lanterna-rubra.yml": configYaml("execution:\n  maxAttempts: 2\ncircuitBreaker:\n  minSample: 5\n  errorRatio: 0.2\n"),
       "recipes/slow-check.ts": slow(1),
       "recipes/always-throws.ts": throws,
       "recipes/is-private.yml": settingsOnly,
@@ -293,7 +291,7 @@ describe("a run survives what goes wrong around it", () => {
     cleanup.push(() => fake.stop());
     generateEstate(fake, 45);
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(1),
     });
     const telemetry = createTelemetry({ metrics: true, role: "all", version: "0.0.0-test" });
@@ -379,7 +377,7 @@ describe("pacing", () => {
     cleanup.push(() => fake.stop());
     generateEstate(fake, 12);
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(1),
     });
     let kit: ReturnType<typeof githubKit> | undefined;
@@ -450,7 +448,7 @@ describe("pacing", () => {
 describe("the token broker", () => {
   test("a worker gets the token of the repository of the job it holds, and of no other", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(400),
     });
     const provider = estate(2);
@@ -576,7 +574,7 @@ describe("the token broker", () => {
   test("a scheduler that is away costs a job none of its attempts", async () => {
     control = await writeControlRepo({
       // One attempt: a job that spent it on the scheduler's absence would be given up.
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nexecution:\n  maxAttempts: 1\n"),
+      "lanterna-rubra.yml": configYaml("execution:\n  maxAttempts: 1\n"),
       "recipes/slow-check.ts": slow(10),
     });
     const provider = estate(4);

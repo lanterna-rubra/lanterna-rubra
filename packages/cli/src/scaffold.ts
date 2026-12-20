@@ -11,6 +11,44 @@ import { VERSION } from "./version.ts";
  */
 export const SDK_RANGE = `^${releaseOf(VERSION)}`;
 
+/**
+ * What a new control repo starts with: packages of the community library
+ * (https://github.com/lanterna-rubra/recipes), and of each the recipes its first policy
+ * applies. The product ships no recipes of its own; these are where a standard that most
+ * organizations share is written once. An organization keeps, drops or adds to them as it
+ * would any dependency.
+ *
+ * Each package says which versions of the recipe SDK it works with, and one that leaves this
+ * version out is refused when the catalog is loaded. So a range here must reach a release of
+ * the package that names this version: before a version of the product that the library's
+ * packages do not name yet is released, they are released first and these ranges follow.
+ * `scripts/e2e.ts` installs them from the registry and fails when that was forgotten.
+ */
+export const STARTER_PACKAGES: Readonly<Record<string, { range: string; recipes: readonly string[] }>> = {
+  "@lanterna-rubra/recipes-contents": {
+    range: "^0.1.0",
+    recipes: ["contents-ci-pipeline-exists", "contents-gitignore-exists", "contents-no-large-files"],
+  },
+  "@lanterna-rubra/recipes-docs": {
+    range: "^0.1.0",
+    recipes: ["docs-license-exists", "docs-readme-exists", "docs-security-policy-exists"],
+  },
+  "@lanterna-rubra/recipes-ownership": {
+    range: "^0.1.0",
+    recipes: ["ownership-codeowners-exists", "ownership-codeowners-owners-exist", "ownership-codeowners-syntax-valid"],
+  },
+  "@lanterna-rubra/recipes-settings": {
+    range: "^0.1.0",
+    recipes: [
+      "settings-default-branch-name",
+      "settings-default-branch-protected",
+      "settings-default-branch-requires-review",
+      "settings-has-description",
+      "settings-recently-active",
+    ],
+  },
+};
+
 export function configFile(): string {
   return `# Lanterna Rubra control repo.
 #
@@ -22,6 +60,15 @@ export function configFile(): string {
 # needed to write, test and run recipes locally. See docs/configuration.md.
 apiVersion: lanterna-rubra/v1
 kind: Config
+
+# Packages of recipes that join the catalog: here, those of the community library. Each is a
+# dependency in package.json, at the version the lockfile holds. Their recipes apply where a
+# policy names them — see policies/baseline.yml.
+catalog:
+  packages:
+${Object.keys(STARTER_PACKAGES)
+  .map((name) => `    - "${name}"`)
+  .join("\n")}
 
 # connections:
 #   - id: github
@@ -79,6 +126,8 @@ export function packageJson(name: string, localSdk?: LocalSdk): string {
       private: true,
       type: "module",
       scripts: { test: "lr test", validate: "lr validate" },
+      // The packages of recipes the configuration names. The server installs what the lockfile says of them.
+      dependencies: Object.fromEntries(Object.entries(STARTER_PACKAGES).map(([dependency, { range }]) => [dependency, range])),
       devDependencies: { "@lanterna-rubra/sdk": localSdk?.["@lanterna-rubra/sdk"] ?? SDK_RANGE, "@types/bun": "latest" },
       // The SDK's own dependencies on its sibling packages must come from the same place.
       ...(localSdk
@@ -205,12 +254,16 @@ recipes/             one directory per recipe: recipe.yml or recipe.ts, its test
 policies/            which recipes apply to which repositories, and how much they count
 exemptions/          repositories excused from a recipe, with a reason and an end date
 templates/           Handlebars templates used by fixes
+package.json         the packages of recipes this organization uses, beside its own
 \`\`\`
+
+The recipes come from two places: \`recipes/\` here, and the packages that \`lanterna-rubra.yml\`
+names under \`catalog.packages\`. A package's recipe applies where a policy names it.
 
 ## Working on recipes
 
 \`\`\`bash
-bun install                                   # once: installs the recipe SDK
+bun install                                   # once: installs the recipe SDK and the packages of recipes
 lr recipe new my-recipe --yaml                # scaffold a recipe (omit --yaml for TypeScript)
 lr test                                       # run every recipe's tests
 lr policy new my-policy --recipe my-recipe    # apply it: advisory first, enforced when ready

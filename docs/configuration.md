@@ -103,7 +103,6 @@ scope:
     forks: true
 
 catalog:
-  standard: true                   # evaluate the standard catalog next to your own recipes
   packages: []                     # packages of recipes that join the catalog; see below
 
 execution:
@@ -209,8 +208,10 @@ understand YAML schemas complete and check both.
 
 ### Recipes from packages
 
-Recipes that somebody else wrote and published as a package join the catalog when the control
-repo names the package. In the control repo:
+The product has no recipes of its own. Recipes that somebody else wrote and published as a
+package join the catalog when the control repo names the package — those of the
+[community library](https://github.com/lanterna-rubra/recipes), which `lr init` starts a
+control repo with, or anybody's. In the control repo:
 
 ```console
 $ bun add @lanterna-rubra/recipes-node
@@ -234,9 +235,9 @@ Recipes page says of each which package it came from and at which version.
   runs no package scripts. A new version of a package is a change to the control repo —
   `bun update`, a commit, a review — and never happens by itself. It re-evaluates the recipes
   the new version changed and no others.
-- **One set of ids.** Two named packages that define the same recipe id, or a package that
-  defines the id of a standard recipe, fail the build of the catalog; the error names both. A
-  recipe of your own with the id of a package's recipe replaces it, and `lr validate` says so.
+- **One set of ids.** Two named packages that define the same recipe id fail the build of the
+  catalog; the error names both. A recipe of your own with the id of a package's recipe
+  replaces it, and `lr validate` says so.
 - **A name must be a dependency.** A package that is named and is not in `package.json`, is
   not installed, or has no `recipes/` fails the build, and the catalog in use stays.
 - **A package is held to the versions it was written for.** One that says it works with other

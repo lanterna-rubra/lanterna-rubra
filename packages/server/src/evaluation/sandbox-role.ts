@@ -8,17 +8,17 @@
  */
 import { defineRecipe, type Recipe, runSandboxChild, type SandboxRecipeSpec } from "@lanterna-rubra/core";
 import { compileRecipe } from "@lanterna-rubra/declarative";
-import { standardRecipes } from "@lanterna-rubra/standard-catalog";
 
 import { closeToOthers, giveUpFiles } from "./confine.ts";
 
 export async function resolveRecipe(spec: SandboxRecipeSpec): Promise<Recipe> {
-  if (spec.kind === "standard") {
-    const recipe = standardRecipes.find((candidate) => candidate.id === spec.id);
-    if (!recipe) throw new Error("it is not part of this server's standard catalog");
-    return recipe;
+  // A recipe of the standard catalog, which the product shipped before 0.5, was stored without
+  // a source: a catalog version of that time may still name one.
+  if (spec.source === undefined) {
+    throw new Error(
+      "its source is not in the catalog version. If it was a recipe of the standard catalog, this version ships none: see the upgrade guide",
+    );
   }
-  if (spec.source === undefined) throw new Error("its source is missing from the job");
   if (spec.kind === "yaml") return compileRecipe(spec.source, `${spec.id}.yml`);
   // A bundle is self-contained, so it can be loaded from memory: nothing is written anywhere.
   const url = URL.createObjectURL(new Blob([spec.source], { type: "text/javascript" }));

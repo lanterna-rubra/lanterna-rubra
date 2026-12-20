@@ -73,7 +73,7 @@ export async function uiEstate(options: { port?: number; ui?: Record<string, str
     ],
   });
   const control = await writeControlRepo({
-    "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nrollups:\n  dimensions: [team]\nschedule:\n  cron: '0 3 29 2 *'\n"),
+    "lanterna-rubra.yml": configYaml("rollups:\n  dimensions: [team]\nschedule:\n  cron: '0 3 29 2 *'\n"),
     "recipes/has-license.yml": recipe(
       "has-license",
       "Has a license",

@@ -29,19 +29,19 @@ metadata:
   description: What every repository is held to.
 spec:
   recipes:
-    - id: readme-exists
+    - id: docs-readme-exists
       enforcement: enforced
-    - id: gitignore-exists
+    - id: contents-gitignore-exists
       enforcement: enforced
-    - id: ci-workflow-exists
+    - id: contents-ci-pipeline-exists
       enforcement: enforced
-    - id: codeowners-exists
+    - id: ownership-codeowners-exists
       enforcement: enforced
-    - id: codeowners-syntax-valid
+    - id: ownership-codeowners-syntax-valid
       enforcement: enforced
-    - id: no-large-binaries
+    - id: contents-no-large-files
       enforcement: enforced
-    - id: license-exists
+    - id: docs-license-exists
       enforcement: enforced
 ```
 
@@ -62,12 +62,12 @@ spec:
     exclude:
       - repo: "github:acme/sandbox-*"
   recipes:
-    - id: security-policy-exists
+    - id: docs-security-policy-exists
       enforcement: enforced
       weight: 10
-    - id: license-exists
+    - id: docs-license-exists
       enforcement: advisory
-    - id: no-large-binaries
+    - id: contents-no-large-files
       enforcement: enforced
       params:
         maxSizeMb: 1
@@ -110,13 +110,13 @@ With the two policies above, a repository with the topic `service`:
 
 | Recipe | Decided by | Enforcement | Notes |
 |---|---|---|---|
-| `readme-exists`, `gitignore-exists`, `ci-workflow-exists`, `codeowners-exists`, `codeowners-syntax-valid` | `baseline` | enforced | `services` does not mention them |
-| `security-policy-exists` | `services` | enforced | weighs 10 instead of 2 |
-| `license-exists` | `services` | advisory | `baseline` enforces it; `services` has the higher priority |
-| `no-large-binaries` | `services` | enforced | with `maxSizeMb: 1` |
+| `docs-readme-exists`, `contents-gitignore-exists`, `contents-ci-pipeline-exists`, `ownership-codeowners-exists`, `ownership-codeowners-syntax-valid` | `baseline` | enforced | `services` does not mention them |
+| `docs-security-policy-exists` | `services` | enforced | weighs 10 instead of 2 |
+| `docs-license-exists` | `services` | advisory | `baseline` enforces it; `services` has the higher priority |
+| `contents-no-large-files` | `services` | enforced | with `maxSizeMb: 1` |
 
 A repository without that topic gets `baseline` alone: seven enforced recipes with their
-defaults, and no `security-policy-exists` at all.
+defaults, and no `docs-security-policy-exists` at all.
 
 Two policies of the **same priority** may not mention the same recipe: nothing would say which
 one decides. `lr validate` reports it as `priority_tie`, together with every other problem — a
@@ -179,8 +179,8 @@ caused by a promotion can be told from a drop caused by repositories getting wor
 ## A control repo without policies
 
 A control repo with no `policies/` folder behaves as it did before policies existed: every
-recipe of the standard catalog and of the control repo's own is evaluated on every repository,
-enforced, with its default parameters. `lr validate` says so. The recipes of a
+recipe of the control repo's own is evaluated on every repository, enforced, with its default
+parameters. `lr validate` says so. The recipes of a
 [package](configuration.md#recipes-from-packages) are the exception: they wait for a policy
 to name them. The first policy file ends that: from then on a recipe no policy mentions is not
 evaluated, and `lr validate` warns about each one (`recipe_not_applied`).
@@ -195,7 +195,7 @@ kind: Exemption
 metadata:
   name: billing-codeowners
 spec:
-  recipe: codeowners-exists
+  recipe: ownership-codeowners-exists
   repos:
     - "github:acme/billing-api"
     - "github:acme/billing-worker"
@@ -206,7 +206,7 @@ spec:
 apiVersion: lanterna-rubra/v1
 kind: Exemption
 spec:
-  recipe: license-exists
+  recipe: docs-license-exists
   repos:
     attributes:
       kind: fixture
@@ -261,19 +261,19 @@ over its **enforced** recipes only. A recipe's weight comes from its severity �
 high 5, medium 2, low 1 — unless the policy entry gives it one.
 
 A repository with the topic `service`, under the two policies above, with an exemption for
-`codeowners-exists`:
+`ownership-codeowners-exists`:
 
 <!-- score-example: 21.1 F -->
 | Recipe | Severity | Enforcement | Weight | Result | Passed | Failed |
 |---|---|---|---|---|---|---|
-| `readme-exists` | medium | enforced | | pass | 2 | |
-| `gitignore-exists` | low | enforced | | pass | 1 | |
-| `no-large-binaries` | low | enforced | | pass | 1 | |
-| `ci-workflow-exists` | high | enforced | | fail | | 5 |
-| `security-policy-exists` | medium | enforced | 10 | fail | | 10 |
-| `license-exists` | medium | advisory | | fail | — | — |
-| `codeowners-exists` | high | enforced | | exempt | — | — |
-| `codeowners-syntax-valid` | medium | enforced | | blocked | — | — |
+| `docs-readme-exists` | medium | enforced | | pass | 2 | |
+| `contents-gitignore-exists` | low | enforced | | pass | 1 | |
+| `contents-no-large-files` | low | enforced | | pass | 1 | |
+| `contents-ci-pipeline-exists` | high | enforced | | fail | | 5 |
+| `docs-security-policy-exists` | medium | enforced | 10 | fail | | 10 |
+| `docs-license-exists` | medium | advisory | | fail | — | — |
+| `ownership-codeowners-exists` | high | enforced | | exempt | — | — |
+| `ownership-codeowners-syntax-valid` | medium | enforced | | blocked | — | — |
 
 100 × 4 ÷ (4 + 15) = **21.1**, grade **F**.
 

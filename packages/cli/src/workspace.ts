@@ -19,7 +19,6 @@ import {
   type TemplateSource,
 } from "@lanterna-rubra/core";
 import { compileRecipe, type Configuration, type Governance, loadGovernance, parseConfiguration } from "@lanterna-rubra/declarative";
-import { standardRecipes, standardTemplates } from "@lanterna-rubra/standard-catalog";
 import { parse as parseYaml } from "yaml";
 
 import { UsageError } from "./io.ts";
@@ -133,7 +132,7 @@ export function sdkInstalled(root: string): boolean {
 }
 
 export interface Workspace {
-  /** Control repo root, when there is one. Without it only the standard catalog is available. */
+  /** Control repo root, when there is one. Without it there are no recipes. */
   root?: string;
   /** What the root is. A package of recipes has no configuration and no policies of its own. */
   kind: RootKind;
@@ -163,7 +162,7 @@ async function readConfig(root: string | undefined): Promise<Configuration> {
   return parseConfiguration(DEFAULT_CONFIG);
 }
 
-export async function loadWorkspace(root: string | undefined, options: { standard?: boolean; now?: Date } = {}): Promise<Workspace> {
+export async function loadWorkspace(root: string | undefined, options: { now?: Date } = {}): Promise<Workspace> {
   const kind: RootKind =
     root !== undefined && !existsSync(join(root, CONFIG_FILE)) && recipePackageAt(root) !== undefined ? "package" : "control";
   const config = await readConfig(root);
@@ -173,14 +172,12 @@ export async function loadWorkspace(root: string | undefined, options: { standar
     root === undefined ? { packages: [], issues: [] } : await resolveCatalogPackages(root, config.catalog.packages, { engine: VERSION });
   const catalog = await loadCatalog({
     root,
-    standard: options.standard === false ? [] : standardRecipes,
     packages: named.packages,
-    standardTemplates: Object.keys(standardTemplates),
     compileYaml: compileRecipe,
   });
   catalog.issues.unshift(...named.issues);
-  // The organization's templates win over those of a package and over built-in ones of the same name.
-  let templates: TemplateSource = mapTemplates({ ...standardTemplates });
+  // The organization's templates win over those of a package of the same name.
+  let templates: TemplateSource = mapTemplates({});
   for (const item of named.packages) templates = chainTemplates(directoryTemplates(join(item.root, "templates")), templates);
   templates = chainTemplates(root ? directoryTemplates(join(root, "templates")) : undefined, templates);
   const today = calendarDay(options.now ?? new Date(), config.schedule.timezone);

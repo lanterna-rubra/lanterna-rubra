@@ -33,7 +33,6 @@ export interface TargetFlags {
   "all-recipes"?: boolean;
   repo?: string;
   "control-repo"?: string;
-  "no-standard"?: boolean;
   params?: string;
   context?: string;
   attr?: string[];
@@ -69,9 +68,15 @@ export async function prepareTarget(flags: TargetFlags, io: Io) {
   const repoPath = remote ? (flags.repo as string) : resolve(io.cwd, flags.repo ?? ".");
   if (!remote && (!existsSync(repoPath) || !statSync(repoPath).isDirectory())) throw new UsageError(`--repo: not a directory: ${repoPath}`);
 
-  // A control repo or a package of recipes; neither, and the standard catalog alone is evaluated.
+  // A control repo or a package of recipes: the recipes come from one of them, and from nowhere else.
   const root = flags["control-repo"] !== undefined ? requireRoot(io.cwd, flags["control-repo"]).root : findRoot(io.cwd)?.root;
-  const workspace = await loadWorkspace(root, { standard: !flags["no-standard"] });
+  if (root === undefined) {
+    throw new UsageError(
+      "No recipes to evaluate with: run lr inside a control repo or a package of recipes, or name one with --control-repo. " +
+        "`lr init` creates a control repo.",
+    );
+  }
+  const workspace = await loadWorkspace(root);
   const context = flags.context !== undefined ? await readContextFile(resolve(io.cwd, flags.context)) : {};
   const overrides = flags.params !== undefined ? await readParamsFile(resolve(io.cwd, flags.params)) : {};
   const attributes = { ...context.attributes, ...parseAttributes(flags.attr ?? []) };
@@ -255,7 +260,7 @@ export async function runCommand(flags: RunFlags, io: Io): Promise<number> {
     io.out(`${c.bold(report.repo.name)}  ${c.dim(repoPath)}${where ? c.dim(`  (${where})`) : ""}`);
     io.out(
       c.dim(
-        `${workspace.catalog.recipes.length} recipes${workspace.root ? ` — ${workspace.kind === "package" ? "package of recipes" : "control repo"} ${workspace.root}` : " — standard catalog only"}`,
+        `${workspace.catalog.recipes.length} recipes${workspace.root ? ` — ${workspace.kind === "package" ? "package of recipes" : "control repo"} ${workspace.root}` : ""}`,
       ),
     );
     if (!implicit) {

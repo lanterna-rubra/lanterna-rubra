@@ -136,7 +136,6 @@ export const configurationDocument = z.strictObject({
   scope: scope.prefault({}),
   catalog: z
     .strictObject({
-      standard: z.boolean().default(true).describe("Whether the standard catalog is evaluated."),
       packages: z
         .array(z.string().regex(PACKAGE_NAME, "must be the name of a package, as the control repo's package.json has it"))
         .default([])
@@ -214,6 +213,12 @@ function formatPath(path: ReadonlyArray<PropertyKey>): string {
   );
 }
 
+/** Fields that earlier versions read, and what to do about each where one is still written. */
+const RETIRED_FIELDS: Readonly<Record<string, string>> = {
+  "catalog.standard":
+    "no longer a field: since 0.5 the product ships no recipes of its own. Remove it, and name the packages of recipes you use under catalog.packages (docs/upgrading.md)",
+};
+
 /** Parse and validate `lanterna-rubra.yml`. Throws `ConfigurationError` listing every problem. */
 export function parseConfiguration(text: string, file = "lanterna-rubra.yml"): Configuration {
   let raw: unknown;
@@ -231,7 +236,10 @@ export function parseConfiguration(text: string, file = "lanterna-rubra.yml"): C
     for (const issue of parsed.error.issues) {
       if (issue.code === "unrecognized_keys") {
         for (const key of (issue as z.core.$ZodIssueUnrecognizedKeys).keys)
-          issues.push({ path: formatPath([...issue.path, key]), message: "unknown field" });
+          issues.push({
+            path: formatPath([...issue.path, key]),
+            message: RETIRED_FIELDS[formatPath([...issue.path, key])] ?? "unknown field",
+          });
       } else {
         issues.push({ path: formatPath(issue.path), message: issue.message.replace(/^Invalid (input|option): /, "") });
       }

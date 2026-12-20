@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 
 import { FakeGitHub } from "@lanterna-rubra/provider-github/fake";
 
-import { controlRepo, lr, tempDir, yamlRecipe } from "./helpers.ts";
+import { controlRepoWithTestRecipes, lr, tempDir, yamlRecipe } from "./helpers.ts";
 
 const leftovers = () => readdirSync(tmpdir()).filter((name) => name.startsWith("lr-remote-")).length;
 
@@ -40,16 +40,20 @@ describe("lr run --repo <url>", () => {
     });
     fake.addRepository({ name: "hollow", empty: true });
     env = { GITHUB_TOKEN: "fake-personal-token", LR_GITHUB_API_URL: fake.url };
-    root = controlRepo({
-      "recipes/tier-one-has-owners.yml": yamlRecipe(
-        "tier-one-has-owners",
-        "  appliesTo:\n    attributes: { tier: '1' }\n  check:\n    fileExists: .github/CODEOWNERS",
-      ),
-      "recipes/add-readme.yml": yamlRecipe(
-        "add-readme",
-        '  check:\n    fileExists: README.md\n  fix:\n    title: Add a README\n    body: Every repository needs one.\n    createFile: { path: README.md, content: "# {{repo.name}}\\n" }',
-      ),
-    });
+    // The recipes that read settings and the organization come from the tests' package of recipes.
+    root = controlRepoWithTestRecipes(
+      {
+        "recipes/tier-one-has-owners.yml": yamlRecipe(
+          "tier-one-has-owners",
+          "  appliesTo:\n    attributes: { tier: '1' }\n  check:\n    fileExists: .github/CODEOWNERS",
+        ),
+        "recipes/add-readme.yml": yamlRecipe(
+          "add-readme",
+          '  check:\n    fileExists: README.md\n  fix:\n    title: Add a README\n    body: Every repository needs one.\n    createFile: { path: README.md, content: "# {{repo.name}}\\n" }',
+        ),
+      },
+      ["tier-one-has-owners", "add-readme"],
+    );
   });
   afterAll(async () => {
     await fake.stop();

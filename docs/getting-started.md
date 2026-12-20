@@ -34,7 +34,16 @@ cd acme-standards
 bun install
 ```
 
-`bun install` fetches the recipe SDK, `@lanterna-rubra/sdk`, like any other dependency.
+`bun install` fetches the recipe SDK, `@lanterna-rubra/sdk`, and the packages of recipes the
+control repo starts with, like any other dependency.
+
+`lr` has no recipes of its own. Recipes come from two places: your control repo, where you
+write those that are particular to your organization, and **packages of recipes**, where a
+standard that many organizations share is written once. `lr init` starts you with four packages
+of the [community library](https://github.com/lanterna-rubra/recipes) — on documentation,
+ownership, repository settings and contents. They are dependencies in `package.json` and names
+under `catalog.packages` in `lanterna-rubra.yml`: keep them, drop them or add others
+([Recipes from packages](configuration.md#recipes-from-packages)).
 
 You now have:
 
@@ -50,7 +59,7 @@ acme-standards/
 │       └── fixtures/
 ├── templates/
 │   └── changelog.md.hbs        used by the example's fix
-├── package.json
+├── package.json                the recipe SDK, and the packages of recipes you use
 └── tsconfig.json
 ```
 
@@ -69,8 +78,8 @@ Pick any checkout on your machine:
 lr run --repo ~/code/some-service
 ```
 
-You get one line per recipe — your own, plus the standard catalog built into `lr` — with a
-status, and for failures a message and the places to look:
+You get one line per recipe — your own, plus those of the packages that a policy applies — with
+a status, and for failures a message and the places to look:
 
 ```
 some-service  /Users/you/code/some-service  (main @ 4f2a91c)
@@ -81,7 +90,7 @@ policies: baseline
            No CHANGELOG.md found at the repository root.
            CHANGELOG.md  not found
            fix available: lr fix --repo ~/code/some-service --recipe changelog-exists
-  pass     readme-exists        Repository has a README
+  pass     docs-readme-exists   Repository has a README
   ...
 
 3 passed, 5 failed, 0 errored, 1 blocked, 0 not applicable, 6 skipped
@@ -89,7 +98,7 @@ Score: 22.2 — grade F
 ```
 
 `policies/baseline.yml` is why the example recipe says `(advisory)`: the baseline policy
-enforces the standard catalog and applies your own recipes as advisory — evaluated and shown,
+enforces the packages' recipes it names and applies your own as advisory — evaluated and shown,
 outside the score — until you decide they should count. The score is the weight of the enforced
 recipes that pass, out of those that pass or fail. Both are explained in
 [Policies, exemptions and scores](policies.md).
@@ -216,9 +225,9 @@ lr recipe new readme-has-sections
 ```
 
 This recipe requires certain headings in the README. Which headings is a **parameter**, so that
-one recipe can serve teams with different conventions. It **depends on** `readme-exists` from
-the standard catalog: there is no point reporting missing sections in a README that does not
-exist.
+one recipe can serve teams with different conventions. It **depends on** `docs-readme-exists`,
+a recipe of the package `@lanterna-rubra/recipes-docs`: there is no point reporting missing
+sections in a README that does not exist.
 
 ```ts title="recipes/readme-has-sections/recipe.ts"
 import { defineRecipe, fail, pass, z } from "@lanterna-rubra/sdk";
@@ -232,8 +241,8 @@ export default defineRecipe({
   severity: "low",
   category: "documentation",
 
-  // Evaluated only when readme-exists passed; reported as "blocked" otherwise.
-  dependsOn: ["readme-exists"],
+  // Evaluated only when docs-readme-exists passed; reported as "blocked" otherwise.
+  dependsOn: ["docs-readme-exists"],
 
   // Every parameter needs a default: the recipe must be able to run unconfigured.
   params: z.object({
@@ -266,13 +275,13 @@ Three things to notice:
 - A recipe does not report "not applicable" itself. Applicability is declared with `appliesTo`
   (see the [reference](reference.md#applicability)).
 
-Its test supplies the dependency's result instead of running the standard recipe:
+Its test supplies the dependency's result instead of running that recipe:
 
 ```ts title="recipes/readme-has-sections/recipe.test.ts"
 import { testRecipe } from "@lanterna-rubra/sdk/testing";
 import recipe from "./recipe.ts";
 
-const readmeExists = { "readme-exists": { status: "pass" as const } };
+const readmeExists = { "docs-readme-exists": { status: "pass" as const } };
 
 testRecipe(recipe, {
   "passes when every section is there": {
@@ -294,7 +303,7 @@ testRecipe(recipe, {
   },
   "is blocked without a README": {
     files: {},
-    deps: { "readme-exists": { status: "fail" } },
+    deps: { "docs-readme-exists": { status: "fail" } },
     expect: "blocked",
   },
 });
@@ -357,7 +366,8 @@ lr test
 - [Reference](reference.md): every field, primitive, context method and command.
 - [Policies, exemptions and scores](policies.md): which recipes apply where, and what counts.
 - [`examples/control-repo`](../examples/control-repo): a small, complete control repo.
-- [Contributing a standard recipe](contributing-recipes.md).
+- [The community library](https://github.com/lanterna-rubra/recipes): packages of recipes to
+  use, and where a recipe that is not particular to your organization belongs.
 
 ## Changelog of this guide
 

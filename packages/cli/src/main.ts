@@ -28,7 +28,6 @@ type Options = NonNullable<ParseArgsConfig["options"]>;
 const TARGET_OPTIONS: Options = {
   repo: { type: "string" },
   "control-repo": { type: "string" },
-  "no-standard": { type: "boolean" },
   "all-recipes": { type: "boolean" },
   params: { type: "string" },
   context: { type: "string" },
@@ -48,8 +47,7 @@ const TARGET_HELP = `      --repo <path|url>      The checkout to evaluate, or t
                              which is read with the token in GITHUB_TOKEN: its files,
                              settings and organization. Default: the current directory.
       --control-repo <path>  The control repo, or a package of recipes. Default: found from
-                             the current directory; without one, only the standard catalog
-                             is used.
+                             the current directory.
       --params <file>        YAML or JSON mapping recipe ids to parameter overrides.
       --context <file>       YAML or JSON with data a checkout does not carry:
                              settings, org (members, teams), attributes.
@@ -57,7 +55,6 @@ const TARGET_HELP = `      --repo <path|url>      The checkout to evaluate, or t
       --allow-network        Let recipes reach the hosts they declare in \`network\`.
                              A secret a recipe declares in \`secrets\` is read from the
                              environment: LR_SECRET_<NAME>.
-      --no-standard          Leave the standard catalog out.
       --all-recipes          Evaluate the whole catalog, whatever the policies apply.
       --format <human|json>  Output format. Default: human.`;
 
@@ -120,7 +117,8 @@ templates/, and a package.json that depends on the recipe SDK.
   run: {
     summary: "Evaluate a checkout, or a repository at GitHub, against the catalog",
     usage: "lr run [--repo <path|url>] [--recipe <id>]... [options]",
-    help: `Evaluates the organization's recipes together with the standard catalog.
+    help: `Evaluates the recipes of a control repo, with those of the packages it names, or
+the recipes of a package.
 
       --recipe <id>          Only this recipe and what it depends on. Repeatable.
 ${TARGET_HELP}

@@ -77,7 +77,7 @@ describe("an M1 installation, upgraded", () => {
     });
     // A control repo as M1 knew it: recipes, and no policies/ directory.
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/readme.yml": recipe("readme", "medium", "README.md"),
       "recipes/license.yml": recipe("license", "high", "LICENSE"),
       "recipes/security.yml": recipe("security", "critical", "SECURITY.md"),

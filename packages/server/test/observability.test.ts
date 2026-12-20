@@ -61,7 +61,7 @@ describe("a run, as its metrics and its spans tell it", () => {
 
   beforeAll(async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nexecution:\n  maxAttempts: 2\ncircuitBreaker:\n  minSample: 100000\n"),
+      "lanterna-rubra.yml": configYaml("execution:\n  maxAttempts: 2\ncircuitBreaker:\n  minSample: 100000\n"),
       "recipes/has-readme.yml": README,
       "recipes/always-throws.ts": THROWS,
     });
@@ -313,7 +313,7 @@ describe("a run, as its metrics and its spans tell it", () => {
 describe("a run that changes hands", () => {
   test("is continued in the trace it was begun in, by whoever drives it next", async () => {
     const control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/has-readme.yml": README,
     });
     const sink = memorySink();
@@ -356,7 +356,7 @@ describe("a run that changes hands", () => {
 describe("with metrics and traces off", () => {
   test("a run leaves no trace on its row, and nothing is kept", async () => {
     const control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/has-readme.yml": README,
     });
     const installation = await testInstallation({

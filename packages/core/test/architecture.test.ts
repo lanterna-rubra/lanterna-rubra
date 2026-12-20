@@ -1,9 +1,12 @@
 /**
  * The dependency direction between packages (M0 task A1, extended in M1), checked from the source:
  *
- *   cli → standard-catalog → sdk → declarative → core
+ *   cli → sdk → declarative → core
  *   cli → provider-github → core
- *   server → store → core,  server → provider-github, standard-catalog, declarative
+ *   server → store → core,  server → provider-github, declarative
+ *
+ * `standard-catalog` holds the recipes that tests and trials run with. Tests and scripts may
+ * import it; nothing the product is built from does.
  *
  * A package may import the packages to its right, by name. Nothing is imported by relative path
  * across a package boundary, and what recipes bundle (`core/src/model`) imports nothing at all
@@ -61,6 +64,18 @@ test("packages only import the packages they are allowed to, and never by relati
           if (target.startsWith("..")) violations.push(`${name}/${file} reaches outside its package: ${specifier}`);
         }
       }
+    }
+  }
+  expect(violations).toEqual([]);
+});
+
+test("nothing the product is built from imports the recipes its tests run with", () => {
+  const violations: string[] = [];
+  for (const name of Object.keys(ALLOWED).filter((each) => each !== "standard-catalog")) {
+    const root = join(PACKAGES, name, "src");
+    for (const file of sources(root).filter((each) => !each.endsWith(".test.ts"))) {
+      if (imports(join(root, file)).some((specifier) => specifier.startsWith("@lanterna-rubra/standard-catalog")))
+        violations.push(`${name}/src/${file}`);
     }
   }
   expect(violations).toEqual([]);
@@ -151,14 +166,15 @@ test("what is published to npm can be installed from npm: it is complete, and de
       dependencies?: Record<string, string>;
     };
   // Every package is either on the list or private: nothing is published by accident, and
-  // nothing on the list is held back. The server, its store and its web UI are not npm packages.
+  // nothing on the list is held back. The server, its store and its web UI are not npm packages,
+  // and neither are the recipes the tests run with.
   const open = Object.keys(ALLOWED).filter((name) => manifest(name).private !== true);
   expect([...published].sort()).toEqual(open.sort());
   expect(
     Object.keys(ALLOWED)
       .filter((name) => !open.includes(name))
       .sort(),
-  ).toEqual(["server", "store", "ui"]);
+  ).toEqual(["server", "standard-catalog", "store", "ui"]);
 
   for (const [index, name] of published.entries()) {
     const pkg = manifest(name);

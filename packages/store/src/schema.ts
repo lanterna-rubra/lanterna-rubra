@@ -144,6 +144,7 @@ export interface RecipeVersionTable {
   digest: string;
   recipe_id: string;
   version: string;
+  /** `standard`: a recipe of the standard catalog the product shipped before 0.5. Stored then, never since. */
   kind: "code" | "yaml" | "standard";
   /**
    * Where the recipe came from when this digest was first stored. The same content may reach

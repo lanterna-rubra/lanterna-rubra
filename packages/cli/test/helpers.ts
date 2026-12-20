@@ -1,8 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+import type { Recipe } from "@lanterna-rubra/sdk";
+import { standardRecipes } from "@lanterna-rubra/standard-catalog";
+
 import { type Io, main } from "../src/index.ts";
+import { SDK_RANGE, STARTER_PACKAGES } from "../src/scaffold.ts";
 
 export const SDK_DIR = resolve(import.meta.dir, "../../sdk");
 
@@ -21,6 +25,104 @@ export function write(root: string, files: Record<string, string>): void {
 export function linkSdk(root: string): void {
   mkdirSync(join(root, "node_modules", "@lanterna-rubra"), { recursive: true });
   symlinkSync(SDK_DIR, join(root, "node_modules", "@lanterna-rubra", "sdk"), "dir");
+}
+
+/**
+ * The package of recipes these tests run with, where a test needs recipes that do real work:
+ * `lr` has none of its own. It is laid out as any package of recipes is.
+ */
+export const TEST_RECIPES = "@lanterna-rubra/standard-catalog";
+const TEST_RECIPES_DIR = resolve(import.meta.dir, "../../standard-catalog");
+
+/** Adds dependencies to a control repo's package.json, creating it if there is none. */
+function depend(root: string, dependencies: Record<string, string>): void {
+  const file = join(root, "package.json");
+  const manifest = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { name: "control", private: true };
+  manifest.dependencies = { ...manifest.dependencies, ...dependencies };
+  writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+/**
+ * A control repo that names the tests' package of recipes, as installed, with a policy that
+ * applies every one of them to every repository: a package's recipe applies only where a
+ * policy names it. `own` are ids of the control repo's own recipes, which the policy applies too.
+ */
+export function controlRepoWithTestRecipes(files: Record<string, string> = {}, own: string[] = []): string {
+  const root = controlRepo({
+    "lanterna-rubra.yml": `apiVersion: lanterna-rubra/v1\nkind: Config\ncatalog:\n  packages:\n    - "${TEST_RECIPES}"\n`,
+    "policies/test-recipes.yml": `apiVersion: lanterna-rubra/v1\nkind: Policy\nmetadata:\n  name: test-recipes\n  priority: 0\nspec:\n  recipes:\n${[
+      ...standardRecipes.map((recipe) => recipe.id),
+      ...own,
+    ]
+      .map((id) => `    - id: ${id}\n      enforcement: enforced\n`)
+      .join("")}`,
+    ...files,
+  });
+  depend(root, { [TEST_RECIPES]: "*" });
+  symlinkSync(TEST_RECIPES_DIR, join(root, "node_modules", "@lanterna-rubra", "standard-catalog"), "dir");
+  return root;
+}
+
+/**
+ * The recipes the product carried until 0.4, and the recipe of the community library that
+ * took the place of each: the table of docs/upgrading.md, which a test holds to this one.
+ */
+export const COUNTERPARTS: Readonly<Record<string, string>> = {
+  "ci-workflow-exists": "contents-ci-pipeline-exists",
+  "gitignore-exists": "contents-gitignore-exists",
+  "no-large-binaries": "contents-no-large-files",
+  "license-exists": "docs-license-exists",
+  "readme-exists": "docs-readme-exists",
+  "security-policy-exists": "docs-security-policy-exists",
+  "codeowners-exists": "ownership-codeowners-exists",
+  "codeowners-members-valid": "ownership-codeowners-owners-exist",
+  "codeowners-syntax-valid": "ownership-codeowners-syntax-valid",
+  "default-branch-name": "settings-default-branch-name",
+  "default-branch-protected": "settings-default-branch-protected",
+  "default-branch-requires-review": "settings-default-branch-requires-review",
+  "repo-has-description": "settings-has-description",
+  "recently-active": "settings-recently-active",
+};
+
+/**
+ * Recipes with the ids, severities and parameters of the library's, for what reads a catalog
+ * without evaluating: the tests' own recipes, each under the id of its counterpart.
+ */
+export const libraryStandIns: readonly Recipe[] = standardRecipes.map((recipe) => ({
+  ...recipe,
+  id: COUNTERPARTS[recipe.id] as string,
+  dependsOn: recipe.dependsOn?.map((id) => COUNTERPARTS[id] as string),
+}));
+
+/**
+ * What `bun install` does for the packages a new control repo starts with, without the
+ * network: each is installed, with a recipe of every id the first policy names. They stand in
+ * for the packages of the community library, which no test downloads: the recipes of the
+ * settings package read a setting, the others look for a file.
+ */
+export function installStarterPackages(root: string): void {
+  for (const [name, { recipes }] of Object.entries(STARTER_PACKAGES)) {
+    const check = name.endsWith("-settings")
+      ? "  check:\n    setting: { path: defaultBranch.protected, equals: true }"
+      : "  check:\n    fileExists: README.md";
+    write(join(root, "node_modules", ...name.split("/")), {
+      "package.json": `${JSON.stringify({ name, version: "0.1.0", peerDependencies: { "@lanterna-rubra/sdk": SDK_RANGE } })}\n`,
+      ...Object.fromEntries(recipes.map((id) => [`recipes/${id}.yml`, yamlRecipe(id, check)])),
+    });
+  }
+}
+
+/** A control repo that names the packages a new one starts with, installed as above, and has no policies. */
+export function controlRepoWithStarterPackages(files: Record<string, string> = {}): string {
+  const root = controlRepo({
+    "lanterna-rubra.yml": `apiVersion: lanterna-rubra/v1\nkind: Config\ncatalog:\n  packages:\n${Object.keys(STARTER_PACKAGES)
+      .map((name) => `    - "${name}"\n`)
+      .join("")}`,
+    ...files,
+  });
+  depend(root, Object.fromEntries(Object.entries(STARTER_PACKAGES).map(([name, { range }]) => [name, range])));
+  installStarterPackages(root);
+  return root;
 }
 
 export function controlRepo(files: Record<string, string> = {}): string {

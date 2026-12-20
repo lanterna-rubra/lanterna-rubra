@@ -3,7 +3,6 @@ import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { PACKAGE_NAME } from "@lanterna-rubra/core";
-import { standardRecipes } from "@lanterna-rubra/standard-catalog";
 
 import { EXIT, type Io, painter, UsageError } from "../io.ts";
 import {
@@ -19,6 +18,7 @@ import {
   recipeFiles,
   recipePackageJson,
   recipePackageReadme,
+  STARTER_PACKAGES,
   tsconfigJson,
 } from "../scaffold.ts";
 import { CONFIG_FILE } from "../workspace.ts";
@@ -89,14 +89,14 @@ export async function initCommand(
     "templates/changelog.md.hbs": CHANGELOG_TEMPLATE,
     // One worked example, so that `lr test` and `lr validate` have something to show.
     ...recipeFiles({ id: "changelog-exists", example: true }, "yaml"),
-    // What a control repo without policies does anyway, written down so that it can be changed:
-    // the standard catalog counts, and the example starts where every new recipe should.
+    // A package's recipe applies only where a policy names it, so the first policy names those
+    // a new control repo starts with; the example starts where every new recipe should.
     "policies/baseline.yml": policyFile({
       name: "baseline",
       priority: 0,
       description: "What every repository is held to.",
       entries: [
-        ...standardRecipes.map((recipe) => ({ id: recipe.id, enforcement: "enforced" })),
+        ...Object.values(STARTER_PACKAGES).flatMap(({ recipes }) => recipes.map((id) => ({ id, enforcement: "enforced" }))),
         { id: "changelog-exists", enforcement: "advisory" },
       ].sort((a, b) => a.id.localeCompare(b.id)),
     }),
@@ -110,7 +110,7 @@ export async function initCommand(
   io.out("");
   io.out("Next:");
   if (root !== resolve(io.cwd)) io.out(`  cd ${positionals[0]}`);
-  io.out("  bun install             # installs the recipe SDK");
+  io.out("  bun install             # installs the recipe SDK and the packages of recipes");
   io.out("  lr test                 # runs the example recipe's tests");
   io.out("  lr recipe new <id>      # scaffolds your first recipe");
   io.out("  lr run --repo <path>    # evaluates a checkout against policies/baseline.yml");

@@ -139,9 +139,10 @@ describe("working in a package of recipes", () => {
     // The policy that lies there is not read: nothing of it is reported, and nothing is applied by it.
     expect(result.json().policies).toEqual([]);
 
-    // Names the product has: whoever names the package would have their build fail on them.
-    const taken = await newPackage();
-    write(taken, {
+    // The product has no recipes or templates of its own, so no name is taken: a package may
+    // call a recipe readme-exists.
+    const free = await newPackage();
+    write(free, {
       "templates/readme.md.hbs": "# {{repo.name}}\n",
       "recipes/readme-exists.yml": [
         "apiVersion: lanterna-rubra/v1",
@@ -152,17 +153,8 @@ describe("working in a package of recipes", () => {
         "",
       ].join("\n"),
     });
-    const clash = await lr(["validate", "--format", "json"], taken);
-    expect(clash.code).toBe(1);
-    expect(
-      (clash.json().issues as Array<{ severity: string; code: string; message: string }>)
-        .filter((issue) => issue.severity === "error")
-        .map((issue) => `${issue.code}: ${issue.message}`)
-        .sort(),
-    ).toEqual([
-      'duplicate_template: templates/readme.md.hbs: "readme.md.hbs" is a template of the standard catalog, and a package may not replace it. Give it a name of its own.',
-      'shadows_standard: Recipe id "readme-exists" in recipes/readme-exists.yml is the id of a standard recipe, and a package may not replace one. Give it an id of its own.',
-    ]);
+    const allowed = await lr(["validate", "--format", "json"], free);
+    expect((allowed.json().issues as Array<{ severity: string }>).filter((issue) => issue.severity === "error")).toEqual([]);
 
     const empty = await newPackage();
     setManifest(empty, (data) => {
@@ -213,11 +205,11 @@ describe("from a package to the control repo that names it", () => {
 
     const repo = tempDir("lr-repo-");
     write(repo, { "README.md": "# repo\n" });
-    const run = await lr(["run", "--repo", repo, "--no-standard", "--format", "json"], root);
+    const run = await lr(["run", "--repo", repo, "--format", "json"], root);
     expect((run.json().results as Array<{ recipeId: string; status: string }>).map((row) => `${row.recipeId} ${row.status}`)).toEqual([
       "node-changelog-exists fail",
     ]);
-    const fix = await lr(["fix", "--repo", repo, "--recipe", "node-changelog-exists", "--no-standard"], root);
+    const fix = await lr(["fix", "--repo", repo, "--recipe", "node-changelog-exists"], root);
     expect(fix.code, fix.stderr).toBe(0);
     expect(fix.stdout).toContain("+++ b/CHANGELOG.md");
     expect(fix.stdout).toContain("+# Changelog");

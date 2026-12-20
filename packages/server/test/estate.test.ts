@@ -526,7 +526,7 @@ spec:
       });
     }
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nrollups:\n  dimensions: [team, tier]\n"),
+      "lanterna-rubra.yml": configYaml("rollups:\n  dimensions: [team, tier]\n"),
       ...controlFiles(),
     });
     installation = await testInstallation({

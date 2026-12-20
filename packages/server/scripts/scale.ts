@@ -9,7 +9,11 @@ import { generateKeyPairSync } from "node:crypto";
  *   bun run scale --repos 10000 --recipes 200 --policies 50 --exemptions 1000 --pull-requests 2000
  *
  *   --repos <n>          Repositories in the estate. Default 1000.
- *   --recipes <n>        Recipes in the catalog, the standard ones included. Default 200.
+ *   --recipes <n>        Recipes in the catalog. Default 200. With policies, fourteen of them
+ *                        are those of a package of recipes the control repo names — recipes
+ *                        that read settings, the organization and the clock — as an
+ *                        installation's would be; without, a package's recipes apply
+ *                        nowhere, and every recipe is one of the control repo's own.
  *   --policies <n>       Policies in the control repo. Default 0: none, every recipe enforced.
  *   --exemptions <n>     Exemptions in the control repo. Default 0.
  *   --pull-requests <n>  Measure remediation (W13): a recipe with a fix that every repository
@@ -44,7 +48,7 @@ import { generateKeyPairSync } from "node:crypto";
  * The database is the embedded PostgreSQL of the test suite with durability left on. The numbers
  * describe the machine they were taken on, which the report names.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { cpus, platform, release, tmpdir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -95,7 +99,10 @@ const CHANGED = Number(values.changed);
 const command = values.bin ? [resolve(values.bin)] : [process.execPath, join(import.meta.dir, "../src/bin.ts")];
 const API_TOKEN = "scale-token-0123456789abcdef";
 const INTERNAL_TOKEN = "scale-internal-0123456789abcdef";
-const STANDARD = 14;
+// The package of recipes the tests run with, named as an installation names one. Its recipes
+// apply where a policy names them, so it is part of the catalog only when there are policies.
+const PACKAGE = "@lanterna-rubra/standard-catalog";
+const PACKAGED = Number(values.policies) > 0 ? standardRecipes.length : 0;
 
 /** A catalog of the requested size: declarative recipes of every kind, and some code. */
 function generatedRecipes(count: number): Record<string, string> {
@@ -373,7 +380,7 @@ await Bun.write(
   join(control, "lanterna-rubra.yml"),
   `apiVersion: lanterna-rubra/v1\nkind: Config\nconnections:\n  - id: main\n    provider: github\n    organization: acme\n${
     PULLS > 0 ? "    mode: read-write\n" : ""
-  }${POLICIES > 0 || EXEMPTIONS > 0 ? "rollups:\n  dimensions: [team, tier, topics]\n" : ""}${
+  }${PACKAGED > 0 ? `catalog:\n  packages:\n    - "${PACKAGE}"\n` : ""}${POLICIES > 0 || EXEMPTIONS > 0 ? "rollups:\n  dimensions: [team, tier, topics]\n" : ""}${
     // The limits of a run are lifted for the campaigns that set the scene; their rate is what bounds each run.
     PULLS > 0
       ? `remediation:\n  maxNewPerRun: ${Math.max(Math.min(PULLS, SCENE_BATCH), MAX_NEW)}\n  maxNewPerRecipePerRun: ${Math.max(Math.min(PULLS, SCENE_BATCH), MAX_NEW)}\n`
@@ -381,12 +388,21 @@ await Bun.write(
   }`,
 );
 const generated = {
-  ...generatedRecipes(Math.max(0, RECIPES - STANDARD - (PULLS > 0 ? 1 : 0))),
+  ...generatedRecipes(Math.max(0, RECIPES - PACKAGED - (PULLS > 0 ? 1 : 0))),
   ...(PULLS > 0 ? { [`recipes/${FIX_RECIPE}.yml`]: fixRecipe[`recipes/${FIX_RECIPE}.yml`] as string } : {}),
 };
 if (PULLS > 0) await Bun.write(join(control, "templates/notice.hbs"), fixRecipe["templates/notice.hbs"] as string);
+if (PACKAGED > 0) {
+  // What an install leaves in a control repo that is a directory: the package, where it is looked for.
+  await Bun.write(
+    join(control, "package.json"),
+    `${JSON.stringify({ name: "control", private: true, dependencies: { [PACKAGE]: "*" } })}\n`,
+  );
+  await mkdir(join(control, "node_modules", "@lanterna-rubra"), { recursive: true });
+  await symlink(resolve(import.meta.dir, "../../standard-catalog"), join(control, "node_modules", PACKAGE), "dir");
+}
 const recipeIds = [
-  ...standardRecipes.map((recipe) => recipe.id),
+  ...(PACKAGED > 0 ? standardRecipes.map((recipe) => recipe.id) : []),
   ...Object.keys(generated).map((path) => path.replace(/^recipes\/|\.(yml|ts)$/g, "")),
 ].sort();
 for (const [path, text] of Object.entries({

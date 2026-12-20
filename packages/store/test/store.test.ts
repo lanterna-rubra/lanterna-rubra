@@ -210,10 +210,11 @@ describe("catalog versions", () => {
       controlCommit: "c".repeat(40),
       digest: "catalog-digest",
       config: { schedule: { cron: "0 1 * * *" } },
-      issues: [{ severity: "warning", code: "shadows_standard", message: "m" }],
+      issues: [{ severity: "warning", code: "shadows_package", message: "m" }],
       governance: { implicit: true, policies: [], exemptions: [] },
       engineVersion: "0.1.0",
       recipes: [
+        // As a catalog version built before 0.5 holds one: a recipe the product carried, with no source.
         {
           id: "readme-exists",
           digest: "d-readme",

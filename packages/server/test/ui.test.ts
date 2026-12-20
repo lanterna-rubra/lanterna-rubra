@@ -950,7 +950,7 @@ describe.skipIf(!BROWSER)("the UI in a browser", () => {
 
   test("UI8: an installation in which nothing has run yet says so on every page, and breaks on none", async () => {
     const control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nschedule:\n  cron: '0 3 29 2 *'\n"),
+      "lanterna-rubra.yml": configYaml("schedule:\n  cron: '0 3 29 2 *'\n"),
     });
     const fresh = await testInstallation({
       control,

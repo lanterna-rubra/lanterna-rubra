@@ -14,7 +14,7 @@ import {
   releaseOf,
   resolveCatalogPackages,
 } from "../src/index.ts";
-import { recipe, repo } from "./helpers.ts";
+import { repo } from "./helpers.ts";
 
 const modelPath = join(import.meta.dir, "..", "src", "model", "index.ts");
 
@@ -97,18 +97,10 @@ describe("loadCatalog", () => {
     expect(report.outcomes.map((o) => `${o.recipeId}:${o.status}`)).toEqual(["declared:pass", "top-level:pass", "in-folder:pass"]);
   });
 
-  test("a local recipe shadows a standard one with the same id, with a warning", async () => {
-    const catalog = await loadCatalog({ root, compileYaml, standard: [recipe("declared"), recipe("builtin")] });
-    expect(catalog.entries.find((e) => e.recipe.id === "declared")?.origin).toBe("local");
-    expect(catalog.entries.find((e) => e.recipe.id === "builtin")?.origin).toBe("standard");
-    expect(catalog.issues.find((issue) => issue.code === "shadows_standard")?.message).toBe(
-      'recipes/declared.yml replaces the standard recipe "declared"',
-    );
-  });
-
-  test("works without a control repo: the standard catalog alone", async () => {
-    const catalog = await loadCatalog({ standard: [recipe("builtin")] });
-    expect(catalog.recipes.map((r) => r.id)).toEqual(["builtin"]);
+  test("without a control repo there is no recipe: the engine ships none of its own", async () => {
+    const catalog = await loadCatalog();
+    expect(catalog.recipes).toEqual([]);
+    expect(catalog.entries).toEqual([]);
     expect(catalog.issues).toEqual([]);
   });
 });
@@ -138,7 +130,6 @@ describe("recipes from packages", () => {
         dependencies: { "@acme/recipes-node": "^2.0.0", "recipes-docker": "1.0.0", "recipes-clash": "1.0.0", "no-recipes": "1.0.0" },
         devDependencies: {
           "recipes-shadowed": "1.0.0",
-          "recipes-standard": "1.0.0",
           "recipes-templates": "1.0.0",
           "not-installed": "1.0.0",
         },
@@ -159,7 +150,6 @@ describe("recipes from packages", () => {
       "templates/dockerignore.hbs": "x\n",
     });
     await installed("recipes-clash", "1.0.0", { "recipes/again.yml": "id: docker-base-pinned\n", "templates/nvmrc.hbs": "20\n" });
-    await installed("recipes-standard", "1.0.0", { "recipes/readme.yml": "id: readme-exists\n" });
     await installed("recipes-templates", "1.0.0", { "recipes/t.yml": "id: templated\n", "templates/readme.md.hbs": "mine\n" });
     await installed("recipes-unnamed", "1.0.0", { "recipes/unnamed.yml": "id: unnamed\n" });
     await installed("no-recipes", "1.0.0", { "index.js": "export {};" });
@@ -304,39 +294,21 @@ describe("recipes from packages", () => {
     ]);
   });
 
-  test("the same id in two packages, or in a package and the standard catalog, is an error that names both", async () => {
+  test("the same id in two packages is an error that names both", async () => {
     const two = await loadCatalog({ root, compileYaml, packages: await named("recipes-docker", "recipes-clash") });
     expect(two.issues.filter((issue) => issue.code === "duplicate_id").map((issue) => issue.message)).toEqual([
       'Recipe id "docker-base-pinned" is defined in both recipes-clash/recipes/again.yml and recipes-docker/recipes/docker-base-pinned.yml',
     ]);
     expect(two.recipes.map((item) => item.id)).not.toContain("docker-base-pinned");
-
-    const standard = [recipe("readme-exists")];
-    const clash = await loadCatalog({ root, compileYaml, standard, packages: await named("recipes-standard") });
-    expect(clash.issues.filter((issue) => issue.severity === "error").map((issue) => [issue.code, issue.message])).toEqual([
-      [
-        "duplicate_id",
-        "Recipe id \"readme-exists\" is defined in recipes-standard/recipes/readme.yml and is also a standard recipe. A recipe of the control repo's own may replace a standard recipe; a package's may not.",
-      ],
-    ]);
   });
 
-  test("a template of one name in two packages, or in a package and the product, is an error", async () => {
+  test("a template of one name in two packages is an error", async () => {
     const two = await loadCatalog({ root, compileYaml, packages: await named("@acme/recipes-node", "recipes-clash", "recipes-docker") });
     expect(two.issues.filter((issue) => issue.code === "duplicate_template").map((issue) => [issue.file, issue.message])).toEqual([
       [
         "recipes-clash/templates/nvmrc.hbs",
         'Template "nvmrc.hbs" of the package recipes-clash is also a template of the package @acme/recipes-node',
       ],
-    ]);
-    const builtIn = await loadCatalog({
-      root,
-      compileYaml,
-      packages: await named("recipes-templates"),
-      standardTemplates: ["readme.md.hbs"],
-    });
-    expect(builtIn.issues.filter((issue) => issue.severity === "error").map((issue) => issue.message)).toEqual([
-      'Template "readme.md.hbs" of the package recipes-templates is also a template of the standard catalog',
     ]);
   });
 });

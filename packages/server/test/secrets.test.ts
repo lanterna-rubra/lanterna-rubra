@@ -26,7 +26,7 @@ ${body}
 function catalog(webPort: number): Record<string, string> {
   const calls = `\n  secrets: ["SERVICE_TOKEN"], network: ["127.0.0.1:${webPort}"], inputs: ["external"], ttl: "1h",`;
   return {
-    "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nexecution:\n  recipeTimeoutSeconds: 5\n  jobTimeoutSeconds: 120\n"),
+    "lanterna-rubra.yml": configYaml("execution:\n  recipeTimeoutSeconds: 5\n  jobTimeoutSeconds: 120\n"),
     "recipes/uses.ts": recipe(
       "uses",
       calls,
@@ -216,7 +216,7 @@ for (const level of levels) {
 describe("a recipe process that fails with a secret in its last words", () => {
   test("the failure is recorded and logged without the value, on every attempt", async () => {
     const control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nexecution:\n  maxAttempts: 2\n"),
+      "lanterna-rubra.yml": configYaml("execution:\n  maxAttempts: 2\n"),
       "recipes/uses.ts": recipe("uses", `\n  secrets: ["SERVICE_TOKEN"],`, `    return { status: "pass" };`),
     });
     let started = 0;

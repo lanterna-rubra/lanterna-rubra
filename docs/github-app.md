@@ -116,8 +116,9 @@ to an App before the installation matters.
 ## What has been verified
 
 A complete run with an App created by these steps — the five permissions above and no others,
-installed on an organization and on a personal account — read everything the standard catalog
-needs, branch protection and rulesets included, and GitHub refused nothing
+installed on an organization and on a personal account — read everything the recipes of the
+community library's `settings` and `ownership` packages need, branch protection and rulesets
+included, and GitHub refused nothing
 ([measurements](validations/v6-inventory-cost.md#what-a-github-app-showed)).
 
 ## Letting it open pull requests

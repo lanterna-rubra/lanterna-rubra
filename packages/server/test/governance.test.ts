@@ -153,7 +153,7 @@ describe("policies, exemptions and scores through whole runs", () => {
       ],
     });
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nrollups:\n  dimensions: [tier]\n"),
+      "lanterna-rubra.yml": configYaml("rollups:\n  dimensions: [tier]\n"),
       "recipes/has-license.yml": recipe("has-license", "critical", "  check:\n    fileExists: LICENSE"),
       "recipes/has-readme.yml": recipe("has-readme", "medium", "  check:\n    fileExists: README.md"),
       "recipes/has-ci.yml": recipe("has-ci", "low", "  check:\n    fileExists: '.github/workflows/*.yml'"),

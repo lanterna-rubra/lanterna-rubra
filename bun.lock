@@ -10,6 +10,9 @@
     },
     "examples/control-repo": {
       "name": "control-repo",
+      "dependencies": {
+        "@lanterna-rubra/recipes-ownership": "^0.1.0",
+      },
       "devDependencies": {
         "@lanterna-rubra/sdk": "^0.4.0",
         "@types/bun": "latest",
@@ -26,8 +29,10 @@
         "@lanterna-rubra/declarative": "workspace:*",
         "@lanterna-rubra/provider-github": "workspace:*",
         "@lanterna-rubra/sdk": "workspace:*",
-        "@lanterna-rubra/standard-catalog": "workspace:*",
         "yaml": "^2.9.1",
+      },
+      "devDependencies": {
+        "@lanterna-rubra/standard-catalog": "workspace:*",
       },
     },
     "packages/core": {
@@ -74,12 +79,14 @@
         "@lanterna-rubra/core": "workspace:*",
         "@lanterna-rubra/declarative": "workspace:*",
         "@lanterna-rubra/provider-github": "workspace:*",
-        "@lanterna-rubra/standard-catalog": "workspace:*",
         "@lanterna-rubra/store": "workspace:*",
         "@lanterna-rubra/ui": "workspace:*",
         "croner": "^11.1.0",
         "kysely": "^0.29.9",
         "zod": "^4.0.0",
+      },
+      "devDependencies": {
+        "@lanterna-rubra/standard-catalog": "workspace:*",
       },
     },
     "packages/standard-catalog": {
@@ -155,6 +162,8 @@
     "@lanterna-rubra/declarative": ["@lanterna-rubra/declarative@workspace:packages/declarative"],
 
     "@lanterna-rubra/provider-github": ["@lanterna-rubra/provider-github@workspace:packages/provider-github"],
+
+    "@lanterna-rubra/recipes-ownership": ["@lanterna-rubra/recipes-ownership@0.1.0", "", { "peerDependencies": { "@lanterna-rubra/sdk": "^0.4.0" } }, "sha512-fdXKcW/PAB3Fphg3ezZeTQ9epu+N+9sOGvMVDKJugmJozFDfaNv68rfBfmG1siyJQexnvCXq7khyD5qplRnVIg=="],
 
     "@lanterna-rubra/sdk": ["@lanterna-rubra/sdk@workspace:packages/sdk"],
 

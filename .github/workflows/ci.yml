@@ -136,17 +136,38 @@ jobs:
         run: |
           chmod +x "dist/${{ matrix.exe }}"
           "dist/${{ matrix.exe }}" --version
-      # No Bun on this runner: the executable is on its own. A fixture that satisfies the
-      # recipe must exit 0, one that does not must exit 1.
+      # No Bun on this runner: the executable is on its own. It has no recipes of its own
+      # either, so a control repo with one declarative recipe is written here. A fixture that
+      # satisfies the recipe must exit 0, one that does not must exit 1, and the fix is verified.
       - name: lr run on fixtures
         shell: bash
         run: |
           lr="$PWD/dist/${{ matrix.exe }}"
-          fixtures=packages/standard-catalog/recipes/codeowners-exists/fixtures
-          "$lr" run --repo "$fixtures/in-dot-github" --recipe codeowners-exists
-          code=0; "$lr" run --repo "$fixtures/empty" --recipe codeowners-exists || code=$?
+          fixtures="$PWD/packages/standard-catalog/recipes/codeowners-exists/fixtures"
+          mkdir -p smoke/recipes && cd smoke
+          printf 'apiVersion: lanterna-rubra/v1\nkind: Config\n' > lanterna-rubra.yml
+          cat > recipes/owners-file.yml <<'RECIPE'
+          apiVersion: lanterna-rubra/v1
+          kind: Recipe
+          metadata:
+            id: owners-file
+            version: 1.0.0
+            title: Repository has a CODEOWNERS file
+            severity: high
+          spec:
+            check:
+              fileExists: .github/CODEOWNERS
+            fix:
+              createFile: { path: .github/CODEOWNERS, content: "* @owner" }
+          RECIPE
+          "$lr" validate
+          "$lr" run --repo "$fixtures/in-dot-github" --recipe owners-file
+          code=0; "$lr" run --repo "$fixtures/empty" --recipe owners-file || code=$?
           test "$code" -eq 1
-          "$lr" fix --repo "$fixtures/empty" --recipe gitignore-exists --format json | grep -q '"status": "fixed"'
+          "$lr" fix --repo "$fixtures/empty" --recipe owners-file --format json | grep -q '"status": "fixed"'
+          # Outside a control repo there is nothing to evaluate with, and that is a usage error.
+          code=0; (cd "$fixtures/empty" && "$lr" run) || code=$?
+          test "$code" -eq 3
 
   # The server executable on its own, without Bun on the runner: it starts, prints the API
   # document, and its roles run as separate processes through the suite written for that.

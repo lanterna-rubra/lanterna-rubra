@@ -44,7 +44,7 @@ const codeRecipe = (id: string, file: string) => `export default {
 `;
 const policy = (recipes: string[]) =>
   `apiVersion: lanterna-rubra/v1\nkind: Policy\nmetadata:\n  name: baseline\n  priority: 0\nspec:\n  recipes:\n${recipes.map((id) => `    - { id: ${id}, enforcement: enforced }`).join("\n")}\n`;
-const config = (...packages: string[]) => configYaml(`catalog:\n  standard: false\n  packages: ${JSON.stringify(packages)}\n`);
+const config = (...packages: string[]) => configYaml(`catalog:\n  packages: ${JSON.stringify(packages)}\n`);
 const manifest = (version: string, extra: Record<string, string> = {}) =>
   `${JSON.stringify({ name: "control", private: true, dependencies: { "@acme/recipes-docs": version, "recipes-unnamed": "1.0.0", ...extra } })}\n`;
 const DOCS = "node_modules/@acme/recipes-docs";
@@ -129,7 +129,7 @@ describe("recipes from packages named in the control repo", () => {
       ],
       ["has-license", true, "local", null, "yaml", "recipes/has-license.yml"],
     ]);
-    // The implicit policy is the standard catalog and the control repo's own recipes.
+    // The implicit policy is the control repo's own recipes.
     expect(await pairs()).toEqual(["api/has-license pass enforced", "web/has-license pass enforced"]);
 
     const version = await stored();

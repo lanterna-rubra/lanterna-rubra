@@ -84,17 +84,8 @@ describe("an installation in front of the GitHub API", () => {
     expect(run.health.errors).toEqual({});
     const recipes = await api("/recipes");
     const ids = (recipes.body.items as Array<{ id: string; origin: string }>).map((recipe) => recipe.id);
-    // The organization's three recipes and the standard catalog.
-    expect(ids).toEqual(
-      expect.arrayContaining([
-        "has-readme",
-        "has-ci",
-        "codeowners-are-members",
-        "readme-exists",
-        "default-branch-protected",
-        "recently-active",
-      ]),
-    );
+    // The organization's four recipes, and no others: the server has none of its own.
+    expect(ids.sort()).toEqual(["codeowners-are-members", "gitignore-exists", "has-ci", "has-readme"]);
     expect(run.health.pairs.total).toBe(25 * ids.length);
     // One paged inventory query, the directory, and per repository one token and one archive.
     expect(run.health.apiCalls.main["content.archive"]).toBe(25);
@@ -110,7 +101,7 @@ describe("an installation in front of the GitHub API", () => {
     const before = (await finished()).id;
     expect((await api("/runs", { method: "POST", body: "{}" })).status).toBe(202);
     const run = await finished(before);
-    expect(run.health.pairs.stale).toBe(25 * 2); // the two recipes that declare `org`
+    expect(run.health.pairs.stale).toBe(25); // the one recipe that declares `org`
     const after = await api("/recipes/codeowners-are-members/results?status=fail");
     expect((after.body.items as Array<{ message: string }>).map((item) => item.message)).toEqual(
       Array(4).fill("alice left the organization"),

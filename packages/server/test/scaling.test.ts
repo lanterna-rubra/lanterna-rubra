@@ -74,7 +74,7 @@ const finishedRun = (target: TestInstallation, runId: number) =>
 describe("what a number of workers is scaled on", () => {
   test("counts what a worker holds or could take now, and nothing that only waits", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(10),
     });
     // No worker: the queue stays as the test leaves it.
@@ -173,7 +173,7 @@ describe("what a number of workers is scaled on", () => {
 describe("a worker that is given a time to stop in", () => {
   test("gives back what it could not finish, and the job keeps its attempt", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(2_500),
     });
     const telemetry = createTelemetry({ metrics: true, role: "worker", version: "0.0.0-test" });
@@ -223,7 +223,7 @@ describe("a worker that is given a time to stop in", () => {
 
   test("finishes what it holds when that ends in time, as a worker without one does", async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/slow-check.ts": slow(300),
     });
     installation = await testInstallation({ control, kit: providerKit({ main: estate(6) }), workers: 0 });

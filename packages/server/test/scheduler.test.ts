@@ -44,9 +44,7 @@ describe("the schedule", () => {
 
   beforeAll(async () => {
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml(
-        'catalog:\n  standard: false\nschedule:\n  cron: "0 1 * * *"\n  timezone: UTC\n  fullRunEveryDays: 7\n',
-      ),
+      "lanterna-rubra.yml": configYaml('schedule:\n  cron: "0 1 * * *"\n  timezone: UTC\n  fullRunEveryDays: 7\n'),
       "recipes/has-readme.yml": RECIPE,
     });
     const provider = new MemoryProvider("acme", { repositories: [{ name: "one", files: { "README.md": "# one" } }] });
@@ -115,7 +113,7 @@ describe("the schedule", () => {
 
   test("a change of schedule in the control repo is picked up by the run that builds it", async () => {
     await updateControlRepo(control, {
-      "lanterna-rubra.yml": configYaml('catalog:\n  standard: false\nschedule:\n  cron: "0 */6 * * *"\n'),
+      "lanterna-rubra.yml": configYaml('schedule:\n  cron: "0 */6 * * *"\n'),
     });
     clock = new Date(clock.getTime() + DAY);
     await settle();
@@ -145,7 +143,7 @@ describe("a first run that fails", () => {
       expect(failed).toMatchObject([{ status: "failed", stage: "catalog" }]);
       expect(failed[0]?.error).toStartWith('lanterna-rubra.yml schedule.cron: "nonsense" is not a cron expression: expected 5 ');
 
-      await updateControlRepo(control, { "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n") });
+      await updateControlRepo(control, { "lanterna-rubra.yml": configYaml("") });
       await installation.scheduler.tick();
       expect((await installation.db.selectFrom("run").select("id").execute()).length).toBe(1);
       clock = new Date(clock.getTime() + 61_000);

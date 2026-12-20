@@ -176,7 +176,8 @@ it passed to `pass({ data })`. This is how one recipe locates a file and others 
 for a recipe that is not in `dependsOn` is an error. Cycles and unknown ids are rejected by
 `lr validate`.
 
-A recipe may depend on recipes from the standard catalog.
+A recipe may depend on a recipe of a [package](configuration.md#recipes-from-packages) the
+control repo names.
 
 ## Parameters
 
@@ -642,7 +643,8 @@ Fixtures are read as they are and never modified, including by fixes.
 ## The `lr` command line
 
 `lr` finds the control repo by looking for `lanterna-rubra.yml` in the current directory and its
-parents. Without one, `lr run` and `lr fix` use the standard catalog alone.
+parents. `lr` has no recipes of its own: outside a control repo and a package of recipes,
+`lr run` and `lr fix` have nothing to evaluate with, and say so.
 
 It works the same way in a [package of recipes](configuration.md#writing-a-package-of-recipes),
 which it knows by `"lanterna-rubra": { "kind": "recipes" }` in the `package.json`. There
@@ -651,7 +653,7 @@ which it knows by `"lanterna-rubra": { "kind": "recipes" }` in the `package.json
 
 | Command | What it does |
 |---|---|
-| `lr init [dir] [--force] [--sdk <dir>]` | Create a control repo with one worked example and a baseline policy. |
+| `lr init [dir] [--force] [--sdk <dir>]` | Create a control repo with one worked example, the packages of the [community library](https://github.com/lanterna-rubra/recipes) it starts with, and a baseline policy that applies their recipes. |
 | `lr init [dir] --package [--name <name>]` | Create a package of recipes with one worked example. `--name` is the name it is published under; the default is the directory's name. |
 | `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. Where `policies/baseline.yml` exists, the recipe is added to it as advisory. |
 | `lr policy new <name> [--recipe <id>]… [--enforcement advisory\|enforced] [--priority <n>]` | Write a policy for the named recipes — or, without `--recipe`, for those no policy mentions yet. |
@@ -680,7 +682,6 @@ Options shared by `run` and `fix`:
 | `--context <file>` | YAML or JSON with `settings`, `org` (`members`, `teams`) and `attributes`. |
 | `--attr <key=value>` | Set a repository attribute. Repeatable. |
 | `--allow-network` | Let recipes reach the hosts they declare in `network`. |
-| `--no-standard` | Leave the standard catalog out. |
 | `--format <human\|json>` | Output format. |
 
 A [secret](#secrets) a recipe declares is read from the environment, as `LR_SECRET_<NAME>` — or
@@ -689,7 +690,7 @@ skipped, and the variable is named.
 
 `lr fix --apply` refuses to overwrite files that have uncommitted changes unless `--force` is
 given, and refuses a remote repository altogether: `lr` never writes to one. A local recipe
-with the id of a standard recipe replaces it; `lr validate` reports this as a warning.
+with the id of a package's recipe replaces it; `lr validate` reports this as a warning.
 
 The `lr server` commands talk to a server's [API](api.md). The address comes from `--server` or
 the `LR_SERVER_URL` environment variable; the token only from `LR_API_TOKEN`, so that it never
@@ -766,7 +767,7 @@ next to the new `rawStatus`.
     }
   ],
   "skipped": [
-    { "recipeId": "codeowners-members-valid", "title": "Everyone in CODEOWNERS is a current member of the organization", "reason": "input_unavailable", "missingInputs": ["org"] }
+    { "recipeId": "ownership-codeowners-owners-exist", "title": "Everyone in CODEOWNERS is a current member of the organization", "reason": "input_unavailable", "missingInputs": ["org"] }
   ],
   "summary": { "pass": 0, "fail": 1, "error": 0, "blocked": 0, "not_applicable": 0, "exempt": 0, "skipped": 1 },
   "score": {

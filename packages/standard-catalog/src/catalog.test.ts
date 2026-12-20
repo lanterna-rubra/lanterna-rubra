@@ -6,7 +6,7 @@ import { standardRecipes, standardTemplates } from "./index.ts";
 
 test("the standard catalog is structurally valid", () => {
   const issues = validateCatalog(
-    standardRecipes.map((recipe) => ({ recipe, kind: "standard" as const, origin: "standard" as const, digest: "" })),
+    standardRecipes.map((recipe) => ({ recipe, kind: "code" as const, origin: "local" as const, digest: "" })),
   );
   expect(issues).toEqual([]);
   expect(standardRecipes.map((recipe) => recipe.id)).toEqual([

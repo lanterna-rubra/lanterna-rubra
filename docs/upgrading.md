@@ -173,7 +173,97 @@ Nothing else needs doing. Also new, for whoever wants them:
 ## To the version after 0.4
 
 `migrate` adds one column to the table of runs — where a run's trace is kept — and changes
-nothing that is stored. Nothing needs doing.
+nothing that is stored. One thing needs doing, and it is in the control repo: see
+[The standard catalog is gone](#the-standard-catalog-is-gone) before you upgrade.
+
+### The standard catalog is gone
+
+`lr` and the server no longer carry recipes of their own. The fourteen that came with the
+product live on in the [community library](https://github.com/lanterna-rubra/recipes), as
+recipes of four packages, under new ids. A control repo that relied on them names those
+packages and uses the new ids. Nothing converts this for you.
+
+**Change the control repo first, while the installation is still on 0.4.** What follows is
+valid on both versions — 0.4 reads packages of recipes too — so the upgrade itself then changes
+nothing more. To compare before you switch, a policy on 0.4 can name the new ids as `advisory`
+beside the old ones for a night.
+
+**What to change in the control repo:**
+
+1. Add the packages, and commit `package.json` and the lockfile:
+
+   ```console
+   $ bun add @lanterna-rubra/recipes-contents @lanterna-rubra/recipes-docs @lanterna-rubra/recipes-ownership @lanterna-rubra/recipes-settings
+   ```
+
+2. Name them in `lanterna-rubra.yml`, and remove `catalog.standard` if it is there — the new
+   version refuses a file that still has it, with a message that says so:
+
+   ```yaml
+   catalog:
+     packages:
+       - "@lanterna-rubra/recipes-contents"
+       - "@lanterna-rubra/recipes-docs"
+       - "@lanterna-rubra/recipes-ownership"
+       - "@lanterna-rubra/recipes-settings"
+   ```
+
+3. Replace the ids wherever they are written: in policies, in exemptions, in the `dependsOn`
+   of your own recipes, and in the `deps` of their tests.
+
+   | Until 0.4 | Now | Package |
+   |---|---|---|
+   | `ci-workflow-exists` | `contents-ci-pipeline-exists` | `@lanterna-rubra/recipes-contents` |
+   | `gitignore-exists` | `contents-gitignore-exists` | `@lanterna-rubra/recipes-contents` |
+   | `no-large-binaries` | `contents-no-large-files` | `@lanterna-rubra/recipes-contents` |
+   | `license-exists` | `docs-license-exists` | `@lanterna-rubra/recipes-docs` |
+   | `readme-exists` | `docs-readme-exists` | `@lanterna-rubra/recipes-docs` |
+   | `security-policy-exists` | `docs-security-policy-exists` | `@lanterna-rubra/recipes-docs` |
+   | `codeowners-exists` | `ownership-codeowners-exists` | `@lanterna-rubra/recipes-ownership` |
+   | `codeowners-members-valid` | `ownership-codeowners-owners-exist` | `@lanterna-rubra/recipes-ownership` |
+   | `codeowners-syntax-valid` | `ownership-codeowners-syntax-valid` | `@lanterna-rubra/recipes-ownership` |
+   | `default-branch-name` | `settings-default-branch-name` | `@lanterna-rubra/recipes-settings` |
+   | `default-branch-protected` | `settings-default-branch-protected` | `@lanterna-rubra/recipes-settings` |
+   | `default-branch-requires-review` | `settings-default-branch-requires-review` | `@lanterna-rubra/recipes-settings` |
+   | `repo-has-description` | `settings-has-description` | `@lanterna-rubra/recipes-settings` |
+   | `recently-active` | `settings-recently-active` | `@lanterna-rubra/recipes-settings` |
+
+4. **If the control repo has no policies, write one.** Without policies every recipe of the
+   control repo's own is enforced everywhere, and until 0.4 so was the standard catalog. A
+   package's recipe is evaluated only where a policy names it — so a control repo without
+   policies would evaluate none of the fourteen. `lr policy new <name> --recipe <id> …`
+   writes a policy; mind that with the first policy file, a recipe of your own that no policy
+   mentions is no longer evaluated either ([Policies](policies.md#a-control-repo-without-policies)).
+
+5. Run `bun install` and, with the new version of `lr`, `lr validate`. It names what is left:
+   a policy that still has an old id is an error — it names a recipe that is not in the
+   catalog — and an exemption that has one is a warning.
+
+**What to expect.**
+
+- **The server needs the registry.** It installs the packages from the registry the lockfile
+  points to, with `NPM_CONFIG_REGISTRY` and the proxy variables of its environment. An
+  installation without a way out needs a registry of its own that has them.
+- **The new ids are new recipes.** Their results start with the first run after the change.
+  The results and history of the old ids stay stored and are no longer added to; the
+  recipes show as no longer active. A repository's score is computed from the new ids from
+  then on. An exemption written for an old id does not carry over: write it for the new one.
+- **The counterparts are not copies.** Each checks what its predecessor checked, and some
+  check more: a README or a license is found in more places and under more names, for
+  instance, so a repository may pass where it failed. Their parameters and their defaults
+  are in each package's README.
+- **An installation that is upgraded before its control repo is changed** stops evaluating
+  until it is: a policy that names an old id, or a `catalog.standard` in the configuration,
+  fails the build of the catalog, the run ends in its first stage with the message
+  `lr validate` gives, and the results of the previous run stay in place. A control repo
+  without policies builds, and evaluates only the recipes of its own.
+- **In the API**, no active recipe has the `origin` or the `kind` `standard` any more; both
+  values remain for recipes of catalog versions built before the upgrade.
+- **`lr`**: `--no-standard` is gone, and `lr run` outside a control repo and a package of
+  recipes is an error where it used to evaluate the standard catalog. A control repo made by
+  `lr init` now starts with the four packages.
+- **`@lanterna-rubra/standard-catalog`** is no longer published. Nothing but `lr` and the
+  server ever used it.
 
 New, for whoever wants it, and off until switched on:
 [metrics](operations.md#metrics) for Prometheus, on a port of its own (`LR_METRICS_PORT`), and

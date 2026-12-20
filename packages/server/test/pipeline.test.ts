@@ -100,7 +100,7 @@ describe("a run, end to end, over an in-memory provider", () => {
       ],
     });
     control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
+      "lanterna-rubra.yml": configYaml(""),
       "recipes/has-readme.yml": README_RECIPE,
       "recipes/has-description.yml": DESCRIPTION_RECIPE,
       "recipes/owners-are-members.ts": OWNERS_RECIPE,

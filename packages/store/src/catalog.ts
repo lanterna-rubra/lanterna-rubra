@@ -11,7 +11,7 @@ export interface StoredRecipe {
   package?: { name: string; version: string };
   file?: string;
   manifest: RecipeManifestRecord;
-  /** The bundle or document. Absent for built-in code recipes. */
+  /** The bundle or document. Absent for a recipe of the standard catalog, stored before 0.5. */
   source?: string;
 }
 

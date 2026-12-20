@@ -185,7 +185,9 @@ export const recipe = z.object({
   origin: z
     .enum(["standard", "local", "package"])
     .nullable()
-    .describe("Where the recipe comes from: the standard catalog, the control repo, or a package the control repo names."),
+    .describe(
+      "Where the recipe comes from: the control repo, or a package the control repo names. `standard` is a recipe of the standard catalog the product shipped before 0.5; no active recipe has it.",
+    ),
   package: z
     .object({ name: z.string(), version: z.string() })
     .nullable()
@@ -424,7 +426,7 @@ export const policy = z.object({
   implicit: z
     .boolean()
     .describe(
-      "True for the policy that stands in when the control repo has none: every recipe of the standard catalog and of the control repo, enforced, everywhere.",
+      "True for the policy that stands in when the control repo has none: every recipe of the control repo's own, enforced, everywhere.",
     ),
   selector,
   recipes: z.array(

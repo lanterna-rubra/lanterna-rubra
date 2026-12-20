@@ -11,13 +11,14 @@ export default defineRecipe({
   severity: "medium",
   category: "ownership",
 
-  // `codeowners-exists` is a standard recipe. It runs first, and this recipe runs only if it
-  // passed; when the repository has no CODEOWNERS at all, this one is reported as blocked.
-  dependsOn: ["codeowners-exists"],
+  // `ownership-codeowners-exists` is a recipe of the package @lanterna-rubra/recipes-ownership,
+  // which lanterna-rubra.yml names. It runs first, and this recipe runs only if it passed; when
+  // the repository has no CODEOWNERS at all, this one is reported as blocked.
+  dependsOn: ["ownership-codeowners-exists"],
 
   async check(ctx) {
     // The dependency hands over where it found the file.
-    const { path } = ctx.dep<{ path: string }>("codeowners-exists").data;
+    const { path } = ctx.dep<{ path: string }>("ownership-codeowners-exists").data;
     const { entries } = parseCodeowners(await ctx.files.read(path));
 
     // Later rules win in CODEOWNERS, so the last `*` rule is the one in effect.

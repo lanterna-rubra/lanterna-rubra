@@ -1,23 +1,12 @@
 {
   "name": "@lanterna-rubra/standard-catalog",
   "version": "0.4.0",
-  "description": "Lanterna Rubra standard recipe catalog",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
-    "directory": "packages/standard-catalog"
-  },
+  "private": true,
+  "description": "Recipes the engine's own tests, scale trials and examples run with. Not part of the product and not published: recipes for use live in packages of recipes, such as those of the community library.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": [
-    "src",
-    "recipes",
-    "templates",
-    "README.md"
-  ],
   "dependencies": {
     "@lanterna-rubra/sdk": "workspace:*",
     "@lanterna-rubra/declarative": "workspace:*"

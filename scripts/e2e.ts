@@ -6,10 +6,13 @@
  *   bun run scripts/e2e.ts --offline   # additionally runs every lr command with networking disabled (X8)
  *   bun run scripts/e2e.ts --lr <path> # use an executable that is already built
  *
- * Installing the control repo's dependencies is the one step that may use the network.
+ * Installing the control repo's dependencies is the one step that may use the network — and
+ * it does: the packages of recipes a new control repo starts with come from the registry, as
+ * they do for whoever runs `lr init`. That they exist there, at the versions `lr init` names,
+ * with the recipes its first policy names, and that they accept this version of the recipe SDK,
+ * is part of what this checks.
  */
 import {
-  appendFileSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -134,12 +137,13 @@ try {
   cpSync(join(control, "recipes/e2e-code/fixtures/failing"), checkout, { recursive: true });
   lr(control, ["run", "--repo", checkout], {
     code: 1,
-    // The new recipes joined the baseline policy as advisory; the standard ones are enforced.
+    // The new recipes joined the baseline policy as advisory; those of the packages the
+    // control repo started with are enforced.
     out: [
       /FAIL\s+e2e-code.*\(advisory\)/,
       /FAIL\s+e2e-yaml.*\(advisory\)/,
-      /pass\s+readme-exists/,
-      /skipped\s+codeowners-members-valid/,
+      /pass\s+docs-readme-exists/,
+      /skipped\s+settings-default-branch-protected/,
       /Score: \d/,
     ],
   });
@@ -175,9 +179,13 @@ try {
   const packed = readdirSync(work).find((entry) => entry.endsWith(".tgz"));
   if (!packed) throw new Error("bun pm pack produced no tarball for the package of recipes");
   const controlPackage = JSON.parse(readFileSync(join(control, "package.json"), "utf8"));
-  controlPackage.dependencies = { "@e2e/recipes-node": `file:${join(work, packed)}` };
+  controlPackage.dependencies = { ...controlPackage.dependencies, "@e2e/recipes-node": `file:${join(work, packed)}` };
   writeFileSync(join(control, "package.json"), `${JSON.stringify(controlPackage, null, 2)}\n`);
-  appendFileSync(join(control, "lanterna-rubra.yml"), '\ncatalog:\n  packages:\n    - "@e2e/recipes-node"\n');
+  // Beside the packages the control repo started with.
+  const configuration = readFileSync(join(control, "lanterna-rubra.yml"), "utf8");
+  const listHead = "catalog:\n  packages:\n";
+  if (!configuration.includes(listHead)) throw new Error("lr init wrote no catalog.packages to add a package to");
+  writeFileSync(join(control, "lanterna-rubra.yml"), configuration.replace(listHead, `${listHead}    - "@e2e/recipes-node"\n`));
   must([process.execPath, "install", "--ignore-scripts"], control);
   // The package as installed is what was published: its recipes and templates, and no tests' leftovers.
   const installedPack = join(control, "node_modules", "@e2e", "recipes-node");
@@ -186,7 +194,7 @@ try {
   }
   if (existsSync(join(installedPack, "node_modules", "@lanterna-rubra")))
     throw new Error("the package brought a recipe SDK of its own; it must use the control repo's");
-  lr(control, ["validate"], { out: ["Valid. 3 recipes in", "2 from the package @e2e/recipes-node@0.1.0"] });
+  lr(control, ["validate"], { out: ["Valid. 3 recipes in", "@e2e/recipes-node@0.1.0", "@lanterna-rubra/recipes-docs@"] });
   // Installed is not applied: the policy of the control repo names none of the package's recipes.
   const quiet = lr(control, ["run", "--repo", bare], { code: 1 });
   if (quiet.includes("node-e2e-code")) throw new Error("a recipe of a package was applied without a policy naming it");
@@ -236,22 +244,20 @@ try {
     [
       process.execPath,
       "-e",
-      'import { defineRecipe } from "@lanterna-rubra/sdk"; import { parseCodeowners } from "@lanterna-rubra/sdk/parsers"; import { evaluateRepository } from "@lanterna-rubra/core"; import { compileRecipe } from "@lanterna-rubra/declarative"; import { standardRecipes } from "@lanterna-rubra/standard-catalog"; import { VERSION } from "@lanterna-rubra/cli"; import { GitHubProvider } from "@lanterna-rubra/provider-github"; console.log([typeof defineRecipe, typeof parseCodeowners, typeof evaluateRepository, typeof compileRecipe, standardRecipes.length, VERSION, typeof GitHubProvider].join(" "));',
+      'import { defineRecipe } from "@lanterna-rubra/sdk"; import { parseCodeowners } from "@lanterna-rubra/sdk/parsers"; import { evaluateRepository } from "@lanterna-rubra/core"; import { compileRecipe } from "@lanterna-rubra/declarative"; import { VERSION } from "@lanterna-rubra/cli"; import { GitHubProvider } from "@lanterna-rubra/provider-github"; console.log([typeof defineRecipe, typeof parseCodeowners, typeof evaluateRepository, typeof compileRecipe, VERSION, typeof GitHubProvider].join(" "));',
     ],
     scratch,
   );
-  if (!/^function function function function 14 \d+\.\d+\.\d+ function$/.test(imported.trim()))
+  if (!/^function function function function \d+\.\d+\.\d+ function$/.test(imported.trim()))
     throw new Error(`unexpected import result: ${imported}`);
   const binVersion = must([process.execPath, join(scratch, "node_modules/.bin/lr"), "--version"], scratch);
   console.log(`  all ${PUBLISHED.length} packages import; node_modules/.bin/lr --version → ${binVersion.trim()}`);
 
-  // 6. No control repo at all: the standard catalog embedded in the executable.
+  // 6. No control repo at all: lr has no recipes of its own, and says so.
   console.log("\nNo control repo");
-  lr(checkout, ["run", "--recipe", "readme-exists", "--recipe", "gitignore-exists"], {
-    code: 1,
-    out: [/pass\s+readme-exists/, /FAIL\s+gitignore-exists/, "standard catalog only"],
-  });
-  lr(checkout, ["fix", "--recipe", "gitignore-exists"], { out: ["+++ b/.gitignore", "+.DS_Store"] });
+  lr(checkout, ["run"], { code: 3, out: ["No recipes to evaluate with", "`lr init` creates a control repo."] });
+  // The fix of a recipe that came from the registry, with the template its package brought.
+  lr(control, ["fix", "--repo", checkout, "--recipe", "contents-gitignore-exists"], { out: ["+++ b/.gitignore"] });
 
   console.log(`\nEnd-to-end: ${step} commands behaved as expected.`);
 } finally {

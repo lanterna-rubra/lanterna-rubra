@@ -7,23 +7,24 @@ import { errorMessage } from "./errors.ts";
 import { findCycle } from "./graph.ts";
 import { defineRecipe, type Recipe } from "./model/index.ts";
 
-export type RecipeKind = "code" | "yaml" | "standard";
+export type RecipeKind = "code" | "yaml";
 
 export interface CatalogEntry {
   recipe: Recipe;
   kind: RecipeKind;
-  /** Where the recipe came from: the standard catalog, the organization's control repo, or a package it names. */
-  origin: "standard" | "local" | "package";
+  /** Where the recipe came from: the organization's control repo, or a package it names. */
+  origin: "local" | "package";
   /** The package a recipe of origin `package` came from, at the version that is installed. */
   package?: { name: string; version: string };
   /**
    * Path of the source file: relative to the control repo root, or — for a package's recipe —
-   * the package's name followed by the path inside it. Absent for standard recipes.
+   * the package's name followed by the path inside it. Absent for a recipe that was not
+   * loaded from a file.
    */
   file?: string;
   /** Hash of what will actually run: the bundle for code recipes, the document for YAML ones. */
   digest: string;
-  /** What will actually run, as text: the bundle or the document. Absent for standard recipes. */
+  /** What will actually run, as text: the bundle or the document. */
   source?: string;
 }
 
@@ -35,7 +36,6 @@ export interface CatalogIssue {
     | "unknown_dependency"
     | "dependency_cycle"
     | "invalid_param_defaults"
-    | "shadows_standard"
     | "shadows_package"
     | "package_unavailable"
     | "package_incompatible"
@@ -66,32 +66,21 @@ export interface CatalogPackage {
 export interface LoadCatalogOptions {
   /** Control repo root. Recipes are discovered under `<root>/recipes`. */
   root?: string;
-  /** The built-in catalog. Local recipes with the same id shadow these. */
-  standard?: readonly Recipe[];
   /**
    * The packages the control repo names (`resolveCatalogPackages`). Their recipes enter the
    * catalog; a local recipe with the same id shadows one of them.
    */
   packages?: readonly CatalogPackage[];
-  /** Names of the built-in templates. A package may not ship a template under one of them. */
-  standardTemplates?: readonly string[];
   /** Compiler for declarative recipes. Injected so that the engine does not depend on it. */
   compileYaml?: (text: string, file: string) => Recipe;
   /** Where bundles are written. Defaults to `<root>/.lanterna-rubra/cache/bundles`. */
   cacheDir?: string;
-  /** Digests of standard recipes, by id, when the caller can compute them from their source. */
-  standardDigests?: Readonly<Record<string, string>>;
 }
 
 /** A load failure, named by its file once: declarative errors already carry `file:line`. */
 function loadFailure(file: string, error: unknown): CatalogIssue {
   const text = (error as Error)?.name === "DeclarativeError" ? (error as Error).message : errorMessage(error);
   return { severity: "error", code: "load_failed", file, message: text.startsWith(file) ? text : `${file}: ${text}` };
-}
-
-function standardDigest(recipe: Recipe): string {
-  const { check, fix, appliesTo, params, ...manifest } = recipe;
-  return sha256Hex(JSON.stringify(manifest) + String(check) + String(fix ?? "") + String(appliesTo ?? "") + String(!!params));
 }
 
 /** Source files of recipes under `<root>/recipes`, relative to the root, sorted. */
@@ -327,7 +316,7 @@ export async function resolveCatalogPackages(
 }
 
 /**
- * Load the standard catalog and the organization's recipes into one catalog.
+ * Load the organization's recipes, and those of the packages it names, into one catalog.
  * A recipe that fails to load is reported and does not prevent the others from loading.
  */
 export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Catalog> {
@@ -361,8 +350,8 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
   }
 
   // The recipes of the packages the control repo names. A local recipe may deliberately shadow
-  // one of them, as it may a standard recipe; two packages may not define the same id, because
-  // nothing says which of them was meant.
+  // one of them; two packages may not define the same id, because nothing says which of them
+  // was meant.
   const packages = [...(options.packages ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   for (const item of packages) {
     if (cacheDir === undefined) break;
@@ -395,42 +384,9 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
     }
   }
 
-  // A local recipe may deliberately shadow a standard one. A package's may not: whoever names a
-  // package did not thereby decide to replace what ships with the product.
-  for (const recipe of options.standard ?? []) {
-    const shadow = byId.get(recipe.id);
-    if (shadow?.origin === "package") {
-      issues.push({
-        severity: "error",
-        code: "duplicate_id",
-        recipeId: recipe.id,
-        file: shadow.file,
-        message: `Recipe id "${recipe.id}" is defined in ${shadow.file} and is also a standard recipe. A recipe of the control repo's own may replace a standard recipe; a package's may not.`,
-      });
-      continue;
-    }
-    if (shadow) {
-      issues.push({
-        severity: "warning",
-        code: "shadows_standard",
-        recipeId: recipe.id,
-        file: shadow.file,
-        message: `${shadow.file} replaces the standard recipe "${recipe.id}"`,
-      });
-      continue;
-    }
-    byId.set(recipe.id, {
-      recipe,
-      kind: "standard",
-      origin: "standard",
-      digest: options.standardDigests?.[recipe.id] ?? standardDigest(recipe),
-    });
-  }
-
   // Templates have one set of names, as recipes have one set of ids. The control repo's own
-  // template replaces any other of its name; between packages, and between a package and the
-  // product, nothing says which was meant.
-  const templateOwner = new Map<string, string>((options.standardTemplates ?? []).map((name) => [name, "the standard catalog"]));
+  // template replaces any other of its name; between packages, nothing says which was meant.
+  const templateOwner = new Map<string, string>();
   for (const item of packages) {
     for (const name of await fileNames(join(item.root, "templates"))) {
       const owner = templateOwner.get(name);

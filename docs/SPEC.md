@@ -93,7 +93,7 @@ These hold throughout the product and are the reasons behind most of its rules.
 | Repository owner | See what fails in their repositories and why, merge or decline fix pull requests, ask for exemptions. |
 | Engineering leadership | See the organization's posture, its trend, and how groups compare. |
 | Security and compliance | Show that a control is in place across the estate, with a record of exemptions and of who did what. |
-| Contributor | Add recipes to the standard catalog or a provider, without touching the engine. |
+| Contributor | Write a package of recipes, or a provider, without touching the engine. |
 
 ### 1.5 What it is not, by design
 
@@ -118,7 +118,7 @@ These hold throughout the product and are the reasons behind most of its rules.
 | **Repository** | A repository discovered through a connection, identified by the provider's immutable id, so that a rename keeps its history. |
 | **Attributes** | Named values of a repository — built-in ones and the provider's custom properties — used to select repositories and to group scores. |
 | **Recipe** | A versioned check with an optional fix, written in TypeScript or in declarative YAML. |
-| **Catalog** | The recipes available to an installation: the standard catalog, the organization's own, and those of the packages its control repo names. |
+| **Catalog** | The recipes available to an installation: the organization's own, and those of the packages its control repo names. The product has none of its own. |
 | **Control repo** | The Git repository that holds an organization's recipes, policies, exemptions, templates and configuration. |
 | **Catalog version** | An immutable build of the control repo at one commit: bundled recipes, their digests, configuration, policies, exemptions, templates. |
 | **Policy** | Says which recipes apply to which repositories, at which enforcement, with which parameters, weight and fix mode. |
@@ -282,7 +282,7 @@ flowchart LR
 | `@lanterna-rubra/declarative` | The YAML formats — recipe, policy, exemption, configuration — their schemas and the compiler of declarative recipes. | npm |
 | `@lanterna-rubra/core` | The engine shared by the server and `lr`: executor, fingerprints, dependency graph, policies and scoring, fix generation and verification, redaction, the provider and extension interfaces. | npm |
 | `@lanterna-rubra/provider-github` | The GitHub provider, and a stand-in for the GitHub API used by the tests. | npm |
-| `@lanterna-rubra/standard-catalog` | The recipes that ship with the product. | npm |
+| `@lanterna-rubra/standard-catalog` | Recipes the tests and the scale trials run with. No part of what is built. | no |
 | `@lanterna-rubra/cli` | `lr`. | npm |
 | `@lanterna-rubra/store` | The database schema, migrations and queries. | no |
 | `@lanterna-rubra/server` | The `lanterna-rubra` executable: every role. | as an image |
@@ -314,8 +314,7 @@ flowchart LR
 | `recipes/<id>.ts` | TypeScript, single file |
 | `recipes/**/*.yml` or `.yaml` | Declarative |
 
-Files under a `fixtures/` directory and `*.test.*` files are never recipes. A local recipe with
-the id of a standard recipe replaces it, and validation reports that as a warning.
+Files under a `fixtures/` directory and `*.test.*` files are never recipes.
 
 A recipe also reaches the catalog from a package the control repo names (§4.14), where it
 lives in the same places under the package's own `recipes/`.
@@ -408,8 +407,7 @@ Attribute values are compared as strings.
 - Within a repository, recipes execute in dependency order.
 - `ctx.dep(id)` returns the dependency's `{ status, data }`. Asking for a recipe that is not in
   `dependsOn` is an error.
-- A recipe may depend on a recipe of the standard catalog, or of a package the control repo
-  names.
+- A recipe may depend on a recipe of a package the control repo names.
 - A recipe that an applied recipe depends on is evaluated even where no policy applies it,
   and then counts nowhere (§7.2).
 
@@ -574,28 +572,22 @@ JSON Schemas of the four formats — recipe, policy, exemption, configuration �
 - `runRecipe(recipe, state)` returns the outcome, for assertions `testRecipe` does not offer.
 - Fixtures are read as they are and never modified, including by fixes.
 
-### 4.13 The standard catalog
+### 4.13 Where recipes come from
 
-Fourteen recipes ship with the product, enabled through policies like any other:
+The product has no recipes of its own. A catalog holds the recipes of the control repo (§4.1)
+and those of the packages the control repo names (§4.14), and nothing else: neither `lr` nor
+the server carries a recipe or a template.
 
-| Recipe | Severity | Depends on | Fix |
-|---|---|---|---|
-| `readme-exists` | medium | content | yes |
-| `license-exists` | medium | content | |
-| `gitignore-exists` | low | content | yes |
-| `security-policy-exists` | medium | content | |
-| `ci-workflow-exists` | high | content | |
-| `codeowners-exists` | high | content | |
-| `codeowners-syntax-valid` | medium | content | |
-| `codeowners-members-valid` | high | content, org | yes |
-| `no-large-binaries` | low | content | |
-| `default-branch-name` | low | settings | |
-| `default-branch-protected` | high | settings | |
-| `default-branch-requires-review` | high | settings | |
-| `repo-has-description` | low | settings | |
-| `recently-active` | low | settings, clock | |
-
-`catalog.standard: false` in the configuration leaves it out.
+- A control repo made by `lr init` starts with four packages of the project's library of
+  recipes — `@lanterna-rubra/recipes-contents`, `-docs`, `-ownership` and `-settings` — as
+  dependencies and as names under `catalog.packages`, and with a baseline policy that enforces
+  fourteen of their recipes. They are the control repo's from then on, to keep, drop or add to.
+- Outside a control repo and a package of recipes, `lr run` and `lr fix` have nothing to
+  evaluate with, and end with a usage error that says so.
+- Versions up to 0.4 carried fourteen recipes, the standard catalog, and a setting,
+  `catalog.standard`. A configuration that still has the setting is refused, and the message
+  says to remove it. A catalog version built by those versions may hold standard recipes: it
+  stays readable, its recipes are recorded as `standard`, and no build makes one again.
 
 ### 4.14 Recipes from packages
 
@@ -631,16 +623,14 @@ A version on the way to a release — `0.4.0-rc.1` — is held to what the relea
 | The same id in | |
 |---|---|
 | two named packages | The build fails and names both files. |
-| a named package and the standard catalog | The build fails. Only the control repo's own recipe may replace a standard one. |
 | the control repo and a named package | The control repo's recipe replaces the package's, and validation reports that as a warning. |
 
-Templates have one set of names in the same way: a template of one name in two packages, or in
-a package and the product, fails the build, and a template of the control repo's own replaces a
-package's of the same name.
+Templates have one set of names in the same way: a template of one name in two packages fails
+the build, and a template of the control repo's own replaces a package's of the same name.
 
 **Where a recipe came from.** A catalog version records, for each of its recipes, whether it
-is a standard recipe, the control repo's own or a package's, and for a package's recipe the
-package and its version. The API, a recipe's page and `lr validate` show it. A recipe's digest
+is the control repo's own or a package's, and for a package's recipe the package and its
+version. The API, a recipe's page and `lr validate` show it. A recipe's digest
 is computed from what runs, as for any recipe (§6.3): a new version of a package re-evaluates
 the recipes it changed and no others.
 
@@ -666,7 +656,7 @@ In a package of recipes:
 | `lr init --package [--name <name>]` | Creates one: a `package.json` with the statement, a name and a version, `files` that publish `recipes/` and `templates/`, the versions of the recipe SDK it works with — those compatible with the `lr` that made it — and one worked example. |
 | `lr recipe new` | Scaffolds a recipe as in a control repo, and writes to no policy. |
 | `lr test` | Runs the recipes' tests. |
-| `lr validate` | Checks the recipes as in a control repo, the templates their fixes render, and the package: a name it can be published under, a version, at least one recipe, `files` that leaves out neither `recipes/` nor a `templates/` that exists, and no recipe id or template name that the standard catalog has. A statement of SDK versions that is missing, or that leaves out this `lr`, is reported as a warning; so are `policies/` or `exemptions/`, which are not read. |
+| `lr validate` | Checks the recipes as in a control repo, the templates their fixes render, and the package: a name it can be published under, a version, at least one recipe, and `files` that leaves out neither `recipes/` nor a `templates/` that exists. A statement of SDK versions that is missing, or that leaves out this `lr`, is reported as a warning; so are `policies/` or `exemptions/`, which are not read. |
 | `lr run`, `lr fix` | Evaluate a checkout with the package's own recipes, each enforced, and with no others unless `--recipe` or `--all-recipes` asks for them. |
 | `lr policy new` | Refused: it needs a control repo. |
 
@@ -715,8 +705,7 @@ control-repo/
 | | `timezone` | `UTC` | An IANA time zone. Also the zone in which a day is a day. |
 | | `fullRunEveryDays` | `7` | A scheduled run re-evaluates everything when the last full run is this old. `0` turns it off. |
 | `scope.exclude` | `archived`, `disabled`, `empty`, `forks` | all `true` | Which repositories are left out. |
-| `catalog` | `standard` | `true` | Whether the standard catalog is part of the catalog. |
-| | `packages` | none | Packages of recipes that are part of the catalog, by name (§4.14). |
+| `catalog` | `packages` | none | Packages of recipes that are part of the catalog, by name (§4.14). |
 | `execution` | `isolation` | — | The least isolation recipes may run at. A requirement, not a switch (§12.3). |
 | | `recipeTimeoutSeconds` | `60` | One recipe on one repository. |
 | | `jobTimeoutSeconds` | `600` | All recipes on one repository. |
@@ -1070,8 +1059,8 @@ For one repository and one recipe:
    nowhere.
 
 A control repo with no `policies/` directory has an **implicit policy**: every recipe of the
-standard catalog and of the control repo's own is enforced on every repository, weighted by
-severity, with fix mode `manual`. A recipe of a package is not part of it (§4.14). The first
+control repo's own is enforced on every repository, weighted by severity, with fix mode
+`manual`. A recipe of a package is not part of it (§4.14). The first
 policy file ends that.
 
 ### 7.3 Exemptions
@@ -1607,7 +1596,7 @@ and it is a client of a server's API. It works in a control repo, found by its
 
 | Command | What it does |
 |---|---|
-| `lr init` | Create a control repo with one worked example and a baseline policy. With `--package`, a package of recipes with one worked example. |
+| `lr init` | Create a control repo with one worked example, the packages it starts with (§4.13) and a baseline policy. With `--package`, a package of recipes with one worked example. |
 | `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. |
 | `lr policy new <name>` | Write a policy for named recipes, or for those no policy mentions yet. |
 | `lr run [--repo <path\|url>]` | Evaluate a checkout, or a repository at GitHub, under the control repo's policies and exemptions, and score it. |
@@ -2370,7 +2359,7 @@ A release is a version tag; every package carries the same version.
 |---|---|
 | Container image `ghcr.io/lanterna-rubra/lanterna-rubra` | linux/amd64, linux/arm64 |
 | Helm chart `ghcr.io/lanterna-rubra/charts/lanterna-rubra` | — |
-| npm packages under `@lanterna-rubra` | `sdk`, `declarative`, `core`, `provider-github`, `standard-catalog`, `cli` |
+| npm packages under `@lanterna-rubra` | `sdk`, `declarative`, `core`, `provider-github`, `cli` |
 | `openapi.json`, the bill of materials, `SHA256SUMS` | — |
 
 The server is run from its image, and `lr` from its npm package, on Bun. A release carries no

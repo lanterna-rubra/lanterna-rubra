@@ -53,12 +53,12 @@ repository as it does in a control repo, and `lr init --package` starts one.
 
 | Item | Status | What it is |
 |---|---|---|
-| **The library** | Planned — committed | A repository of the project's, apart from this one, that holds packages of recipes by subject — a language, a build tool, a platform — each published under the project's scope. A directory for each recipe, with its tests and fixtures; an id that begins with its package's subject, which the library's checks require; declarative recipes preferred, since they run no code of their own; no dependency a recipe needs when it runs. Each package has named owners, and the checklist a standard recipe is reviewed against is run as a check on every contribution. |
-| **A package installed from a registry, verified** | Owed | The tests install a package from a directory, and the authoring end-to-end from the tarball a publish would upload. Nothing has installed one from a registry, and no installation has named one. |
+| **The library** | Planned — committed | A repository of the project's, apart from this one, that holds packages of recipes by subject — a language, a build tool, a platform — each published under the project's scope. A directory for each recipe, with its tests and fixtures; an id that begins with its package's subject, which the library's checks require; declarative recipes preferred, since they run no code of their own; no dependency a recipe needs when it runs. Each package has named owners, and the checklist a recipe is reviewed against is run as a check on every contribution. |
+| **A package installed from a registry, verified by a test** | Owed | The tests install a package from a directory, and the authoring end-to-end from the tarball a publish would upload. An installation has named four packages of the library, installed them from the registry and evaluated with them, once and by hand; no test does. |
 | **Part of a package** | Considered | Naming the recipes of a package that enter the catalog, or those that do not. Today a package's recipes are all in the catalog and a policy decides which count. |
 | **Namespaces for recipe ids** | Considered | Ids qualified by their package in the engine, in place of a prefix kept by convention. |
 | **An index of recipes** | Considered | A page built from the manifests of the library's packages: what each recipe checks, its severity and category, whether it has a fix. |
-| **Levels of maturity** | Considered | Marking a recipe of the library as experimental or stable, and a path by which a recipe most organizations want moves to the standard catalog. |
+| **Levels of maturity** | Considered | Marking a recipe of the library as experimental or stable. |
 
 ---
 

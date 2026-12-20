@@ -2,8 +2,8 @@ import { testRecipe } from "@lanterna-rubra/sdk/testing";
 
 import recipe from "./recipe.ts";
 
-// The dependency is a standard recipe, so its result is supplied instead of running it.
-const found = (path: string) => ({ "codeowners-exists": { status: "pass" as const, data: { path } } });
+// The dependency is a recipe of a package, so its result is supplied instead of running it.
+const found = (path: string) => ({ "ownership-codeowners-exists": { status: "pass" as const, data: { path } } });
 
 testRecipe(recipe, {
   "passes with a default owner": {
@@ -26,7 +26,7 @@ testRecipe(recipe, {
   },
   "is blocked when there is no CODEOWNERS file": {
     files: { "README.md": "# x" },
-    deps: { "codeowners-exists": { status: "fail" } },
+    deps: { "ownership-codeowners-exists": { status: "fail" } },
     expect: "blocked",
   },
 });

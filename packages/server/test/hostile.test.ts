@@ -24,9 +24,7 @@ ${body}
  */
 function hostileCatalog(paths: { secret: string; written: string; port: number; webPort: number }): Record<string, string> {
   return {
-    "lanterna-rubra.yml": configYaml(
-      "catalog:\n  standard: false\nexecution:\n  recipeTimeoutSeconds: 1\n  memoryLimitMb: 192\n  jobTimeoutSeconds: 120\n",
-    ),
+    "lanterna-rubra.yml": configYaml("execution:\n  recipeTimeoutSeconds: 1\n  memoryLimitMb: 192\n  jobTimeoutSeconds: 120\n"),
     "recipes/good.ts": recipe(
       "good",
       `    return (await ctx.files.exists("README.md")) ? { status: "pass" } : { status: "fail", message: "No README" };`,
@@ -252,7 +250,7 @@ for (const level of levels) {
 describe("the isolation a control repo requires", () => {
   test("a worker below it refuses every job, and says why", async () => {
     const control = await writeControlRepo({
-      "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\nexecution:\n  isolation: sandbox\n"),
+      "lanterna-rubra.yml": configYaml("execution:\n  isolation: sandbox\n"),
       "recipes/has-readme.yml":
         "apiVersion: lanterna-rubra/v1\nkind: Recipe\nmetadata: { id: has-readme, version: 1.0.0, title: Has a README, description: README., severity: low }\nspec:\n  check:\n    fileExists: README.md\n",
     });

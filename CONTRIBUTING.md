@@ -1,7 +1,7 @@
 # Contributing
 
 Thank you for looking. Lanterna Rubra is at an early stage; the most useful contributions right
-now are recipes for the standard catalog, bug reports with a failing fixture, and feedback on
+now are recipes for the [community library](https://github.com/lanterna-rubra/recipes), bug reports with a failing fixture, and feedback on
 the authoring experience.
 
 Participation is covered by the [code of conduct](CODE_OF_CONDUCT.md). Contributions are
@@ -36,7 +36,7 @@ bun run check          # everything CI checks: types, lint, formatting, tests
 | `packages/core` | The engine: recipe model, catalog loading, evaluation, change sets and fix verification. |
 | `packages/declarative` | The YAML recipe format and its compiler. |
 | `packages/sdk` | What recipe authors import: `defineRecipe`, parsers, test helpers. |
-| `packages/standard-catalog` | The recipes that ship with the product. |
+| `packages/standard-catalog` | Recipes that the tests, the scale trials and the examples run with. Private: no part of the product, and not published. |
 | `packages/cli` | `lr`. |
 | `packages/provider-github` | The GitHub provider, and a stand-in for the GitHub API that the tests run against. |
 | `packages/store` | The PostgreSQL schema and everything that reads or writes it. |
@@ -51,13 +51,15 @@ bun run check          # everything CI checks: types, lint, formatting, tests
 Dependencies point one way:
 
 ```
-cli ──▶ standard-catalog ──▶ sdk ──▶ declarative ──▶ core
+cli ──▶ sdk ──▶ declarative ──▶ core
 ```
 
 - `core` depends on no other package here. Its `model` entry point (`@lanterna-rubra/core/model`)
   is the part that ends up inside every recipe bundle, so it stays small: no engine code, no
   module-level state, no `instanceof` on values that cross the recipe boundary.
 - Packages import each other by name, never by relative path.
+- Nothing the product is built from imports `standard-catalog`: `lr` and the server have no
+  recipes of their own. Tests and scripts may.
 - The engine has no code specific to declarative recipes: a YAML recipe compiles to the same
   object `defineRecipe` returns, and `packages/standard-catalog/test/parity.test.ts` holds that
   line.
@@ -103,10 +105,10 @@ npm stage list                  # what is waiting, each with its stage id
 npm stage approve <stage-id>    # makes it public; in the order below, dependencies first
 ```
 
-Six packages are published, in the order of `scripts/packages.ts`: `core`, `declarative` and
-`sdk`, which a control repo installs, and `standard-catalog`, `provider-github` and `cli`,
-which `lr` needs when it is installed from npm. `server` and `store` are not npm packages
-(`"private": true`): the server is distributed as a container image. A
+Five packages are published, in the order of `scripts/packages.ts`: `core`, `declarative` and
+`sdk`, which a control repo installs, and `provider-github` and `cli`, which `lr` needs when it
+is installed from npm. `server` and `store` are not npm packages (`"private": true`): the
+server is distributed as a container image. `standard-catalog` is private too. A
 package is never published from its own directory: its dependencies on its siblings are
 written `workspace:*`, and only packing turns them into versions.
 
@@ -152,10 +154,11 @@ against its checksums.
 gh workflow run release.yml -f tag=v1.2.3
 ```
 
-## Contributing a standard recipe
+## Contributing a recipe
 
-See [docs/contributing-recipes.md](docs/contributing-recipes.md) for what a recipe needs to be
-accepted into the standard catalog.
+Recipes are not part of this repository. One that most organizations would want belongs in the
+[community library](https://github.com/lanterna-rubra/recipes), whose own contributing guide
+says what it needs; one that is particular to an organization belongs in its control repo.
 
 ## Reporting a problem
 

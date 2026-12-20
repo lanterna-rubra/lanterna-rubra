@@ -170,7 +170,7 @@ Nothing else needs doing. Also new, for whoever wants them:
 - **`lr preview`** asks the server what a change to the control repo would do, before it is
   merged ([Reference](reference.md)).
 
-## To the version after 0.4
+## To 0.5
 
 `migrate` adds one column to the table of runs — where a run's trace is kept — and changes
 nothing that is stored. One thing needs doing, and it is in the control repo: see

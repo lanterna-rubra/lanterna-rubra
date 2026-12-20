@@ -52,8 +52,7 @@ repository as it does in a control repo, and `lr init --package` starts one.
 
 | Item | Status | What it is |
 |---|---|---|
-| **The library** | Planned — committed | A repository of the project's, apart from this one, that holds packages of recipes by subject — a language, a build tool, a platform — each published under the project's scope. A directory for each recipe, with its tests and fixtures; an id that begins with its package's subject, which the library's checks require; declarative recipes preferred, since they run no code of their own; no dependency a recipe needs when it runs. Each package has named owners, and the checklist a recipe is reviewed against is run as a check on every contribution. |
-| **A package installed from a registry, verified by a test** | Owed | The tests install a package from a directory, and the authoring end-to-end from the tarball a publish would upload. An installation has named four packages of the library, installed them from the registry and evaluated with them, once and by hand; no test does. |
+| **Owners and a checklist for the library** | Planned — committed | The library exists: a repository of the project's, apart from this one, with packages of recipes by subject published under the project's scope, a directory for each recipe with its tests and fixtures, and a check that every id begins with its package's subject. What it does not have yet: named owners for each package, and the checklist a recipe is reviewed against run as a check on every contribution. |
 | **Part of a package** | Considered | Naming the recipes of a package that enter the catalog, or those that do not. Today a package's recipes are all in the catalog and a policy decides which count. |
 | **Namespaces for recipe ids** | Considered | Ids qualified by their package in the engine, in place of a prefix kept by convention. |
 | **An index of recipes** | Considered | A page built from the manifests of the library's packages: what each recipe checks, its severity and category, whether it has a fix. |
@@ -129,7 +128,7 @@ the product and a first stable version.
 | **Moves as moves** | Considered | A moved file is delivered as a deletion and an addition. |
 | **Fixes written with a language model** | Considered | A recipe can already ask a model for the content of its fix: through `ctx.http`, to a host it declares, with a key it is handed as a secret — and the check, run again on the result, decides whether the fix is kept. What that leaves is what would make it something the product offers and not something each recipe assembles: a model named once for the installation and reached through the context, so that a recipe names no host and holds no key; a time limit for a fix apart from a check's; a pull request that says a model wrote its change; and a record of what content was sent out to the model. |
 | **Overriding a cool-down from the web UI** | Considered | Possible through the command line and the API today. |
-| **Live runs of auto mode and campaigns** | Owed | One fix has been delivered, updated and closed against GitHub itself. Auto mode, a campaign, and a pull request closed by a person have run against the stand-in only. |
+| **A live run of a campaign, and a pull request that is declined** | Owed | Against GitHub itself, fixes have been asked for by a person and opened by a run in auto mode, and their pull requests merged by a person. A campaign, and a pull request closed without merging — with the cool-down that follows — have run against the stand-in only. |
 
 ---
 
@@ -164,9 +163,9 @@ the product and a first stable version.
 
 | Item | Status | What it is |
 |---|---|---|
-| **Checks required on the main line** | Owed | The CI workflow runs on every push; the repository does not yet require it. |
-| **Pinned versions kept current, in practice** | Owed | Dependabot is configured to propose newer actions and base images each week. It has proposed none yet: the first pull requests are where it is seen to move a digest and a commit as the pins are written here. |
+| **Checks required on the main line** | Owed | A change reaches the main line through a pull request only, and the CI workflow runs on each. The repository does not yet require any of its checks to pass. |
+| **Pinned base images kept current, in practice** | Owed | Dependabot has moved the pin of an action — the commit and the version beside it — as the pins are written here. It has proposed no newer base image yet: the first such pull request is where it is seen to move a digest the same way. |
 | **What processes do to themselves, across kernels** | Owed | Tried on Linux 6.8 on arm64, in a container under Docker's default settings and in a pod under the `restricted` Pod Security Standard, and by CI on its runners. Not tried: a kernel without Landlock, a kernel older than 4.14, a hardened runtime's system-call filter, a C library other than glibc. |
-| **The Helm chart, from a release** | Owed | The release workflow packages the chart, attaches it to the release, pushes it to the registry and attests it. No release has been made with it yet. The first one is where the chart is installed from the registry — whose package has to be made public once, by hand, as the image's was — and where the chart takes an installation from one version of the product to the next. Its Ingress has not been tried either. |
-| **Attestations of a release, verified** | Owed | The release workflow writes the bill of materials of the server and attests the files of the release, the image and the chart. No release has been made with it yet: the first one is where `gh attestation verify` is tried on what it produced, and where a scanner is given the bill of materials. |
+| **The Helm chart, installed from a release** | Owed | A release has been made with the chart: it is attached to the release, in the registry, public and attested. Nobody has installed it from there yet, nor has it taken an installation from one version of the product to the next. Its Ingress has not been tried either. |
+| **The bill of materials, read by a scanner** | Owed | The attestations of a release's image and chart have been checked with `gh attestation verify`. Not tried: the same for the files attached to a release, and a scanner given the server's bill of materials. |
 | **A scale measurement against GitHub** | Deferred | Everything measured at ten thousand repositories was measured against a stand-in. No estate of that size is available to the project. |

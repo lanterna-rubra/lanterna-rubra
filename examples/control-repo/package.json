@@ -10,7 +10,7 @@
     "@lanterna-rubra/recipes-ownership": "^0.1.0"
   },
   "devDependencies": {
-    "@lanterna-rubra/sdk": "^0.4.0",
+    "@lanterna-rubra/sdk": "^0.5.0",
     "@types/bun": "latest"
   }
 }

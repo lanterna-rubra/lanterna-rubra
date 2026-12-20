@@ -1,5 +1,5 @@
 export { AppTokens, appJwt, type GitHubAuth } from "./auth.ts";
-export { GitHubClient, type GitHubClientOptions, type GitHubResponse } from "./client.ts";
+export { GitHubClient, type GitHubClientOptions, type GitHubResponse, type ObservedRequest } from "./client.ts";
 export {
   INVENTORY_QUERY,
   normalizeBranch,

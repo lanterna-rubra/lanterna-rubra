@@ -66,8 +66,22 @@ spec:
             - name: LR_BADGES
               valueFrom:
                 configMapKeyRef: { name: lanterna-rubra, key: LR_BADGES, optional: true }
+            # Metrics and traces, where the ConfigMap switches them on (docs/operations.md).
+            - name: LR_METRICS_PORT
+              valueFrom:
+                configMapKeyRef: { name: lanterna-rubra, key: LR_METRICS_PORT, optional: true }
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef: { name: lanterna-rubra, key: OTEL_EXPORTER_OTLP_ENDPOINT, optional: true }
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef: { name: lanterna-rubra, key: otlp-headers, optional: true }
+            - name: LR_TRACE_JOB_RATIO
+              valueFrom:
+                configMapKeyRef: { name: lanterna-rubra, key: LR_TRACE_JOB_RATIO, optional: true }
           ports:
             - { name: http, containerPort: 8080 }
+            - { name: metrics, containerPort: 9464 }
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5

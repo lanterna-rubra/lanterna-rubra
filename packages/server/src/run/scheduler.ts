@@ -5,6 +5,7 @@ import {
   acquireLease,
   createRun,
   createScheduledRun,
+  getRun,
   hasOpenRun,
   lastScheduledFor,
   nextRun,
@@ -14,7 +15,8 @@ import {
 } from "@lanterna-rubra/store";
 import { Cron } from "croner";
 
-import { executeRun, type PipelineDeps, RunInterrupted } from "./pipeline.ts";
+import { OFF } from "../telemetry/index.ts";
+import { countRun, emitRunSpan, executeRun, type PipelineDeps, RunInterrupted } from "./pipeline.ts";
 
 export interface SchedulerOptions {
   id?: string;
@@ -53,6 +55,7 @@ export class Scheduler {
   private loop: Promise<void> | undefined;
   private readonly signal = { aborted: false };
   private readonly failures = new Map<number, number>();
+  private leads = false;
 
   constructor(
     private readonly deps: PipelineDeps,
@@ -78,11 +81,23 @@ export class Scheduler {
     this.deps.log.info("scheduler started", { scheduler: this.id });
   }
 
+  /** Whether this scheduler held the lease when it last asked. */
+  get leading(): boolean {
+    return this.leads;
+  }
+
+  private lead(leading: boolean): boolean {
+    this.leads = leading;
+    (this.deps.telemetry ?? OFF).metrics.schedulerLeader.set({}, leading ? 1 : 0);
+    return leading;
+  }
+
   /** Stop after the step in progress. A run in progress stays as it is, to be continued by whoever leads next. */
   async stop(): Promise<void> {
     this.stopping = true;
     this.signal.aborted = true;
     await this.loop;
+    this.lead(false);
     await releaseLease(this.deps.db, SCHEDULER_LEASE, this.id).catch(() => {});
   }
 
@@ -91,12 +106,13 @@ export class Scheduler {
     this.stopping = true;
     this.signal.aborted = true;
     await this.loop;
+    this.lead(false);
   }
 
   /** One round: lead if possible, record what is due, and work on the next run until it ends. */
   async tick(): Promise<"standby" | "idle" | "ran"> {
     const { db, log } = this.deps;
-    if (!(await acquireLease(db, SCHEDULER_LEASE, this.id, this.leaseMs))) return "standby";
+    if (!this.lead(await acquireLease(db, SCHEDULER_LEASE, this.id, this.leaseMs))) return "standby";
     await this.schedule();
     const run = await nextRun(db);
     if (!run) return "idle";
@@ -108,7 +124,7 @@ export class Scheduler {
       () => {
         acquireLease(db, SCHEDULER_LEASE, this.id, this.leaseMs)
           .then((leading) => {
-            if (!leading) this.signal.aborted = true;
+            if (!this.lead(leading)) this.signal.aborted = true;
           })
           .catch(() => {});
       },
@@ -136,6 +152,11 @@ export class Scheduler {
           error: `Gave up after ${count} attempts: ${(error as Error).message}`,
         }).catch(() => {});
         this.failures.delete(run.id);
+        const given = await getRun(db, run.id).catch(() => undefined);
+        if (given?.status === "failed") {
+          emitRunSpan((this.deps.telemetry ?? OFF).tracer, given);
+          countRun(this.deps.telemetry ?? OFF, given);
+        }
       }
     } finally {
       clearInterval(keeper);
@@ -183,8 +204,10 @@ export class Scheduler {
         status: "skipped",
         error: "A run was still in progress when this one was due",
       });
-      if (skipped)
+      if (skipped) {
         log.warn("scheduled run skipped: another run is still in progress", { run: skipped.id, scheduledFor: due.toISOString() });
+        countRun(this.deps.telemetry ?? OFF, skipped);
+      }
       return;
     }
     const created = await createScheduledRun(db, { kind: await this.dueKind(config, now), scheduledFor: due });

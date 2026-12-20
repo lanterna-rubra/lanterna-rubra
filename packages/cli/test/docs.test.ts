@@ -188,10 +188,14 @@ describe("the server's guides", () => {
 
   test("every environment variable the server reads is documented, and no other", async () => {
     const source = await Bun.file(resolve(import.meta.dir, "../../server/src/settings.ts")).text();
-    const read = new Set([...source.matchAll(/["`](LR_[A-Z_]+)["`$]/g)].map((match) => (match[1] as string).replace(/_FILE$/, "")));
+    // Its own, and the ones it reads under the names OpenTelemetry gave them.
+    const read = new Set(
+      [...source.matchAll(/["`]((?:LR|OTEL)_[A-Z_]+)["`$]/g)].map((match) => (match[1] as string).replace(/_FILE$/, "")),
+    );
     const reference = readFileSync(join(DOCS, "configuration.md"), "utf8");
-    const documented = new Set([...reference.matchAll(/^\| `(LR_[A-Z_]+)`/gm)].map((match) => match[1] as string));
+    const documented = new Set([...reference.matchAll(/^\| `((?:LR|OTEL)_[A-Z_]+)`/gm)].map((match) => match[1] as string));
     expect([...documented].sort()).toEqual([...read].sort());
+    expect([...read].filter((name) => name.startsWith("OTEL_")).length).toBe(4);
   });
 });
 

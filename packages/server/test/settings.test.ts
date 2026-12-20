@@ -58,6 +58,67 @@ describe("secrets for recipes", () => {
   });
 });
 
+describe("metrics and traces", () => {
+  const api = { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}` };
+
+  test("are off unless asked for", () => {
+    const settings = readSettings("api", api);
+    expect(settings.metricsPort).toBeUndefined();
+    expect(settings.tracing).toBeUndefined();
+    // How many jobs to trace says nothing without somewhere to send them.
+    expect(readSettings("api", { ...api, LR_TRACE_JOB_RATIO: "1", OTEL_SERVICE_NAME: "lr" }).tracing).toBeUndefined();
+  });
+
+  test("a port for the metrics, and a collector under the names OpenTelemetry gave", () => {
+    expect(readSettings("api", { ...api, LR_METRICS_PORT: "9464" }).metricsPort).toBe(9464);
+    expect(readSettings("api", { ...api, LR_METRICS_PORT: "0" }).metricsPort).toBe(0);
+    expect(readSettings("api", { ...api, OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318/" }).tracing).toEqual({
+      endpoint: "http://collector:4318",
+      serviceName: "lanterna-rubra",
+      jobRatio: 0.01,
+    });
+    const dir = mkdtempSync(join(tmpdir(), "lr-settings-"));
+    writeFileSync(join(dir, "headers"), "authorization=Bearer%20abc,x-scope-orgid=platform\n");
+    expect(
+      readSettings("worker", {
+        LR_DATABASE_URL: DB,
+        LR_BROKER_URL: "http://scheduler:8080",
+        LR_INTERNAL_TOKEN: TOKEN,
+        OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.com",
+        OTEL_EXPORTER_OTLP_HEADERS_FILE: join(dir, "headers"),
+        OTEL_SERVICE_NAME: "standards",
+        OTEL_RESOURCE_ATTRIBUTES: "deployment.environment=production,team=platform",
+        LR_TRACE_JOB_RATIO: "0.25",
+      }).tracing,
+    ).toEqual({
+      endpoint: "https://otlp.example.com",
+      serviceName: "standards",
+      jobRatio: 0.25,
+      headers: { authorization: "Bearer abc", "x-scope-orgid": "platform" },
+      resource: { "deployment.environment": "production", team: "platform" },
+    });
+  });
+
+  test("what cannot be meant is refused, in words", () => {
+    expect(
+      problems("api", {
+        ...api,
+        LR_METRICS_PORT: "metrics",
+        LR_TRACE_JOB_RATIO: "2",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "collector:4317",
+        OTEL_EXPORTER_OTLP_HEADERS: "authorization",
+        OTEL_RESOURCE_ATTRIBUTES: "=x",
+      }),
+    ).toEqual([
+      'LR_METRICS_PORT: "metrics" is not a whole number between 0 and 65535.',
+      'LR_TRACE_JOB_RATIO: "2" is not a number between 0 and 1.',
+      "OTEL_EXPORTER_OTLP_ENDPOINT: must be the address of a collector that takes OTLP over HTTP: http://collector:4318.",
+      "OTEL_EXPORTER_OTLP_HEADERS: written name=value, separated by commas.",
+      "OTEL_RESOURCE_ATTRIBUTES: written name=value, separated by commas.",
+    ]);
+  });
+});
+
 describe("start-up settings", () => {
   test("one process: a database, a control repo and API tokens are all it needs", () => {
     const settings = readSettings("all", {

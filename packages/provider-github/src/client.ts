@@ -8,6 +8,10 @@ export interface GitHubClientOptions {
   fetch?: typeof fetch;
   /** Called with every rate limit the API reports, so that a budget can be shared between processes. */
   onRateLimit?(limit: RateLimit): void;
+  /** Called once for every request sent, with what came of it: for whoever counts and times them. */
+  onRequest?(request: ObservedRequest): void;
+  /** Called when the client holds back until a limit of the provider resets. */
+  onWait?(wait: { resource: string; ms: number }): void;
   /**
    * What to do when a limit is exhausted: wait here until it resets (`"wait"`, the default), or
    * raise `RateLimitedError` so that the caller can put the work aside (`"throw"`).
@@ -18,6 +22,21 @@ export interface GitHubClientOptions {
   maxRetries?: number;
   sleep?(ms: number): Promise<void>;
   userAgent?: string;
+}
+
+/** One request as it was sent: what kind, when, how long, and what answered. Never its address, its body or its token. */
+export interface ObservedRequest {
+  kind: string;
+  method: string;
+  resource: string;
+  /** Milliseconds since the epoch. */
+  startedAt: number;
+  durationMs: number;
+  /** Absent when no answer came. */
+  status?: number;
+  /** What is left of the budget the answer reported, if it reported one. */
+  remaining?: number;
+  error?: string;
 }
 
 export interface GitHubResponse {
@@ -103,7 +122,10 @@ export class GitHubClient {
     if (this.options.whenLimited === "throw") throw new RateLimitedError(resource, resetAt);
     const wait = resetAt.getTime() - Date.now() + 1_000;
     if (wait > MAX_WAIT_MS) throw new RateLimitedError(resource, resetAt);
-    if (wait > 0) await this.sleep(wait);
+    if (wait > 0) {
+      this.options.onWait?.({ resource, ms: wait });
+      await this.sleep(wait);
+    }
   }
 
   /**
@@ -135,6 +157,8 @@ export class GitHubClient {
       const token = init.token ?? (await this.options.token());
       let response: Response;
       this.count(kind);
+      const startedAt = Date.now();
+      const method = init.method ?? "GET";
       try {
         response = await this.fetchImpl(url, {
           method: init.method ?? "GET",
@@ -150,12 +174,32 @@ export class GitHubClient {
           body: init.body === undefined ? undefined : JSON.stringify(init.body),
         });
       } catch (error) {
+        this.options.onRequest?.({
+          kind,
+          method,
+          resource,
+          startedAt,
+          durationMs: Date.now() - startedAt,
+          error: (error as Error).message,
+        });
         if (attempt >= maxRetries)
           throw new ProviderError(`${kind}: request to ${url} failed: ${(error as Error).message}`, undefined, true);
         await this.sleep(backoff(attempt));
         continue;
       }
       this.observeHeaders(response.headers);
+      if (this.options.onRequest) {
+        const remaining = Number(response.headers.get("x-ratelimit-remaining"));
+        this.options.onRequest({
+          kind,
+          method,
+          resource,
+          startedAt,
+          durationMs: Date.now() - startedAt,
+          status: response.status,
+          ...(response.headers.has("x-ratelimit-remaining") && Number.isFinite(remaining) ? { remaining } : {}),
+        });
+      }
 
       const retryAfter = Number(response.headers.get("retry-after"));
       const exhausted = response.headers.get("x-ratelimit-remaining") === "0";

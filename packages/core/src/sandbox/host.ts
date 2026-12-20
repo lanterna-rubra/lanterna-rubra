@@ -56,6 +56,8 @@ export interface SandboxRunResult {
   fix?: SandboxFix;
   /** In a fix job: why the fix never reported — it ran out of time or memory, or took its process down. */
   fixFailure?: string;
+  /** Processes that were ended from outside: for running out of time, or of memory. */
+  ended?: { time: number; memory: number };
 }
 
 const GRACE_MS = 2_000;
@@ -77,6 +79,7 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
   let fixFailure: string | undefined;
   let restarts = 0;
   let barrenStarts = 0;
+  const ended = { time: 0, memory: 0 };
   const jobDeadline = Date.now() + options.jobTimeoutMs;
   const maxData = options.maxDataBytes ?? 1024 * 1024;
 
@@ -240,6 +243,8 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
     if (stop === undefined) halt("exit");
     clearTimeout(timer);
     clearInterval(poll);
+    if (stop === "recipe_timeout" || stop === "job_timeout" || stop === "startup") ended.time++;
+    else if (stop === "memory") ended.memory++;
 
     if (stop === "done") break;
     if (fixing !== undefined) {
@@ -278,7 +283,7 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
     barrenStarts = progressed ? 0 : barrenStarts + 1;
     if (barrenStarts >= 2) {
       const why = stop === "memory" ? "exceeded the memory limit" : stop === "fatal" ? fatal : `stopped (${stop})`;
-      return { outcomes, skipped, restarts, failure: `The sandbox process ${why} before evaluating a recipe.${suffix}` };
+      return { outcomes, skipped, restarts, ended, failure: `The sandbox process ${why} before evaluating a recipe.${suffix}` };
     }
   }
 
@@ -299,7 +304,7 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
       );
     }
   }
-  const result: SandboxRunResult = { outcomes, skipped, restarts };
+  const result: SandboxRunResult = { outcomes, skipped, restarts, ended };
   if (fix !== undefined) result.fix = fix;
   if (fixFailure !== undefined) result.fixFailure = fixFailure;
   return result;

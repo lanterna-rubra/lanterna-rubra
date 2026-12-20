@@ -2,6 +2,7 @@ import type { MaterializeLimits, MaterializeResult, OwnershipResolver, Repositor
 import type { Db } from "@lanterna-rubra/store";
 
 import type { Logger } from "./log.ts";
+import type { Telemetry } from "./telemetry/index.ts";
 
 /** A connection as the server knows it: which provider, which organization. */
 export interface ConnectionRef {
@@ -91,4 +92,6 @@ export interface CoreDeps {
   workDir: string;
   /** Who owns a repository. Nobody, unless a deployment supplies a resolver. */
   ownership?: OwnershipResolver;
+  /** What the process measures and traces. Nothing, unless it was handed something. */
+  telemetry?: Telemetry;
 }

@@ -19,6 +19,7 @@ import { Remediator, type RemediatorOptions } from "./remediation/remediator.ts"
 import { localBroker } from "./run/broker.ts";
 import type { PipelineDeps } from "./run/pipeline.ts";
 import { Scheduler, type SchedulerOptions } from "./run/scheduler.ts";
+import type { Telemetry } from "./telemetry/index.ts";
 
 /** A kit in which every connection is served by a provider object held by the test. */
 export function providerKit(providers: Record<string, ScmProvider>): ProviderKit {
@@ -74,6 +75,8 @@ export interface TestInstallationOptions {
   writeKit?: ProviderKit | ((db: Db) => ProviderKit);
   /** `false`: no remediator is started; a test starts its own. */
   remediator?: RemediatorOptions | false;
+  /** What every component measures and traces with. Nothing, unless given. */
+  telemetry?: Telemetry;
 }
 
 export interface TestInstallation {
@@ -101,7 +104,14 @@ export async function testInstallation(options: TestInstallationOptions): Promis
   const { log, lines } = memoryLogger();
   const control = typeof options.control === "string" ? directoryControlSource(options.control) : options.control;
   const kit = typeof options.kit === "function" ? options.kit(database.db) : options.kit;
-  const deps: PipelineDeps = { db: database.db, log, workDir, kit, control };
+  const deps: PipelineDeps = {
+    db: database.db,
+    log,
+    workDir,
+    kit,
+    control,
+    ...(options.telemetry ? { telemetry: options.telemetry } : {}),
+  };
   const scheduler = new Scheduler(deps, { tickMs: 50, pollMs: 25, leaseMs: 5_000, ...options.scheduler });
   const workers: Worker[] = [];
   const addWorker = async (extra: Partial<WorkerOptions> = {}) => {
@@ -125,7 +135,7 @@ export async function testInstallation(options: TestInstallationOptions): Promis
   const remediators: Remediator[] = [];
   const addRemediator = (extra: RemediatorOptions = {}) => {
     const remediator = new Remediator(
-      { db: database.db, log, workDir, kit: writeKit },
+      { db: database.db, log, workDir, kit: writeKit, ...(options.telemetry ? { telemetry: options.telemetry } : {}) },
       { tickMs: 25, leaseMs: 5_000, holdMs: 500, accessEveryMs: 200, ...(options.remediator || {}), ...extra },
     );
     remediator.start();

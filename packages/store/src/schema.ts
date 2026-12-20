@@ -198,6 +198,11 @@ export interface RunTable {
   clock: Timestamp | null;
   error: string | null;
   scheduled_for: Timestamp | null;
+  /**
+   * The trace context of the run, as a W3C `traceparent`: what every process that works on the
+   * run puts its spans under. Null on an installation that traces nothing.
+   */
+  trace: string | null;
   created_at: GeneratedTimestamp;
   started_at: Timestamp | null;
   finished_at: Timestamp | null;
@@ -1400,6 +1405,17 @@ export const MIGRATIONS: Record<string, Migration> = {
   "0009_recipe_packages": {
     async up(db: Kysely<unknown>) {
       await sql`alter table catalog_recipe add column origin text, add column package text, add column package_version text`.execute(db);
+    },
+  },
+
+  /**
+   * Traces: a run carries its trace context, so that the scheduler that drives it, the workers
+   * that evaluate its jobs and the remediator that delivers its fixes all write to one trace.
+   * A job and a fix name their run, and need no context of their own.
+   */
+  "0010_run_trace": {
+    async up(db: Kysely<unknown>) {
+      await sql`alter table run add column trace text`.execute(db);
     },
   },
 };

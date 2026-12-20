@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
-import { MemoryProvider, type SandboxProcess } from "@lanterna-rubra/core";
+import { MemoryProvider, type SandboxProcess, secretMask } from "@lanterna-rubra/core";
 import { sql } from "kysely";
 
 import type { IsolationLevel } from "../src/evaluation/isolation.ts";
+import { createTelemetry, type Telemetry } from "../src/telemetry/index.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
+import { memorySink } from "./metrics-page.ts";
 import { SANDBOX_AVAILABLE } from "./support.ts";
 import { cleanup, config, ready } from "./world.ts";
 
@@ -101,8 +103,20 @@ for (const level of levels) {
     const arrived: Array<string | null> = [];
     let results: Record<string, { status: string; message: string | null; error: { kind: string; message: string } | null }>;
     let health: { errors?: Record<string, number> };
+    // Metrics and traces are on, and every job is told whole: what leaves this way is searched too.
+    const sink = memorySink();
+    let telemetry: Telemetry;
 
     beforeAll(async () => {
+      telemetry = createTelemetry({
+        metrics: true,
+        sink,
+        jobRatio: 1,
+        role: "all",
+        version: "0.0.0-test",
+        isolation: level,
+        mask: secretMask([TOKEN, OTHER]),
+      });
       web = Bun.serve({
         port: 0,
         hostname: "127.0.0.1",
@@ -119,6 +133,7 @@ for (const level of levels) {
         kit: providerKit({ main: new MemoryProvider("acme", { repositories: [{ name: "one", files: { "README.md": "# one" } }] }) }),
         isolation: level,
         worker: { secrets: { SERVICE_TOKEN: TOKEN, OTHER_TOKEN: OTHER } },
+        telemetry,
       });
       const run = await installation.run();
       expect(run.status).toBe("completed");
@@ -181,6 +196,19 @@ for (const level of levels) {
       }
       // The names are no secret: the catalog says what each recipe declares.
       expect(stored).toContain("SERVICE_TOKEN");
+    });
+
+    test("nor does the page of metrics, nor any span of the run", async () => {
+      const page = await telemetry.registry.render();
+      const spans = JSON.stringify(sink.spans);
+      // The job was told whole, with the recipes that erred — which is where a value would have been.
+      expect(sink.spans.filter((span) => span.name === "job").length).toBeGreaterThanOrEqual(1);
+      expect(spans).toContain('"lr.recipe":"throws"');
+      expect(page).toContain('lr_recipe_errors_total{recipe="throws",kind="exception"}');
+      for (const form of [...forms(TOKEN), ...forms(OTHER)]) {
+        expect(page.includes(form)).toBe(false);
+        expect(spans.includes(form)).toBe(false);
+      }
     });
   });
 }

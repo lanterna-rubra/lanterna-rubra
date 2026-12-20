@@ -39,7 +39,18 @@ export function openDatabase(options: OpenOptions): Db {
   pool.on("connect", (client) => {
     client.on("error", () => {});
   });
-  return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+  const db = new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+  pools.set(db, pool);
+  return db;
+}
+
+const pools = new WeakMap<Db, pg.Pool>();
+
+/** What the pool of a database says of itself, for a process that reports it. Undefined for one opened some other way. */
+export function poolStats(db: Db): { inUse: number; idle: number; waiting: number } | undefined {
+  const pool = pools.get(db);
+  if (!pool) return undefined;
+  return { inUse: pool.totalCount - pool.idleCount, idle: pool.idleCount, waiting: pool.waitingCount };
 }
 
 /** Apply every migration that has not been applied yet. Safe to run repeatedly and concurrently. */

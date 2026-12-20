@@ -248,8 +248,9 @@ of its release before them.
   token for the cluster's API. The server writes only to an `emptyDir`.
 - **What must be reachable from the pods**: the provider, from the scheduler, the workers and
   the remediator; the package registry your control repo's lockfile names, from the
-  scheduler; the hosts your recipes declare, from the workers; and GitHub's sign-in, from the
-  API, when that is on.
+  scheduler; the hosts your recipes declare, from the workers; GitHub's sign-in, from the
+  API, when that is on; and the collector of [traces](#traces), from every pod, when one is
+  named. Whatever collects [metrics](#metrics) must reach the pods, on their metrics port.
 - **`sandbox` isolation does not work in a pod as it is** (see
   [isolation levels](#isolation-levels)); the manifests run at `process`, where the pod that
   runs recipes holds no key.
@@ -631,9 +632,184 @@ and scores does with the history that is already stored.
 
 Every process writes one JSON object per line to standard output: `time`, `level`, `message`,
 and whatever identifies the subject — `run`, `job`, `repository`, `recipe`, `worker`,
-`connection`. To follow one run: filter on `run`. Tokens and keys are removed from everything
+`connection` — and, where [traces](#traces) are on, the `trace` and `span` the line was
+written in. To follow one run: filter on `run`. Tokens and keys are removed from everything
 that is logged or stored, and a recipe's own output is kept with its evaluation record
 (`GET /evaluations`), not in the server's log.
+
+## Metrics
+
+Set `LR_METRICS_PORT` — `9464` is the port Prometheus exporters use by convention — and the
+process serves `GET /metrics` on that port, in the text format Prometheus reads. The port is
+apart from the one the process serves people and workers on, answers nothing else, and asks
+for no token: publish it to whatever collects metrics and to nothing else. Without the
+setting there is no such port and nothing is counted.
+
+With the chart:
+
+```yaml
+# values.yaml
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true        # where the Prometheus operator runs
+```
+
+Every pod then serves the port, a Service without an address of its own —
+`<release>-metrics` — has all of them behind it, and with `networkPolicy` on, `metrics.scrapeFrom`
+says who may read. With Compose, set `LR_METRICS_PORT` in `.env`; the port is reachable by what
+shares the containers' network and is not published to the host.
+
+Collect from **every** process. Each says what it did itself — a worker its jobs, the API its
+requests. What is a fact of the installation and not of one process — the queue, the run in
+progress, the budgets, the fixes — is said by one process only, **the scheduler that leads**,
+which reads it from the database when it is asked, at most once in ten seconds. A scheduler
+that stands by says none of it, so there is one series of each however many replicas run: sum
+over the schedulers, or take the maximum, and nothing is counted twice.
+
+No label names a repository, a run, a job, a commit or a person: the number of series
+depends on the recipes, the connections and the routes, and not on the size of the estate.
+A counter starts from zero whenever its process starts, as Prometheus expects. Requests for
+the control repo, which is fetched before any connection is known, are counted under the
+connection `(control)`.
+
+| Metric | Type | Labels | From | Meaning |
+|---|---|---|---|---|
+| `process_start_time_seconds` | gauge | — | every role | When the process started, in seconds since the epoch. |
+| `process_resident_memory_bytes` | gauge | — | every role | Resident memory of the process, in bytes. Recipe processes are not counted. |
+| `process_cpu_seconds_total` | counter | — | every role | Processor time the process has used, user and system, in seconds. |
+| `lr_build_info` | gauge | `version`, `role`, `isolation` | every role | Always 1. The version, the role of the process and, where it runs recipes, the isolation level. |
+| `lr_database_connections` | gauge | `state` | every role | Connections of this process's pool to the database: in_use, idle, and waiting — queries waiting for one. |
+| `lr_spans_exported_total` | counter | — | every role | Spans the collector accepted. |
+| `lr_spans_dropped_total` | counter | `reason` | every role | Spans that were not exported: queue_full, or export_failed — the collector did not answer or refused. |
+| `lr_scheduler_leader` | gauge | — | scheduler | 1 while this scheduler holds the lease, 0 while it stands by. |
+| `lr_runs_total` | counter | `kind`, `status` | scheduler | Runs that ended, by kind and by how they ended: completed, failed, or skipped because another was still in progress. |
+| `lr_run_stage_seconds` | summary | `kind`, `stage` | scheduler | Time the stages of runs took, in seconds, from the start a stage recorded to its end. |
+| `lr_findings_total` | counter | `outcome` | scheduler | What runs did to findings: opened, closed, regressed. |
+| `lr_inconsistencies_total` | counter | — | scheduler | Results that were carried forward and did not match their re-evaluation in a full run. |
+| `lr_run_stage_in_progress` | gauge | `stage` | the scheduler that leads | 1 for the stage of the run in progress, 0 for every other stage. All 0 between runs. |
+| `lr_last_run_finished_timestamp_seconds` | gauge | `kind`, `status` | the scheduler that leads | When the last run of a kind ended with a status (completed, failed), in seconds since the epoch. |
+| `lr_last_run_repositories` | gauge | `state` | the scheduler that leads | Repositories of the last full or incremental run that completed: in_scope, planned, evaluated, failed, carried_forward. |
+| `lr_jobs` | gauge | `status` | the scheduler that leads | Jobs of the run in progress: queued, active, done, dead (given up). All 0 between runs. |
+| `lr_jobs_oldest_queued_seconds` | gauge | — | the scheduler that leads | How long the oldest job that could be taken has been waiting, in seconds. |
+| `lr_workers` | gauge | — | the scheduler that leads | Workers that reported in the last two minutes. |
+| `lr_worker_slots` | gauge | — | the scheduler that leads | Jobs those workers can hold at once, together. |
+| `lr_worker_active_jobs` | gauge | — | the scheduler that leads | Jobs and fixes those workers held when they last reported. |
+| `lr_jobs_started_total` | counter | `kind` | worker | Jobs this worker took: first, or retry for a job that was started before. |
+| `lr_jobs_ended_total` | counter | `outcome` | worker | How the jobs this worker took ended: completed, given_up, put_back, or lost to another worker. |
+| `lr_jobs_put_back_total` | counter | `reason` | worker | Jobs put back to be taken again, by reason: pace, budget, scheduler, content, sandbox, error. |
+| `lr_job_seconds` | histogram | — | worker | Time from taking a job to letting go of it, in seconds. |
+| `lr_job_step_seconds` | histogram | `step` | worker | Time the steps of a job or of a fix took, in seconds: token, download, evaluate; for a fix, generate and verify. |
+| `lr_download_bytes_total` | counter | — | worker | Bytes of repository content written to this worker's disk. |
+| `lr_recipe_evaluation_seconds` | summary | `recipe`, `status` | worker | Evaluations of a recipe and the time they took, in seconds, by the status they found. |
+| `lr_recipe_errors_total` | counter | `recipe`, `kind` | worker | Evaluations that ended in an error, by recipe and kind of error. |
+| `lr_recipe_processes_ended_total` | counter | `reason` | worker | Recipe processes this worker ended: time, or memory. |
+| `lr_provider_requests_total` | counter | `connection`, `kind` | every role that calls the provider | Requests sent to the provider, by connection and kind of request. |
+| `lr_provider_responses_total` | counter | `connection`, `class` | every role that calls the provider | Answers of the provider by class of status: 2xx, 3xx, 4xx, 5xx, or failed for a request that got none. |
+| `lr_provider_wait_seconds_total` | counter | `connection`, `reason` | every role that calls the provider | Seconds work was held back for the provider: pace — the installation's own per-minute budget — or budget, the provider's. |
+| `lr_provider_budget_remaining` | gauge | `connection`, `resource` | the scheduler that leads | What is left of a connection's budget at the provider, as last reported, by resource. |
+| `lr_provider_budget_limit` | gauge | `connection`, `resource` | the scheduler that leads | The size of that budget. |
+| `lr_provider_budget_reset_timestamp_seconds` | gauge | `connection`, `resource` | the scheduler that leads | When that budget is full again, in seconds since the epoch. |
+| `lr_fixes` | gauge | `state` | the scheduler that leads | Fixes by the state they are in. |
+| `lr_remediation_paused` | gauge | — | the scheduler that leads | 1 while writing is paused, by the control repo or by an operator. |
+| `lr_remediation_dry_run` | gauge | — | the scheduler that leads | 1 while remediation.dryRun is on: fixes are generated and nothing is delivered. |
+| `lr_connection_writable` | gauge | `connection` | the scheduler that leads | For a connection declared read-write: 1 while it can be written to, 0 while it is read-only in effect. |
+| `lr_recipe_auto_suspended` | gauge | `recipe` | the scheduler that leads | 1 for a recipe whose auto mode is suspended. Absent for every other recipe. |
+| `lr_fixes_generated_total` | counter | `outcome` | worker | How generating a fix ended: verified, dry_run, rejected, not_needed, failed, put_back. |
+| `lr_fix_rejections_total` | counter | `reason` | worker | Fixes rejected, by reason: stopped, threw, not_verified, no_change, not_a_file. |
+| `lr_remediator_leader` | gauge | — | remediator | 1 while this remediator holds the lease, 0 while it stands by. |
+| `lr_deliveries_total` | counter | `outcome` | remediator | How attempts to deliver a fix ended: open, postponed, failed, not_needed, dry_run, abandoned. |
+| `lr_pull_requests_total` | counter | `outcome` | remediator | What became of pull requests: opened, updated, merged, declined, obsolete, abandoned, taken_over. |
+| `lr_http_requests_total` | counter | `route`, `method`, `class` | every role | Requests answered, by the pattern of the route — never the address — the method and the class of status. |
+| `lr_http_request_seconds` | histogram | — | every role | Time it took to answer a request, in seconds. |
+| `lr_signins_total` | counter | `outcome` | api | Sign-ins by outcome: signed_in, refused, failed, expired, cancelled. |
+
+`lr_run_stage_seconds` and `lr_recipe_evaluation_seconds` are a sum and a count: the average
+is one divided by the other. The three histograms have buckets from 10 milliseconds to ten
+minutes.
+
+### What to alert on
+
+| When | An expression for it |
+|---|---|
+| A run failed | `increase(lr_runs_total{status="failed"}[1h]) > 0` |
+| No run completed in a day and a half | `time() - max(lr_last_run_finished_timestamp_seconds{status="completed"}) > 129600` |
+| Repositories were given up in the last run | `max(lr_last_run_repositories{state="failed"}) > 0` |
+| The queue does not drain | `max(lr_jobs_oldest_queued_seconds) > 900` |
+| A run is in progress and no worker reports | `max(lr_jobs{status="queued"}) > 0 and max(lr_workers) == 0` |
+| No scheduler leads | `sum(lr_scheduler_leader) == 0` |
+| The provider's budget ran out | `increase(lr_provider_wait_seconds_total{reason="budget"}[15m]) > 0` |
+| A connection declared read-write cannot be written to | `min(lr_connection_writable) == 0` |
+| A recipe's `auto` mode was suspended | `max(lr_recipe_auto_suspended) == 1` |
+| A recipe errs more than it used to | `sum by (recipe) (increase(lr_recipe_errors_total[1d])) > 20` |
+| Recipe processes are ended for memory | `increase(lr_recipe_processes_ended_total{reason="memory"}[1d]) > 0` |
+| Spans are being dropped | `increase(lr_spans_dropped_total[15m]) > 0` |
+
+The thresholds are a place to start; an estate that is evaluated in ten minutes and one that
+takes the night want different ones. `lr_jobs{status="queued"}` is also the number to scale
+workers on.
+
+## Traces
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to a collector of yours and every process sends it spans, as
+OTLP over HTTP with a JSON body, to `<endpoint>/v1/traces` — the OpenTelemetry Collector, and
+whatever else speaks OTLP. `OTEL_EXPORTER_OTLP_HEADERS` carries a key where the collector asks
+for one. Without the setting nothing is traced and no connection is made. With the chart:
+
+```yaml
+# values.yaml
+tracing:
+  endpoint: http://otel-collector.observability:4318
+```
+
+and the headers, if any, as the key `otlp-headers` of the Secret.
+
+**A run is one trace**, whichever processes took part in it and however many schedulers it
+passed through:
+
+```
+run full                                  scheduler
+├─ stage catalog                          scheduler
+│  └─ provider content.archive            the control repo
+├─ stage inventory, plan
+├─ stage evaluate
+│  └─ job                                 worker, one for a repository
+│     ├─ token                            the worker asks the scheduler
+│     │  └─ token issue                   scheduler, over HTTP
+│     ├─ download
+│     │  └─ provider content.archive
+│     └─ evaluate                         recipe errors as events, by recipe and kind
+├─ stage resolve
+├─ stage remediate
+│  ├─ fix generate                        worker: token, download, generate, verify
+│  ├─ fix deliver                         remediator, with every request that wrote
+│  └─ pull requests reconcile             remediator
+└─ stage finalize
+```
+
+Not every job is sent. A job that **failed, was put back for a failure or was tried again**
+is always sent, whole; of the jobs that went well a share is, `LR_TRACE_JOB_RATIO`, one in a
+hundred unless set otherwise — a night of ten thousand repositories that went well is not ten
+thousand traces' worth of news. Runs, stages and fixes are always sent.
+
+A span says which run, job, fix, recipe, connection and repository it is about, how long it
+took, the kind and status of a request to the provider and what it left of the budget, and
+the kind of an error. It never carries a token, an address or body of a request, the content
+of a file, or what a recipe printed; and everything it does carry passes through the same
+redaction as a log line, so the value of a secret for recipes does not leave this way either.
+Every span is marked with the role (`lr.role`), the version and the process that sent it.
+
+Sending never holds work back. Spans wait in a queue of at most 4,096 and go in batches;
+a collector that is slow is given five seconds, one that is away is not tried again, and
+what could not be sent is dropped and counted in `lr_spans_dropped_total`. The log says so at
+most once a minute. A process that is asked to stop sends what it still holds first.
+
+### From a trace to the log, and back
+
+Every log line written within a span carries `trace` and `span`. From a span that looks
+wrong, filter the logs of every process on its `trace` — or on `span` for that step alone.
+From a run, the line `run started` of the scheduler's log carries both `run` and `trace`:
+that is the trace to open.
 
 ## Troubleshooting
 

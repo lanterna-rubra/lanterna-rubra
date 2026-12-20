@@ -3,6 +3,7 @@ import { type Configuration, configurationDocument } from "@lanterna-rubra/decla
 import {
   type CatalogVersion,
   type Db,
+  ensureRunTrace,
   getRun,
   jobCounts,
   loadCatalogVersion,
@@ -23,6 +24,15 @@ import { buildCatalog, CatalogBuildError, type CatalogBuildOptions } from "../ca
 import { planCatalog } from "../catalog/plan.ts";
 import type { ConnectionRef, ControlSource, CoreDeps, ProviderKit } from "../deps.ts";
 import { type RemediateResult, remediateRun } from "../remediation/remediate.ts";
+import {
+  formatTraceparent,
+  OFF,
+  parseTraceparent,
+  type SpanContext,
+  stageContext,
+  type Telemetry,
+  type Tracer,
+} from "../telemetry/index.ts";
 import { type InventoryResult, syncConnection, syncRepository } from "./inventory.ts";
 import { type PlanResult, planRun } from "./planner.ts";
 import { executePreview, failPreview } from "./preview.ts";
@@ -51,6 +61,44 @@ export const STAGES = ["catalog", "inventory", "plan", "evaluate", "resolve", "r
 export type StageName = (typeof STAGES)[number];
 
 /**
+ * The span of a run that has ended, put together from what is stored of it — so that whichever
+ * scheduler sees the run end sends it, and a run that changed hands is still one span.
+ */
+export function emitRunSpan(tracer: Tracer, run: RunRow): void {
+  const context = parseTraceparent(run.trace);
+  if (!context || run.started_at === null || run.finished_at === null) return;
+  tracer.emit({
+    traceId: context.traceId,
+    spanId: context.spanId,
+    name: `run ${run.kind}`,
+    kind: "internal",
+    start: run.started_at.getTime(),
+    end: Math.max(run.finished_at.getTime(), run.started_at.getTime()),
+    attributes: { "lr.run.id": run.id, "lr.run.kind": run.kind, "lr.run.trigger": run.trigger, "lr.run.status": run.status },
+    events: [],
+    ...(run.status === "failed" ? { error: run.error ?? "the run failed" } : {}),
+  });
+}
+
+/** Count a run that ended, and what it found. */
+export function countRun(telemetry: Telemetry, run: RunRow): void {
+  const { metrics } = telemetry;
+  metrics.runs.inc({ kind: run.kind, status: run.status });
+  if (run.status !== "completed" || run.kind === "preview") return;
+  const health = run.health as {
+    findings?: { opened?: number; closed?: number; regressions?: number };
+    inconsistencies?: Array<{ count?: number }>;
+  };
+  metrics.findings.inc({ outcome: "opened" }, Number(health.findings?.opened ?? 0));
+  metrics.findings.inc({ outcome: "closed" }, Number(health.findings?.closed ?? 0));
+  metrics.findings.inc({ outcome: "regressed" }, Number(health.findings?.regressions ?? 0));
+  metrics.inconsistencies.inc(
+    {},
+    (health.inconsistencies ?? []).reduce((sum, item) => sum + Number(item.count ?? 0), 0),
+  );
+}
+
+/**
  * Drive one run through the stages of SPEC §6.1.
  *
  * Every stage is idempotent and its completion is recorded, so a run can be picked up at any
@@ -58,7 +106,24 @@ export type StageName = (typeof STAGES)[number];
  * A stage that was completed is never repeated.
  */
 export async function executeRun(deps: PipelineDeps, started: RunRow, options: PipelineOptions = {}): Promise<RunRow> {
+  const telemetry = deps.telemetry ?? OFF;
+  const { tracer } = telemetry;
+  let first = started;
+  // The run's trace begins with the first scheduler that drives it and traces; whoever
+  // continues the run continues the trace.
+  if (tracer.enabled && first.trace === null) {
+    first = { ...first, trace: await ensureRunTrace(deps.db, first.id, formatTraceparent(tracer.newContext())) };
+  }
+  // Everything below is within the run's span: what it starts is under it, what it logs names it.
+  const ended = await tracer.run(tracer.remote(parseTraceparent(first.trace)), () => driveRun(deps, telemetry, first, options));
+  emitRunSpan(tracer, ended);
+  countRun(telemetry, ended);
+  return ended;
+}
+
+async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRow, options: PipelineOptions): Promise<RunRow> {
   const { db } = deps;
+  const { metrics, tracer } = telemetry;
   const now = options.now ?? (() => new Date());
   const log = deps.log.child({ run: started.id, kind: started.kind });
   let run = started;
@@ -80,17 +145,44 @@ export async function executeRun(deps: PipelineDeps, started: RunRow, options: P
     checkpoint();
     const startedAt = done?.startedAt ?? now().toISOString();
     if (done === undefined) await recordStage(db, run.id, name, { startedAt });
-    log.info("stage started", { stage: name, resumed: done !== undefined });
-    const finish = async (querier: Querier): Promise<T> => {
-      const detail = await body(querier);
-      await recordStage(querier, run.id, name, { startedAt, finishedAt: now().toISOString(), detail });
+    // One span for a stage, whoever finishes it: it has the identifier every process derives,
+    // and begins when the stage first began. A stage that is left unfinished sends none.
+    const context = stageContext(run, name);
+    const span = tracer.start(`stage ${name}`, {
+      ...(context ? { context, parent: parseTraceparent(run.trace) as SpanContext } : {}),
+      start: new Date(startedAt).getTime(),
+      attributes: { "lr.run.id": run.id, "lr.run.kind": run.kind, "lr.stage": name },
+    });
+    return tracer.run(span, async () => {
+      log.info("stage started", { stage: name, resumed: done !== undefined });
+      let finishedAt = startedAt;
+      const finish = async (querier: Querier): Promise<T> => {
+        const detail = await body(querier);
+        finishedAt = now().toISOString();
+        await recordStage(querier, run.id, name, { startedAt, finishedAt, detail });
+        return detail;
+      };
+      let detail: T;
+      try {
+        // An atomic stage and the record of its completion are one transaction.
+        detail = atomic ? await db.transaction().execute(finish) : await finish(db);
+      } catch (error) {
+        // The run ends here, and so does the stage. Any other failure leaves the stage to be taken up again.
+        if (error instanceof CatalogBuildError) {
+          span.fail(error.message);
+          span.end(now().getTime());
+        }
+        throw error;
+      }
+      await reload();
+      span.end(new Date(finishedAt).getTime());
+      metrics.runStageSeconds.observe(
+        { kind: run.kind, stage: name },
+        (new Date(finishedAt).getTime() - new Date(startedAt).getTime()) / 1000,
+      );
+      log.info("stage finished", { stage: name, ...detail });
       return detail;
-    };
-    // An atomic stage and the record of its completion are one transaction.
-    const detail = atomic ? await db.transaction().execute(finish) : await finish(db);
-    await reload();
-    log.info("stage finished", { stage: name, ...detail });
-    return detail;
+    });
   };
 
   if (run.status === "pending") {

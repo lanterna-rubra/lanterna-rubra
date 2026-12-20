@@ -9,8 +9,9 @@ import { hasOpenRun } from "@lanterna-rubra/store";
 import type { IsolationLevel } from "../src/evaluation/isolation.ts";
 import type { RemediatorOptions } from "../src/remediation/remediator.ts";
 import { issueToken } from "../src/run/broker.ts";
+import type { Telemetry } from "../src/telemetry/index.ts";
 import { type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
-import { githubKit, rateLimitReporter } from "../src/wiring.ts";
+import { githubKit, providerObserver, rateLimitReporter } from "../src/wiring.ts";
 import { createApp } from "./app.ts";
 import { appKeys, until } from "./support.ts";
 
@@ -133,6 +134,8 @@ export async function world(
     repositories?: Array<{ name: string; files: Record<string, string>; executable?: string[]; archived?: boolean }>;
     /** Secrets for recipes, as the workers hold them. */
     secrets?: Record<string, string>;
+    /** What every part measures and traces with. Nothing, unless given. */
+    telemetry?: Telemetry;
   } = {},
 ): Promise<World> {
   const fake = new FakeGitHub({ owner: "acme", appPublicKey: keys.publicKey });
@@ -158,15 +161,17 @@ export async function world(
     ...options.files,
   });
   const credentials = { kind: "app" as const, appId: "7", privateKey: keys.privateKey };
+  const observe = options.telemetry ? { observe: providerObserver(options.telemetry) } : {};
   let kit: ReturnType<typeof githubKit> | undefined;
   const installation: TestInstallation = await testInstallation({
     control,
     kit: (db) => {
-      kit = githubKit({ credentials, apiUrl: fake.url, onRateLimit: rateLimitReporter(db) });
+      kit = githubKit({ credentials, apiUrl: fake.url, onRateLimit: rateLimitReporter(db), ...observe });
       return kit;
     },
     // Its own kit, as in a deployment: what the remediator holds, nothing else is handed.
-    writeKit: () => githubKit({ credentials, apiUrl: fake.url }),
+    writeKit: () => githubKit({ credentials, apiUrl: fake.url, ...observe }),
+    ...(options.telemetry ? { telemetry: options.telemetry } : {}),
     broker: { tokenFor: (job) => issueToken(installation.db, kit as ReturnType<typeof githubKit>, job) },
     ...(options.isolation ? { isolation: options.isolation } : {}),
     ...(options.clock ? { scheduler: { now: options.clock } } : {}),
@@ -179,7 +184,12 @@ export async function world(
         ? {}
         : { remediator: { ...options.remediator, ...(options.clock ? { now: options.clock } : {}) } }),
   });
-  const app = createApp({ db: installation.db, log: installation.log, api: { tokens: [{ name: "omar", token: TOKEN }] } });
+  const app = createApp({
+    db: installation.db,
+    log: installation.log,
+    api: { tokens: [{ name: "omar", token: TOKEN }] },
+    ...(options.telemetry ? { telemetry: options.telemetry } : {}),
+  });
   const api: World["api"] = async (path, init = {}) => {
     const response = await app.request(`/api/v1${path}`, {
       method: init.method ?? (init.body === undefined ? "GET" : "POST"),

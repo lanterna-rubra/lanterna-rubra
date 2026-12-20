@@ -59,6 +59,7 @@ import {
   releaseJob,
   removeWorker,
   type ResultWrite,
+  type RunRow,
   type StoredChange,
   suspendedRecipes,
   writePreviewResults,
@@ -78,6 +79,7 @@ import {
 import type { CoreDeps, ProviderKit, TokenBroker } from "../deps.ts";
 import { changeSetLimits, fixBasis, whyNotFixable } from "../remediation/fixes.ts";
 import { BrokerRefusedError, BrokerUnreachableError, PACED } from "../run/broker.ts";
+import { OFF, type Span, SpanBuffer, stageContext, type Telemetry } from "../telemetry/index.ts";
 import { ENGINE_VERSION } from "../version.ts";
 import { type IsolationLevel, type SandboxLauncher, spawnSandbox, treeMemory, verifyIsolation } from "./isolation.ts";
 
@@ -117,6 +119,26 @@ interface LoadedCatalog {
   templates: TemplateSource;
 }
 
+/** Why a job was put back to be taken again. */
+type PutBack = "pace" | "budget" | "scheduler" | "content" | "sandbox" | "error";
+/** How a job this worker took ended. */
+type JobEnd = { outcome: "completed" | "given_up" } | { outcome: "put_back"; reason: PutBack };
+/** Put-backs that say something went wrong: such a job's spans are exported whatever the ratio says. */
+const FAILURES: ReadonlySet<PutBack> = new Set(["content", "sandbox", "error"]);
+/** How generating a fix ended, and — where it was rejected — a word for why. */
+type FixEnd = { outcome: "verified" | "dry_run" | "not_needed" | "failed" | "put_back" } | { outcome: "rejected"; reason: string };
+
+/** The kinds of error there are. What a recipe process calls its error is not taken at its word where it becomes a label. */
+const ERROR_KINDS: ReadonlySet<string> = new Set<ErrorKind>([
+  "exception",
+  "timeout",
+  "invalid_result",
+  "invalid_params",
+  "provider",
+  "infrastructure",
+]);
+const errorKind = (kind: string | undefined): string => (kind !== undefined && ERROR_KINDS.has(kind) ? kind : "exception");
+
 /** Errors a recipe is responsible for. Only these count toward its circuit breaker. */
 const RECIPE_ERRORS: ReadonlySet<ErrorKind> = new Set(["exception", "timeout", "invalid_result", "invalid_params"]);
 const MB = 1024 * 1024;
@@ -139,6 +161,7 @@ export class Worker {
   private readonly secrets: Secrets;
   /** Removes the values of the secrets from a text. Undefined when this worker holds none. */
   private readonly mask: Mask | undefined;
+  private readonly telemetry: Telemetry;
   private slots: Promise<void>[] = [];
   private stopping = false;
   private killed = false;
@@ -161,6 +184,39 @@ export class Worker {
     this.pollMs = options.pollMs ?? 1_000;
     this.secrets = options.secrets ?? {};
     this.mask = Object.keys(this.secrets).length > 0 ? secretMask(Object.values(this.secrets)) : undefined;
+    this.telemetry = deps.telemetry ?? OFF;
+  }
+
+  /** One step of a job or a fix, timed, and a span of its own under whatever is being worked on. */
+  private async step<T>(name: "token" | "download" | "evaluate" | "generate" | "verify", body: (span: Span) => Promise<T>): Promise<T> {
+    const began = performance.now();
+    try {
+      return await this.telemetry.tracer.span(name, {}, body);
+    } finally {
+      this.telemetry.metrics.jobStepSeconds.observe({ step: name }, (performance.now() - began) / 1000);
+    }
+  }
+
+  /** What a sandbox run says of itself, on the span of the step that ran it: how many recipes, and which of them errored — not what they said. */
+  private describeSandbox(span: Span, recipes: number, ran: SandboxRunResult): void {
+    const { metrics } = this.telemetry;
+    if (ran.ended) {
+      metrics.recipeProcessesEnded.inc({ reason: "time" }, ran.ended.time);
+      metrics.recipeProcessesEnded.inc({ reason: "memory" }, ran.ended.memory);
+    }
+    span.set({ "lr.recipes": recipes, "lr.sandbox.restarts": ran.restarts });
+    for (const outcome of ran.outcomes) {
+      if (outcome.status === "error")
+        span.event("recipe error", { "lr.recipe": outcome.recipeId, "lr.error.kind": errorKind(outcome.error?.kind) });
+    }
+    if (ran.failure !== undefined) span.fail("the sandbox failed");
+  }
+
+  /** A job that was put aside for a limit: the seconds it waits, by whose limit it was. */
+  private held(connection: string, error: RateLimitedError, delayMs: number): PutBack {
+    const reason = error.resource === PACED ? "pace" : "budget";
+    this.telemetry.metrics.providerWaitSeconds.inc({ connection, reason }, delayMs / 1000);
+    return reason;
   }
 
   /** The secrets a recipe declares that this worker does not hold. */
@@ -348,10 +404,58 @@ export class Worker {
     return loaded;
   }
 
+  /**
+   * One job, measured: how it ended and how long it took — and, where traces are on, its spans.
+   * Those are kept here until the job ends, and sent if the job is one of the share that is
+   * always sent, was started before, or went wrong: a night of ten thousand jobs that went
+   * well is not ten thousand traces' worth of news.
+   */
   private async process(job: JobRow): Promise<void> {
+    const { metrics, tracer, jobRatio } = this.telemetry;
+    const began = performance.now();
+    metrics.jobsStarted.inc({ kind: job.attempts > 1 ? "retry" : "first" });
+    const sampled = job.attempts > 1 || Math.random() < jobRatio;
+    const buffer = new SpanBuffer();
+    let span = tracer.none;
+    let end: JobEnd | undefined;
+    let failure: string | undefined;
+    try {
+      const run = await getRun(this.deps.db, job.run_id);
+      const parent = run && tracer.enabled ? stageContext(run, "evaluate") : undefined;
+      if (parent)
+        span = tracer.start("job", {
+          parent: { ...parent, sampled },
+          sink: buffer,
+          attributes: { "lr.run.id": job.run_id, "lr.job.id": job.id, "lr.job.attempt": job.attempts, "lr.connection": job.connection_id },
+        });
+      const scope = span;
+      end = await tracer.run(scope, () => this.evaluateJob(job, run, scope));
+    } catch (error) {
+      // Lost to another worker, or this worker is going: nothing is said of the job here. Anything else puts it back.
+      if (!(this.killed || error instanceof LeaseLostError || error instanceof BrokerRefusedError)) {
+        end = { outcome: "put_back", reason: "error" };
+        failure = (error as Error).message;
+      }
+      throw error;
+    } finally {
+      const outcome = end?.outcome ?? "lost";
+      metrics.jobsEnded.inc({ outcome });
+      if (end?.outcome === "put_back") metrics.jobsPutBack.inc({ reason: end.reason });
+      metrics.jobSeconds.observe({}, (performance.now() - began) / 1000);
+      const failed = end?.outcome === "given_up" || (end?.outcome === "put_back" && FAILURES.has(end.reason));
+      span.set({ "lr.job.outcome": outcome, ...(end?.outcome === "put_back" ? { "lr.job.put_back": end.reason } : {}) });
+      if (failed) span.fail(failure ?? (end?.outcome === "given_up" ? "the job was given up" : "the job was put back"));
+      span.end();
+      if (tracer.exporter && (sampled || failed)) buffer.flushTo(tracer.exporter);
+      else buffer.discard();
+      metrics.spansDropped.inc({ reason: "queue_full" }, buffer.dropped);
+    }
+  }
+
+  private async evaluateJob(job: JobRow, run: RunRow | undefined, span: Span): Promise<JobEnd> {
     const { db } = this.deps;
+    const { metrics } = this.telemetry;
     const log = this.deps.log.child({ worker: this.id, run: job.run_id, job: job.id });
-    const run = await getRun(db, job.run_id);
     if (!run || run.catalog_version_id === null || run.clock === null) throw new Error(`Run ${job.run_id} has no catalog version yet`);
     const { plan, config, trusted } = await this.catalog(run.catalog_version_id);
     const limits = config.execution;
@@ -359,9 +463,10 @@ export class Worker {
     const connection = await db.selectFrom("connection").selectAll().where("id", "=", job.connection_id).executeTakeFirst();
     if (!repository || !connection || repository.deleted_at !== null) {
       await completeJob(db, job.id, this.id, { skipped: "the repository is no longer in the inventory" });
-      return;
+      return { outcome: "completed" };
     }
     const jobLog = log.child({ repository: repository.full_name });
+    span.set({ "lr.repository": repository.full_name });
     const headSha = job.payload.headSha;
     // The same resolution the planner made: which recipes are evaluated here, with which parameters.
     const repo = repoInfoFromRow(connection.provider, repository, headSha);
@@ -433,20 +538,28 @@ export class Worker {
       let content: ContentSource = new MemoryContent({});
       if (headSha !== null && stale.some((id) => plan.needsContent.has(id))) {
         try {
-          const token = await this.deps.broker.tokenFor({ id: job.id, workerId: this.id, signal: this.leaving.signal });
-          requests.token = 1;
-          workspace = await mkdtemp(join(this.deps.workDir, `job-${job.id}-`));
-          requests["content.archive"] = 1;
-          const materialized = await this.deps.kit.fetchContent(
-            { id: connection.id, provider: connection.provider, organization: connection.organization, apiUrl: connection.api_url },
-            {
-              fullName: repository.full_name,
-              sha: headSha,
-              directory: workspace,
-              token: token.token,
-              limits: { maxBytes: limits.maxArchiveMb * MB },
-            },
+          const token = await this.step("token", () =>
+            this.deps.broker.tokenFor({ id: job.id, workerId: this.id, signal: this.leaving.signal }),
           );
+          requests.token = 1;
+          const directory = await mkdtemp(join(this.deps.workDir, `job-${job.id}-`));
+          workspace = directory;
+          requests["content.archive"] = 1;
+          const materialized = await this.step("download", async (step) => {
+            const written = await this.deps.kit.fetchContent(
+              { id: connection.id, provider: connection.provider, organization: connection.organization, apiUrl: connection.api_url },
+              {
+                fullName: repository.full_name,
+                sha: headSha,
+                directory,
+                token: token.token,
+                limits: { maxBytes: limits.maxArchiveMb * MB },
+              },
+            );
+            step.set({ "lr.download.bytes": written.bytes, "lr.download.files": written.files });
+            return written;
+          });
+          metrics.downloadBytes.inc({}, materialized.bytes);
           if (materialized.skipped.length > 0) jobLog.debug("archive entries were not written", { skipped: materialized.skipped.length });
           content = new DirectoryContent(workspace, { enumerate: "walk" });
         } catch (error) {
@@ -455,28 +568,25 @@ export class Worker {
             // No scheduler answered. That says nothing about the job: it waits, and keeps its attempts.
             await releaseJob(db, job.id, this.id, { delayMs: this.schedulerDelay(), error: error.message, refund: true });
             if (!this.stopping) jobLog.warn("the scheduler could not be reached for a token; the job waits", { error: error.message });
-            return;
+            return { outcome: "put_back", reason: "scheduler" };
           }
           if (error instanceof RateLimitedError) {
             // Nobody's fault: put the job aside until the limit resets, and hold back the others too.
             await pauseConnection(db, connection.id, error.resetAt);
-            await releaseJob(db, job.id, this.id, {
-              delayMs: Math.max(1_000, error.resetAt.getTime() - Date.now()),
-              error: error.message,
-              refund: true,
-            });
+            const delayMs = Math.max(1_000, error.resetAt.getTime() - Date.now());
+            await releaseJob(db, job.id, this.id, { delayMs, error: error.message, refund: true });
             const detail = { connection: connection.id, until: error.resetAt.toISOString() };
             // The server holding itself back is the plan working; the provider saying no is news.
             if (error.resource === PACED) jobLog.debug("the connection's budget for this minute is spent; the job waits", detail);
             else jobLog.warn("rate limit reached; the connection is paused", detail);
-            return;
+            return { outcome: "put_back", reason: this.held(connection.id, error, delayMs) };
           }
           const message = (error as Error).message;
           const transient = !(error instanceof ProviderError) || error.transient;
           if (transient && job.attempts < limits.maxAttempts) {
             await releaseJob(db, job.id, this.id, { delayMs: this.backoff(job.attempts), error: message });
             jobLog.warn("content could not be fetched; the job will be retried", { attempt: job.attempts, error: message });
-            return;
+            return { outcome: "put_back", reason: "content" };
           }
           // The repository cannot be had. That is the provider's failure, not any recipe's:
           // recipes that read content get an error saying so, and the others are still evaluated.
@@ -508,38 +618,42 @@ export class Worker {
             Object.hasOwn(this.secrets, name),
           ),
         };
-        const ran = await runInSandbox({
-          job: sandboxJob,
-          spawn: async () => {
-            if (leaseLost || this.killed) throw new LeaseLostError("the job is no longer this worker's");
-            const child = this.options.spawn ? await this.options.spawn() : spawnSandbox(this.launcher as SandboxLauncher);
-            this.children.add(child);
-            mine.add(child);
-            return child;
-          },
-          transportFor: (recipeId) => {
-            let transport = transports.get(recipeId);
-            if (!transport) {
-              // The trusted side of the recipe's context: the snapshots the fingerprint was
-              // computed from, and requests only to the hosts the recipe declared.
-              transport = createHost({
-                content,
-                settings: repository.settings as unknown as NormalizedSettings,
-                ...(connection.directory ? { org: connection.directory } : {}),
-                network: plan.byId.get(recipeId)?.manifest.network ?? [],
-                networkEnabled: true,
-                // A recipe is handed what the catalog says it declares, whatever the process claims.
-                secrets: { declared: plan.byId.get(recipeId)?.manifest.secrets ?? [], values: this.secrets },
-              });
-              transports.set(recipeId, transport);
-            }
-            return transport;
-          },
-          recipes: trusted,
-          // The sandbox enforces the limit itself; the worker steps in when it cannot.
-          recipeTimeoutMs: limits.recipeTimeoutSeconds * 1000 + 2_000,
-          jobTimeoutMs: limits.jobTimeoutSeconds * 1000,
-          memoryLimitBytes: limits.memoryLimitMb * MB,
+        const ran = await this.step("evaluate", async (step) => {
+          const done = await runInSandbox({
+            job: sandboxJob,
+            spawn: async () => {
+              if (leaseLost || this.killed) throw new LeaseLostError("the job is no longer this worker's");
+              const child = this.options.spawn ? await this.options.spawn() : spawnSandbox(this.launcher as SandboxLauncher);
+              this.children.add(child);
+              mine.add(child);
+              return child;
+            },
+            transportFor: (recipeId) => {
+              let transport = transports.get(recipeId);
+              if (!transport) {
+                // The trusted side of the recipe's context: the snapshots the fingerprint was
+                // computed from, and requests only to the hosts the recipe declared.
+                transport = createHost({
+                  content,
+                  settings: repository.settings as unknown as NormalizedSettings,
+                  ...(connection.directory ? { org: connection.directory } : {}),
+                  network: plan.byId.get(recipeId)?.manifest.network ?? [],
+                  networkEnabled: true,
+                  // A recipe is handed what the catalog says it declares, whatever the process claims.
+                  secrets: { declared: plan.byId.get(recipeId)?.manifest.secrets ?? [], values: this.secrets },
+                });
+                transports.set(recipeId, transport);
+              }
+              return transport;
+            },
+            recipes: trusted,
+            // The sandbox enforces the limit itself; the worker steps in when it cannot.
+            recipeTimeoutMs: limits.recipeTimeoutSeconds * 1000 + 2_000,
+            jobTimeoutMs: limits.jobTimeoutSeconds * 1000,
+            memoryLimitBytes: limits.memoryLimitMb * MB,
+          });
+          this.describeSandbox(step, evaluate.length, done);
+          return done;
         });
         const result = this.withoutSecrets(ran);
         if (this.killed || leaseLost) throw new LeaseLostError();
@@ -547,7 +661,7 @@ export class Worker {
         if (result.failure !== undefined && job.attempts < limits.maxAttempts) {
           await releaseJob(db, job.id, this.id, { delayMs: this.backoff(job.attempts), error: result.failure });
           jobLog.warn("the sandbox failed; the job will be retried", { attempt: job.attempts, error: result.failure });
-          return;
+          return { outcome: "put_back", reason: "sandbox" };
         }
         if (result.failure !== undefined) buried = result.failure;
 
@@ -641,6 +755,11 @@ export class Worker {
         return recordRecipeStats(tx, run.id, stats, config.circuitBreaker);
       });
       this.completed++;
+      // What was stored is what is counted: an evaluation by recipe and by what it found, and an error by its kind.
+      for (const item of writes) {
+        metrics.recipeSeconds.observe({ recipe: item.recipeId, status: item.status }, (item.durationMs ?? 0) / 1000);
+        if (item.status === "error") metrics.recipeErrors.inc({ recipe: item.recipeId, kind: errorKind(item.error?.kind) });
+      }
       for (const recipeId of suspendedNow) {
         jobLog.warn("recipe suspended for the rest of the run: it errors too often", {
           recipe: recipeId,
@@ -648,6 +767,7 @@ export class Worker {
         });
       }
       jobLog.debug("job finished", summary);
+      return { outcome: buried === undefined ? "completed" : "given_up" };
     } finally {
       clearInterval(keeper);
       for (const child of mine) {
@@ -665,6 +785,40 @@ export class Worker {
    * holds a token that reads, and delivery is somebody else's.
    */
   private async processFix(attempt: FixAttemptRow): Promise<void> {
+    const { metrics, tracer } = this.telemetry;
+    let span = tracer.none;
+    let end: FixEnd | undefined;
+    try {
+      const run = attempt.run_id === null ? undefined : await getRun(this.deps.db, attempt.run_id);
+      // A fix is one repository and somebody asked for it: its spans are always sent, under the stage that carries it.
+      const parent = run && tracer.enabled ? stageContext(run, "remediate") : undefined;
+      if (parent)
+        span = tracer.start("fix generate", {
+          parent,
+          attributes: {
+            "lr.run.id": attempt.run_id,
+            "lr.fix.id": attempt.id,
+            "lr.recipe": attempt.recipe_id,
+            "lr.connection": attempt.connection_id,
+          },
+        });
+      const scope = span;
+      end = await tracer.run(scope, () => this.generateFix(attempt, run));
+    } catch (error) {
+      if (!(this.killed || error instanceof LeaseLostError || error instanceof BrokerRefusedError)) {
+        end = { outcome: "put_back" };
+        span.fail((error as Error).message);
+      }
+      throw error;
+    } finally {
+      if (end) metrics.fixesGenerated.inc({ outcome: end.outcome });
+      if (end?.outcome === "rejected") metrics.fixRejections.inc({ reason: end.reason });
+      span.set({ "lr.fix.outcome": end?.outcome ?? "lost", ...(end?.outcome === "rejected" ? { "lr.fix.rejection": end.reason } : {}) });
+      span.end();
+    }
+  }
+
+  private async generateFix(attempt: FixAttemptRow, run: RunRow | undefined): Promise<FixEnd> {
     const { db } = this.deps;
     const recipeId = attempt.recipe_id;
     const log = this.deps.log.child({ worker: this.id, fix: attempt.id, recipe: recipeId });
@@ -673,7 +827,9 @@ export class Worker {
       state: "rejected" | "not_needed" | "failed",
       reason: string,
       extra: { catalogVersionId?: number; baseSha?: string | null; recipeDigest?: string; fixBasis?: string } = {},
-    ): Promise<void> => {
+      /** For a rejection: a word for why, of a handful — the reason itself is a sentence, and counted nowhere. */
+      why = "not_verified",
+    ): Promise<FixEnd> => {
       const done = await finishFix(
         db,
         attempt.id,
@@ -684,9 +840,9 @@ export class Worker {
       if (!done) throw new LeaseLostError();
       this.fixes++;
       log.info("fix not produced", { state, reason });
+      return state === "rejected" ? { outcome: "rejected", reason: why } : { outcome: state };
     };
 
-    const run = attempt.run_id === null ? undefined : await getRun(db, attempt.run_id);
     if (!run || run.catalog_version_id === null || run.clock === null)
       return end("failed", "The run that was to carry this fix has no catalog version.");
     const catalogVersionId = run.catalog_version_id;
@@ -736,18 +892,24 @@ export class Worker {
       let unwritten = new Map<string, string>();
       let content: ContentSource;
       try {
-        const token = await this.deps.broker.tokenFor({ id: attempt.id, workerId: this.id, kind: "fix", signal: this.leaving.signal });
-        workspace = await mkdtemp(join(this.deps.workDir, `fix-${attempt.id}-`));
-        const materialized = await this.deps.kit.fetchContent(
-          { id: connection.id, provider: connection.provider, organization: connection.organization, apiUrl: connection.api_url },
-          {
-            fullName: repository.full_name,
-            sha: headSha,
-            directory: workspace,
-            token: token.token,
-            limits: { maxBytes: limits.maxArchiveMb * MB },
-          },
+        const token = await this.step("token", () =>
+          this.deps.broker.tokenFor({ id: attempt.id, workerId: this.id, kind: "fix", signal: this.leaving.signal }),
         );
+        const directory = await mkdtemp(join(this.deps.workDir, `fix-${attempt.id}-`));
+        workspace = directory;
+        const materialized = await this.step("download", () =>
+          this.deps.kit.fetchContent(
+            { id: connection.id, provider: connection.provider, organization: connection.organization, apiUrl: connection.api_url },
+            {
+              fullName: repository.full_name,
+              sha: headSha,
+              directory,
+              token: token.token,
+              limits: { maxBytes: limits.maxArchiveMb * MB },
+            },
+          ),
+        );
+        this.telemetry.metrics.downloadBytes.inc({}, materialized.bytes);
         executables = new Set(materialized.executables ?? []);
         unwritten = new Map(materialized.skipped.map((entry) => [entry.path, entry.reason]));
         content = new DirectoryContent(workspace, { enumerate: "walk" });
@@ -756,22 +918,20 @@ export class Worker {
         if (error instanceof BrokerUnreachableError) {
           await releaseFix(db, attempt.id, this.id, { delayMs: this.schedulerDelay(), error: error.message, refund: true });
           if (!this.stopping) log.warn("the scheduler could not be reached for a token; the fix waits", { error: error.message });
-          return;
+          return { outcome: "put_back" };
         }
         if (error instanceof RateLimitedError) {
           await pauseConnection(db, connection.id, error.resetAt);
-          await releaseFix(db, attempt.id, this.id, {
-            delayMs: Math.max(1_000, error.resetAt.getTime() - Date.now()),
-            error: error.message,
-            refund: true,
-          });
-          return;
+          const delayMs = Math.max(1_000, error.resetAt.getTime() - Date.now());
+          await releaseFix(db, attempt.id, this.id, { delayMs, error: error.message, refund: true });
+          this.held(connection.id, error, delayMs);
+          return { outcome: "put_back" };
         }
         const message = (error as Error).message;
         if ((!(error instanceof ProviderError) || error.transient) && attempt.attempts < limits.maxAttempts) {
           await releaseFix(db, attempt.id, this.id, { delayMs: this.backoff(attempt.attempts), error: message });
           log.warn("content could not be fetched; the fix will be tried again", { attempt: attempt.attempts, error: message });
-          return;
+          return { outcome: "put_back" };
         }
         return end("failed", `The content of ${repository.full_name}@${headSha} could not be fetched: ${message}`, known);
       }
@@ -798,44 +958,49 @@ export class Worker {
           ),
           ...(fix ? { fix: recipeId } : {}),
         };
-        const ran = await runInSandbox({
-          job,
-          spawn: async () => {
-            if (leaseLost || this.killed) throw new LeaseLostError("the fix is no longer this worker's");
-            const child = this.options.spawn ? await this.options.spawn() : spawnSandbox(this.launcher as SandboxLauncher);
-            this.children.add(child);
-            mine.add(child);
-            return child;
-          },
-          transportFor: (id) => {
-            let transport = transports.get(id);
-            if (!transport) {
-              transport = createHost({
-                content: over,
-                settings: repository.settings as unknown as NormalizedSettings,
-                ...(connection.directory ? { org: connection.directory } : {}),
-                network: plan.byId.get(id)?.manifest.network ?? [],
-                networkEnabled: true,
-                templates,
-                secrets: { declared: plan.byId.get(id)?.manifest.secrets ?? [], values: this.secrets },
-              });
-              transports.set(id, transport);
-            }
-            return transport;
-          },
-          recipes: trusted,
-          recipeTimeoutMs: limits.recipeTimeoutSeconds * 1000 + 2_000,
-          jobTimeoutMs: limits.jobTimeoutSeconds * 1000,
-          memoryLimitBytes: limits.memoryLimitMb * MB,
+        // The fix is run once to be made, and once more — over what it made — to be believed.
+        const ran = await this.step(fix ? "generate" : "verify", async (step) => {
+          const done = await runInSandbox({
+            job,
+            spawn: async () => {
+              if (leaseLost || this.killed) throw new LeaseLostError("the fix is no longer this worker's");
+              const child = this.options.spawn ? await this.options.spawn() : spawnSandbox(this.launcher as SandboxLauncher);
+              this.children.add(child);
+              mine.add(child);
+              return child;
+            },
+            transportFor: (id) => {
+              let transport = transports.get(id);
+              if (!transport) {
+                transport = createHost({
+                  content: over,
+                  settings: repository.settings as unknown as NormalizedSettings,
+                  ...(connection.directory ? { org: connection.directory } : {}),
+                  network: plan.byId.get(id)?.manifest.network ?? [],
+                  networkEnabled: true,
+                  templates,
+                  secrets: { declared: plan.byId.get(id)?.manifest.secrets ?? [], values: this.secrets },
+                });
+                transports.set(id, transport);
+              }
+              return transport;
+            },
+            recipes: trusted,
+            recipeTimeoutMs: limits.recipeTimeoutSeconds * 1000 + 2_000,
+            jobTimeoutMs: limits.jobTimeoutSeconds * 1000,
+            memoryLimitBytes: limits.memoryLimitMb * MB,
+          });
+          this.describeSandbox(step, recipes.length, done);
+          return done;
         });
         return this.withoutSecrets(ran);
       };
       /** The sandbox as a whole did not work. Ours, not the recipe's: try again, a few times. */
-      const again = async (failure: string): Promise<void> => {
+      const again = async (failure: string): Promise<FixEnd> => {
         if (attempt.attempts < limits.maxAttempts) {
           await releaseFix(db, attempt.id, this.id, { delayMs: this.backoff(attempt.attempts), error: failure });
           log.warn("the sandbox failed; the fix will be tried again", { attempt: attempt.attempts, error: failure });
-          return;
+          return { outcome: "put_back" };
         }
         return end("failed", failure, known);
       };
@@ -844,7 +1009,7 @@ export class Worker {
       if (this.killed || leaseLost) throw new LeaseLostError();
       if (first.failure !== undefined) return again(first.failure);
       const outcome = first.outcomes.map((item) => redactOutcome(item, this.mask)).find((item) => item.recipeId === recipeId);
-      if (first.fixFailure !== undefined) return end("rejected", first.fixFailure, known);
+      if (first.fixFailure !== undefined) return end("rejected", first.fixFailure, known, "stopped");
       const produced = first.fix;
       if (!produced || produced.recipeId !== recipeId || produced.status === "skipped") {
         const unset = this.missingSecrets(plan.byId.get(recipeId)?.manifest.secrets);
@@ -864,7 +1029,7 @@ export class Worker {
         );
       }
       if (produced.status === "no_fix") return end("failed", `The recipe "${recipeId}" has no fix.`, known);
-      if (produced.status === "threw") return end("rejected", produced.reason ?? "The fix threw.", known);
+      if (produced.status === "threw") return end("rejected", produced.reason ?? "The fix threw.", known, "threw");
 
       // From here on everything is checked on this side: the sandbox's word counts for nothing.
       const allowWorkflows = effectiveMode(connection, true).workflows;
@@ -888,12 +1053,12 @@ export class Worker {
       if (this.killed || leaseLost) throw new LeaseLostError();
       if (sandboxFailure !== undefined) return again(sandboxFailure);
       if (!verified.ok) return end("rejected", verified.reason, known);
-      if (verified.changes.size === 0) return end("rejected", "The fix changes nothing.", known);
+      if (verified.changes.size === 0) return end("rejected", "The fix changes nothing.", known, "no_change");
       for (const path of verified.changes.keys()) {
         const why = unwritten.get(path);
         // What stands there is a link or something stranger. A fix made without seeing it does not replace it.
         if (why !== undefined)
-          return end("rejected", `The fix touches ${path}, which is not an ordinary file in the repository (${why}).`, known);
+          return end("rejected", `The fix touches ${path}, which is not an ordinary file in the repository (${why}).`, known, "not_a_file");
       }
 
       const described = await describeChanges(verified.changes, async (path) => ((await content.has(path)) ? content.read(path) : null));
@@ -939,6 +1104,7 @@ export class Worker {
       if (!done) throw new LeaseLostError();
       this.fixes++;
       log.info("fix verified", { repository: repository.full_name, files: files.length, delivered: !dryRun });
+      return { outcome: dryRun ? "dry_run" : "verified" };
     } finally {
       clearInterval(keeper);
       for (const child of mine) {

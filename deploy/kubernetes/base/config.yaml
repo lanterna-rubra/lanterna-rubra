@@ -24,3 +24,10 @@ data:
   LR_ISOLATION: process
   # How many repositories one worker evaluates at a time.
   LR_WORKER_CONCURRENCY: "4"
+  # Optional: metrics for Prometheus, from every pod, at :9464/metrics (docs/operations.md).
+  # LR_METRICS_PORT: "9464"
+  # Optional: traces, to a collector of yours that takes OTLP over HTTP. What the collector
+  # asks for in headers, if anything, is `otlp-headers` in the Secret, written name=value.
+  # OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318
+  # The share of jobs traced though nothing went wrong with them. The default is 0.01.
+  # LR_TRACE_JOB_RATIO: "0.01"

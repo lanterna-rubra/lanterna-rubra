@@ -121,6 +121,30 @@ capabilities: { drop: [ALL] }
 - name: LR_LOG_LEVEL
   value: {{ . | quote }}
 {{- end }}
+{{- if .Values.metrics.enabled }}
+- name: LR_METRICS_PORT
+  value: {{ .Values.metrics.port | quote }}
+{{- end }}
+{{- with .Values.tracing.endpoint }}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ . | quote }}
+# What the collector asks for, where it asks for anything: a key of the Secret that need not be there.
+- name: OTEL_EXPORTER_OTLP_HEADERS
+  valueFrom:
+    secretKeyRef: { name: {{ include "lanterna-rubra.secretName" $ }}, key: otlp-headers, optional: true }
+{{- if not (kindIs "invalid" $.Values.tracing.jobRatio) }}
+- name: LR_TRACE_JOB_RATIO
+  value: {{ $.Values.tracing.jobRatio | quote }}
+{{- end }}
+{{- with $.Values.tracing.serviceName }}
+- name: OTEL_SERVICE_NAME
+  value: {{ . | quote }}
+{{- end }}
+{{- with $.Values.tracing.resourceAttributes }}
+- name: OTEL_RESOURCE_ATTRIBUTES
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{- define "lanterna-rubra.env.githubApp" -}}
@@ -276,6 +300,9 @@ spec:
             {{- end }}
           ports:
             - { name: http, containerPort: 8080 }
+            {{- if $root.Values.metrics.enabled }}
+            - { name: metrics, containerPort: {{ $root.Values.metrics.port }} }
+            {{- end }}
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5

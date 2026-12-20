@@ -1,6 +1,18 @@
 export * from "./campaigns.ts";
 export * from "./catalog.ts";
-export { chunks, type Db, json, migrate, type OpenOptions, openDatabase, pendingMigrations, ping, type Querier, type Tx } from "./db.ts";
+export {
+  chunks,
+  type Db,
+  json,
+  migrate,
+  type OpenOptions,
+  openDatabase,
+  pendingMigrations,
+  ping,
+  poolStats,
+  type Querier,
+  type Tx,
+} from "./db.ts";
 export * from "./fixes.ts";
 export * from "./governance.ts";
 export * from "./inventory.ts";

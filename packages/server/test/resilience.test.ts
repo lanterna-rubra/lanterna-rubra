@@ -5,11 +5,14 @@ import { MemoryProvider } from "@lanterna-rubra/core";
 import { FakeGitHub, generateEstate } from "@lanterna-rubra/provider-github/fake";
 import { createRun, getRun, type RunRow } from "@lanterna-rubra/store";
 
+import { collectInstallation } from "../src/installation-metrics.ts";
 import { BrokerRefusedError, BrokerUnreachableError, httpBroker, issueToken, Pacer } from "../src/run/broker.ts";
 import { Scheduler } from "../src/run/scheduler.ts";
+import { createTelemetry } from "../src/telemetry/index.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
-import { githubKit, rateLimitReporter } from "../src/wiring.ts";
+import { githubKit, providerObserver, rateLimitReporter } from "../src/wiring.ts";
 import { createApp } from "./app.ts";
+import { parseMetrics } from "./metrics-page.ts";
 import { appKeys, INTERNAL_TOKEN, until } from "./support.ts";
 
 const slow = (ms: number) => `export default {
@@ -293,13 +296,21 @@ describe("a run survives what goes wrong around it", () => {
       "lanterna-rubra.yml": configYaml("catalog:\n  standard: false\n"),
       "recipes/slow-check.ts": slow(1),
     });
+    const telemetry = createTelemetry({ metrics: true, role: "all", version: "0.0.0-test" });
     installation = await testInstallation({
       control,
       kit: (db) =>
-        githubKit({ credentials: { kind: "token", token: "fake-personal-token" }, apiUrl: fake.url, onRateLimit: rateLimitReporter(db) }),
+        githubKit({
+          credentials: { kind: "token", token: "fake-personal-token" },
+          apiUrl: fake.url,
+          onRateLimit: rateLimitReporter(db),
+          observe: providerObserver(telemetry),
+        }),
       workers: 2,
       worker: { concurrency: 3 },
+      telemetry,
     });
+    collectInstallation(telemetry, installation.db, () => (installation as TestInstallation).scheduler.leading, 0);
     const run = await installation.run();
     expect(run.status).toBe("completed");
     const health = run.health as { repositories: Record<string, number>; errors: object; apiCalls: Record<string, Record<string, number>> };
@@ -319,6 +330,18 @@ describe("a run survives what goes wrong around it", () => {
     expect(connection.rate_limits.core).toMatchObject({ limit: 30 });
     expect(connection.paused_until).not.toBeNull();
     expect(health.apiCalls.main?.["content.archive"]).toBe(45);
+
+    // The wait is counted, by whose limit it was; and the budget can be read, and alerted on.
+    const page = parseMetrics(await telemetry.registry.render());
+    expect(page.value("lr_provider_wait_seconds_total", { connection: "main", reason: "budget" })).toBeGreaterThan(1);
+    expect(page.value("lr_jobs_put_back_total", { reason: "budget" })).toBeGreaterThan(0);
+    expect(page.value("lr_jobs_ended_total", { outcome: "completed" })).toBe(45);
+    expect(page.value("lr_provider_requests_total", { connection: "main", kind: "content.archive" })).toBe(45);
+    expect(page.value("lr_provider_budget_limit", { connection: "main", resource: "core" })).toBe(30);
+    expect(page.value("lr_provider_budget_remaining", { connection: "main", resource: "core" })).toBeLessThan(30);
+    expect(page.value("lr_provider_budget_reset_timestamp_seconds", { connection: "main", resource: "core" })).toBeGreaterThan(
+      Date.now() / 1000 - 60,
+    );
   }, 180_000);
 });
 
@@ -369,6 +392,9 @@ describe("pacing", () => {
       behind = Date.now() - (stoodAt as number);
       stoodAt = undefined;
     };
+    const paced = createTelemetry({ metrics: true, role: "all", version: "0.0.0-test" });
+    const waitedSeconds = async () =>
+      parseMetrics(await paced.registry.render()).value("lr_provider_wait_seconds_total", { connection: "main", reason: "pace" }) ?? 0;
     // 300 points a minute: 75 at once, then 5 a second. A repository costs 6 with an App.
     const pacer = new Pacer(300, () => stoodAt ?? Date.now() - behind);
     installation = await testInstallation({
@@ -384,6 +410,7 @@ describe("pacing", () => {
       broker: { tokenFor: (job) => issueToken((installation as TestInstallation).db, kit as ReturnType<typeof githubKit>, job, pacer) },
       workers: 2,
       worker: { concurrency: 4 },
+      telemetry: paced,
     });
     const waited = () =>
       (installation as TestInstallation).logs.some((line) =>
@@ -398,6 +425,7 @@ describe("pacing", () => {
     // One token per repository, and the installation's own, which the inventory was read with.
     expect(fake.requests["app.token"]).toBe(1 + 12);
     expect(waited()).toBe(false);
+    expect(await waitedSeconds()).toBe(0);
 
     // ...and a second helping finds 3 points left, and waits for the rest as it is earned.
     for (let index = 0; index < 12; index++) fake.push(`service-${String(index).padStart(5, "0")}`, { "CHANGES.md": "more\n" });
@@ -411,6 +439,11 @@ describe("pacing", () => {
     expect(waited()).toBe(true);
     // 72 points, 3 of them there and 5 a second after: 13.8 seconds at the least.
     expect(Date.now() - started).toBeGreaterThan(13_000);
+    // The seconds jobs were held back for the installation's own pace are counted as that, and not as the provider's budget.
+    expect(await waitedSeconds()).toBeGreaterThan(1);
+    const page = parseMetrics(await paced.registry.render());
+    expect(page.value("lr_jobs_put_back_total", { reason: "pace" })).toBeGreaterThan(0);
+    expect(page.sum("lr_provider_wait_seconds_total", { reason: "budget" })).toBe(0);
   }, 180_000);
 });
 

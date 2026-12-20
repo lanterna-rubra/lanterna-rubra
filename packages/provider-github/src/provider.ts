@@ -41,6 +41,8 @@ export interface GitHubProviderOptions {
   pageSize?: number;
   fetch?: typeof fetch;
   onRateLimit?: GitHubClientOptions["onRateLimit"];
+  onRequest?: GitHubClientOptions["onRequest"];
+  onWait?: GitHubClientOptions["onWait"];
   whenLimited?: GitHubClientOptions["whenLimited"];
   sleep?: GitHubClientOptions["sleep"];
   maxRetries?: number;
@@ -65,7 +67,7 @@ export async function downloadRepository(
 
 /** A client that can only fetch content with tokens handed to it. For workers. */
 export function contentClient(
-  options: Pick<GitHubClientOptions, "apiUrl" | "fetch" | "onRateLimit" | "maxRetries" | "sleep" | "reserve"> = {},
+  options: Pick<GitHubClientOptions, "apiUrl" | "fetch" | "onRateLimit" | "onRequest" | "onWait" | "maxRetries" | "sleep" | "reserve"> = {},
 ): GitHubClient {
   return new GitHubClient({
     ...options,
@@ -92,6 +94,8 @@ export class GitHubProvider implements ScmProvider {
       apiUrl: options.apiUrl,
       fetch: options.fetch,
       onRateLimit: options.onRateLimit,
+      onRequest: options.onRequest,
+      onWait: options.onWait,
       whenLimited: options.whenLimited,
       sleep: options.sleep,
       maxRetries: options.maxRetries,

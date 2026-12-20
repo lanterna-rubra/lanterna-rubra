@@ -2,6 +2,7 @@ import { ProviderError, RateLimitedError, type RepositoryToken, withoutTrailingS
 import type { Db } from "@lanterna-rubra/store";
 
 import type { ProviderKit, TokenBroker, TokenRequest } from "../deps.ts";
+import { activeTraceparent } from "../telemetry/index.ts";
 
 export class BrokerRefusedError extends Error {
   override readonly name = "BrokerRefusedError";
@@ -146,9 +147,15 @@ export function httpBroker(
         let reason: string;
         try {
           const timeout = AbortSignal.timeout(attemptTimeoutMs);
+          // The span this is asked from, where there is one: what the scheduler does for it belongs to the same trace.
+          const traceparent = activeTraceparent();
           response = await fetchImpl(url, {
             method: "POST",
-            headers: { authorization: `Bearer ${internalToken}`, "content-type": "application/json" },
+            headers: {
+              authorization: `Bearer ${internalToken}`,
+              "content-type": "application/json",
+              ...(traceparent === undefined ? {} : { traceparent }),
+            },
             body: JSON.stringify({ jobId: job.id, workerId: job.workerId, ...(job.kind === "fix" ? { kind: "fix" } : {}) }),
             signal: job.signal ? AbortSignal.any([timeout, job.signal]) : timeout,
           });

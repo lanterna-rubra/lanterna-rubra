@@ -9,7 +9,16 @@ import { type TestDatabase, testDatabase } from "@lanterna-rubra/store/testing";
 
 import { configYaml } from "../src/testing.ts";
 import { parseMetrics, standInCollector } from "./metrics-page.ts";
-import { API_TOKEN, appKeys, controlRepoFiles, FILES_GIVEN_UP, INTERNAL_TOKEN, TEST_ISOLATION, until } from "./support.ts";
+import {
+  API_TOKEN,
+  appKeys,
+  controlRepoFiles,
+  FILES_GIVEN_UP,
+  INTERNAL_TOKEN,
+  NETWORK_GIVEN_UP,
+  TEST_ISOLATION,
+  until,
+} from "./support.ts";
 
 // Responses are checked by the assertions, not by the compiler.
 type Json = any;
@@ -297,11 +306,11 @@ describe("roles as separate processes", () => {
     // a container that has no `ps` — so the memory limit is one.
     for (const worker of workers)
       expect(worker.lines.some((line) => String(line.message).startsWith("the memory of a recipe process cannot be measured"))).toBe(false);
-    if (FILES_GIVEN_UP) {
-      // And each worker saw a recipe process give up the file system before taking a job.
+    if (FILES_GIVEN_UP && NETWORK_GIVEN_UP) {
+      // And each worker saw a recipe process give up the file system and the network before taking a job.
       for (const worker of workers)
         expect(worker.lines.map((line) => line.message)).toContain(
-          "recipe processes open no file, start no program, and are closed to each other",
+          "recipe processes open no file, start no program, open no connection, and are closed to each other",
         );
     }
 

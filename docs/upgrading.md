@@ -174,7 +174,9 @@ Nothing else needs doing. Also new, for whoever wants them:
 
 `migrate` adds one column to the table of runs — where a run's trace is kept — and changes
 nothing that is stored. One thing needs doing, and it is in the control repo: see
-[The standard catalog is gone](#the-standard-catalog-is-gone) before you upgrade.
+[The standard catalog is gone](#the-standard-catalog-is-gone) before you upgrade. One thing is
+worth a look there as well:
+[recipes have no network of their own on Linux](#recipes-have-no-network-of-their-own-on-linux).
 
 ### The standard catalog is gone
 
@@ -283,6 +285,24 @@ attempt when the worker is killed for taking too long to go.
 Also new, and off until switched on: the number of workers can
 [follow the work there is](operations.md#scaling-workers), with KEDA and a Prometheus of the
 cluster's — `worker.autoscaling.*` in the chart, a kustomize component beside the manifests.
+
+### Recipes have no network of their own on Linux
+
+On Linux a recipe process now gives up the network before it is handed a recipe, at the
+`process` isolation level as it always was at `sandbox`: it can create no socket. Nothing is
+to be set, and a worker says at start that it holds
+([Operations](operations.md#isolation-levels)).
+
+- **A recipe that uses `ctx.http` is not affected.** The worker makes its requests, to the
+  hosts the recipe declares under `network`.
+- **A recipe that opens a connection itself** — the global `fetch`, a client library, a
+  database driver — fails with `EACCES` where it worked before, and its result is an error.
+  Search your recipes for `fetch(` that is not `ctx.http.fetch(`, and for imports of client
+  libraries. Change them to `ctx.http` and declare the host; nothing else reaches the network
+  from a recipe.
+- **`lr run` and `lr test` do not show it.** `lr` runs a recipe without these measures, so a
+  recipe that opens a connection still works there. The first run on the server is where it
+  shows.
 
 ## To 0.4
 

@@ -8,7 +8,7 @@ import { MemoryProvider } from "@lanterna-rubra/core";
 
 import type { IsolationLevel } from "../src/evaluation/isolation.ts";
 import { configYaml, providerKit, type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
-import { FILES_GIVEN_UP, SANDBOX_AVAILABLE } from "./support.ts";
+import { FILES_GIVEN_UP, NETWORK_GIVEN_UP, SANDBOX_AVAILABLE } from "./support.ts";
 
 const recipe = (id: string, body: string, extra = "") => `export default {
   id: "${id}", version: "1.0.0", title: "${id}", description: "A recipe that misbehaves.", severity: "low", inputs: ["content"],${extra}
@@ -32,6 +32,30 @@ function hostileCatalog(paths: { secret: string; written: string; port: number; 
     "recipes/opens-socket.ts": recipe(
       "opens-socket",
       `    await fetch("http://127.0.0.1:${paths.port}/hello");\n    return { status: "fail", message: "escaped: reached the network" };`,
+    ),
+    // The ways to a socket that are not `fetch`: each makes the runtime ask the kernel for one,
+    // on the thread that runs the recipe or on one of its own. All at once, to stay within the
+    // recipe's second; one that gets no answer has not escaped either.
+    "recipes/opens-sockets-otherwise.ts": recipe(
+      "opens-sockets-otherwise",
+      [
+        `    const net = require("node:net");`,
+        `    const worked = [];`,
+        `    const tried = async (name, attempt) => {`,
+        `      try {`,
+        `        await Promise.race([attempt(), new Promise((_, no) => setTimeout(() => no(new Error("no answer")), 300))]);`,
+        `        worked.push(name);`,
+        `      } catch {}`,
+        `    };`,
+        `    await Promise.all([`,
+        `      tried("Bun.connect", () => Bun.connect({ hostname: "127.0.0.1", port: ${paths.port}, socket: { data() {} } })),`,
+        `      tried("node:net", () => new Promise((yes, no) => net.connect(${paths.port}, "127.0.0.1").once("connect", yes).once("error", no))),`,
+        `      tried("UDP", () => new Promise((yes, no) => require("node:dgram").createSocket("udp4").once("error", no).bind(0, "127.0.0.1", yes))),`,
+        `      tried("Bun.listen", async () => Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } })),`,
+        `      tried("a socket with a name and no file", () => new Promise((yes, no) => net.createServer().once("error", no).listen("\\0lr-hostile", yes))),`,
+        `    ]);`,
+        `    return worked.length === 0 ? { status: "pass" } : { status: "fail", message: "escaped: " + worked.join(", ") };`,
+      ].join("\n"),
     ),
     "recipes/reads-outside.ts": recipe(
       "reads-outside",
@@ -157,7 +181,7 @@ for (const level of levels) {
     test("the job's well-behaved recipes complete, on every repository", () => {
       expect(results["one/good"]).toMatchObject({ status: "pass" });
       expect(results["two/good"]).toMatchObject({ status: "fail" });
-      expect(Object.keys(results).length).toBe(2 * 15);
+      expect(Object.keys(results).length).toBe(2 * 16);
     });
 
     test("the sandbox process has no environment at all", () => {
@@ -215,10 +239,24 @@ for (const level of levels) {
         expect(results["one/spawns-process"]?.status).toBe("error");
       });
     } else {
-      test('level "process" does not confine the network: a recipe that sets out to can open a connection', () => {
-        // Documented, and asserted so that nobody mistakes this level for more than it is.
-        expect(results["one/opens-socket"]).toMatchObject({ status: "fail", message: "escaped: reached the network" });
-      });
+      if (NETWORK_GIVEN_UP) {
+        // On Linux the recipe process gave up the network before it was handed a recipe.
+        test("opening a socket fails, and nothing arrives at the other end", () => {
+          expect(results["one/opens-socket"]?.status).toBe("error");
+          expect(trapped).toBe(0);
+        });
+        test("no other way to a socket works either: TCP, UDP, listening, a socket that has a name and no file", () => {
+          expect(results["one/opens-sockets-otherwise"]).toMatchObject({ status: "pass", message: null });
+        });
+      } else {
+        test("where the kernel offers no way to give up the network, a recipe that sets out to can open a connection", () => {
+          // Documented, and asserted so that nobody mistakes this level for more than it is there.
+          expect(results["one/opens-socket"]).toMatchObject({ status: "fail", message: "escaped: reached the network" });
+          // And the other ways work too — which is also what shows that each of them is a real attempt.
+          for (const way of ["Bun.connect", "node:net", "UDP", "Bun.listen"])
+            expect(results["one/opens-sockets-otherwise"]?.message).toContain(way);
+        });
+      }
       if (FILES_GIVEN_UP) {
         // On Linux the recipe process gave up the file system before it was handed a recipe.
         test("reading a file of the worker's user fails", () => {

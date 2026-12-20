@@ -52,9 +52,11 @@ Of particular interest:
 What the documentation states as a limit is not a vulnerability, though a way to narrow it is
 welcome as an issue:
 
-- At the `process` isolation level, code in the recipe process can open network connections.
-  On a system other than Linux, or on a kernel without Landlock, it can also read what the
-  worker's operating-system user can read — and the worker says so when it starts.
+- At the `process` isolation level on a system other than Linux, or on a kernel that does not
+  let a process give up the network or the file system, code in the recipe process can open
+  network connections, or read what the worker's operating-system user can read — and the
+  worker says so when it starts.
+- A recipe can send what it was handed to the hosts it declared.
 - Under the access policy that ships, every signed-in person can do everything.
 - A recipe is the code of the organization that installed it. What an organization's own
   recipe does to that organization is its review's matter.

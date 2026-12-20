@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import type { FakeFiles } from "@lanterna-rubra/provider-github/fake";
 
-import { landlockVersion } from "../src/evaluation/confine.ts";
+import { landlockVersion, networkCanBeGivenUp } from "../src/evaluation/confine.ts";
 import { updateControlRepo } from "../src/testing.ts";
 
 /**
@@ -34,6 +34,12 @@ export const TEST_ISOLATION: "process" | "sandbox" = SANDBOX_AVAILABLE ? "sandbo
  * lacks it fails instead of testing less.
  */
 export const FILES_GIVEN_UP = process.platform === "linux" && (process.env.LR_TEST_HARDENING === "required" || landlockVersion() > 0);
+
+/**
+ * Whether a recipe process gives up the network here: on Linux, where the kernel has
+ * system-call filters that cover every thread. `LR_TEST_HARDENING=required` insists, as above.
+ */
+export const NETWORK_GIVEN_UP = process.platform === "linux" && (process.env.LR_TEST_HARDENING === "required" || networkCanBeGivenUp());
 
 export const API_TOKEN = "test-token-0123456789abcdef";
 export const INTERNAL_TOKEN = "internal-0123456789abcdef";

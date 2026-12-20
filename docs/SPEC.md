@@ -300,7 +300,7 @@ flowchart LR
 | Validation | Zod, for recipe parameters, configuration files and API payloads. |
 | Provider client | A thin typed client over `fetch`. Rate-limit state is shared across processes through the database. |
 | Web UI | SolidJS, bundled by Bun, embedded in the server executable and served from memory. |
-| Recipe isolation | A separate process without credentials, which on Linux gives up the file system before it is handed a recipe. Optionally the operating system's sandbox: bubblewrap on Linux, `sandbox-exec` on macOS. |
+| Recipe isolation | A separate process without credentials, which on Linux gives up the file system and the network before it is handed a recipe. Optionally the operating system's sandbox: bubblewrap on Linux, `sandbox-exec` on macOS. |
 
 ---
 
@@ -2003,7 +2003,7 @@ never done twice.
 |---|---|
 | A hostile repository: content crafted to attack whatever reads it | Content is unpacked by the engine's own reader, which never writes outside the target directory and drops links that point outside it. Recipes read content only through the context, which refuses absolute paths, `..`, `.git/` and outward links. Size limits bound archives and files. |
 | A buggy recipe | It runs in a separate process with no credentials and an empty environment, under time and memory limits. Its output is validated, cut to size and redacted. A crash is its own. |
-| A recipe made hostile: a dependency that was tampered with, or content that exploits a bug in a recipe | At every level it finds no credential in its process. At the `sandbox` level the operating system also denies it the network, the file system and other programs. At the default level, `process`, it can open connections; on Linux it can read no file and nothing of the server's, and elsewhere it can read what the worker's user can read (§12.3). |
+| A recipe made hostile: a dependency that was tampered with, or content that exploits a bug in a recipe | At every level it finds no credential in its process. At the `sandbox` level the operating system also denies it the network, the file system and other programs. At the default level, `process`, on Linux it can open no connection of its own and read no file and nothing of the server's; elsewhere it can open connections and read what the worker's user can read (§12.3). |
 | A recipe sending repository content elsewhere | `ctx.http` requests are made by the worker, only to hosts the recipe's manifest declares; the manifest is reviewed in the control repo. Code that goes around `ctx.http` is stopped at the `sandbox` level only. |
 | A fix smuggling in an unwanted change | The change set is verified on the trusted side, bounded in files and size, refused on forbidden paths and workflow files, delivered as a pull request that people review, on the exact commit it was verified on. |
 | Text from a recipe abusing a pull request | Mentions and issue-closing keywords are made inert before anything is posted. |
@@ -2054,8 +2054,9 @@ for the job and ends with it. At every level:
 - what a recipe returns is validated, cut to size and scanned for secrets.
 
 **What the processes do to themselves, on Linux.** The recipe process runs as the worker's
-operating-system user. Two things keep what that user holds from recipe code, at either level,
-with no privilege and no program besides the server:
+operating-system user. Three things keep what that user holds from recipe code, and what recipe
+code is handed from leaving, at either level, with no privilege and no program besides the
+server:
 
 - **Every server process closes itself to the other processes of its user** when it starts.
   From then on none of them — a recipe process least of all — can read its environment or its
@@ -2065,17 +2066,26 @@ with no privilege and no program besides the server:
 - **The recipe process gives up the file system** before it is handed a recipe, with Landlock
   (Linux 5.13 and later): it and whatever it starts can open, create, remove or execute no
   file. It needs none: its code is loaded, and what a recipe reads arrives over the pipe.
+- **The recipe process gives up the network** before it is handed a recipe, with a system-call
+  filter (seccomp, Linux 4.14 and later) that is put on every thread of the process at once:
+  it and whatever it starts can create no socket — open no connection, listen nowhere, look up
+  no name. It needs none: it talks to the worker over the pipes it was started with, and a
+  request a recipe makes with `ctx.http` is made by the worker, to the hosts the recipe
+  declared. An attempt fails as it does for a process that is not permitted (`EACCES`); the
+  recipe is not ended for trying. The filter is written for x86-64 and arm64, the
+  architectures the product is built for.
 
-Neither can be undone by the process that did it. A kernel that lets a process do neither is
-not an error: the worker says at start what its recipe processes can reach, as a warning, and
-goes on. On other systems nothing of this is done.
+None of the three can be undone by the process that did it. A kernel that does not let a
+process do one of them is not an error: the worker says at start what its recipe processes can
+reach, with a warning for each thing that is missing, and goes on. On other systems nothing of
+this is done.
 
 What the operating system lets the recipe process do besides is the **isolation level**, set
 per worker with `LR_ISOLATION`:
 
 | | `process` (default) | `sandbox` |
 |---|---|---|
-| Open network connections | yes | **no** |
+| Open network connections | on Linux: **no** · elsewhere: yes | **no** |
 | Read the server's environment or memory | on Linux: **no** · elsewhere: yes | **no** |
 | Read files outside the recipe protocol | on Linux with Landlock: **no** · elsewhere: whatever the worker's user can read | **system libraries and the executable only** |
 | Write files | on Linux with Landlock: **no** · elsewhere: wherever the worker's user can write | **nowhere** |
@@ -2084,10 +2094,12 @@ per worker with `LR_ISOLATION`:
 
 - **`process`** is the ordinary level. It keeps credentials out of a recipe's reach — on Linux
   also from code that goes around `ctx` to look for them, in one `all` process as much as in
-  a worker — bounds its time and memory and keeps a crash to itself. **It does not confine
-  the network:** code in the recipe process that sets out to can open connections, and so
-  send what it was handed — the repository it is evaluating, a secret it declared — anywhere
-  the worker's network lets it.
+  a worker — bounds its time and memory and keeps a crash to itself. On Linux the recipe
+  process has no network of its own either: what it was handed — the repository it is
+  evaluating, a secret it declared — can leave only through `ctx.http`, to the hosts the
+  recipe declared. **Elsewhere it does not confine the network:** code in the recipe process
+  that sets out to can open connections, and so send what it was handed anywhere the worker's
+  network lets it.
 - **`sandbox`** is the hardening, for installations that want the operating system to confine
   recipe code as well: bubblewrap on Linux — new namespaces, no network, a read-only view of
   the system libraries and the executable, no capabilities — and `sandbox-exec` on macOS.
@@ -2410,10 +2422,18 @@ this version, not a defect.
 - What a recipe process is kept from at the `process` level depends on the kernel. Closing the
   server's environment and memory needs Linux; giving up the file system needs Landlock, which
   a kernel older than 5.13 lacks and which a kernel or a container's system-call filter can
-  leave switched off. Where either is missing the worker warns at start, and the recipe
-  process can read what the worker's user can read — in a single `all` process, a key given
-  as a file. Nothing makes a worker refuse to start for it.
-- At the `process` level the recipe process can open network connections, on every system.
+  leave switched off; giving up the network needs system-call filters that cover every thread
+  of a process, which a kernel older than 4.14 lacks and a container's own filter can refuse.
+  Where one is missing the worker warns at start, and the recipe process can read what the
+  worker's user can read — in a single `all` process, a key given as a file — or open
+  connections. Nothing makes a worker refuse to start for it.
+- On a system other than Linux the recipe process can open network connections at the
+  `process` level.
+- A recipe that opens a connection of its own — `fetch`, a client library — where it should
+  have used `ctx.http` fails on Linux, at either level, and works on macOS at `process`.
+- Giving up the file system covers the thread that asks and the threads started after it, so
+  it is done first, at the very start of the recipe process, before the runtime starts a
+  thread that opens files. Nothing but that order holds it.
 - The calls to the kernel are made through the runtime's foreign-function interface, which its
   authors call experimental. They are made once per process, at start; a failure there is
   the warning above, and never a recipe that does not run.

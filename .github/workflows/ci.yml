@@ -34,7 +34,9 @@ jobs:
       - run: bun run lint
       - run: bun run format:check
       # Includes the web UI in a real browser: the runner's own Chrome, driven by Bun.
-      - run: bun test --parallel
+      # A test or a hook that names no time limit of its own gets thirty seconds, not the five of
+      # the runner: several of them start programs, and on a busy machine five were not enough.
+      - run: bun test --parallel --timeout 30000
       # The authoring loop with the compiled executable and the packed packages (X1).
       - name: End to end
         run: bun run e2e
@@ -57,7 +59,7 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
-      - run: bun test packages/cli
+      - run: bun test --timeout 30000 packages/cli
       - name: End to end
         run: bun run e2e
       # The same with networking disabled for every lr command (X8). macOS has a sandbox that
@@ -87,7 +89,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
       - run: bun install --frozen-lockfile
-      - run: bun test packages/server
+      - run: bun test --timeout 30000 packages/server
 
   build:
     name: Build executables
@@ -200,7 +202,7 @@ jobs:
         env:
           LR_SERVER_BIN: ${{ github.workspace }}/dist/${{ matrix.exe }}
           LR_TEST_ISOLATION: process
-        run: bun test packages/server/test/roles.test.ts
+        run: bun test --timeout 30000 packages/server/test/roles.test.ts
 
   image:
     name: Container image

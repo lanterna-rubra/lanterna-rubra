@@ -269,22 +269,26 @@ export class Worker {
 
   /**
    * Say what a recipe process can still reach of this user's, where it runs as this user. At the
-   * `process` level on Linux a recipe process gives up the file system by itself; a kernel that
-   * does not let it is a fact the operator has to see, since nothing else will tell them.
+   * `process` level on Linux a recipe process gives up the file system and the network by
+   * itself; a kernel that does not let it is a fact the operator has to see, since nothing else
+   * will tell them.
    */
   private reportHardening(): void {
     const hardening = this.launcher?.hardening;
     if (hardening === undefined) return;
-    const fields = { worker: this.id, files: hardening.files.detail, memory: hardening.closed.detail };
-    if (hardening.files.done && hardening.closed.done) {
-      this.deps.log.info("recipe processes open no file, start no program, and are closed to each other", fields);
+    const fields = { worker: this.id, files: hardening.files.detail, network: hardening.network.detail, memory: hardening.closed.detail };
+    if (hardening.files.done && hardening.network.done && hardening.closed.done) {
+      this.deps.log.info("recipe processes open no file, start no program, open no connection, and are closed to each other", fields);
     } else if (process.platform === "linux" && this.options.isolation === "process") {
-      this.deps.log.warn(
-        hardening.files.done
-          ? "recipe processes could not be closed to each other"
-          : "recipe processes can read the files this worker's user can read: the kernel did not let them give up the file system",
-        fields,
-      );
+      // One line for each measure that is missing: each is a different thing left within reach.
+      if (!hardening.files.done)
+        this.deps.log.warn(
+          "recipe processes can read the files this worker's user can read: the kernel did not let them give up the file system",
+          fields,
+        );
+      if (!hardening.network.done)
+        this.deps.log.warn("recipe processes can open network connections: the kernel did not let them give up the network", fields);
+      if (!hardening.closed.done) this.deps.log.warn("recipe processes could not be closed to each other", fields);
     }
   }
 

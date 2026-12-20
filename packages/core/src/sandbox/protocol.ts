@@ -70,6 +70,8 @@ export interface SandboxHardening {
   closed: { done: boolean; detail: string };
   /** It can open no file and start no program. */
   files: { done: boolean; detail: string };
+  /** It can create no socket: no connection of its own, to anywhere. */
+  network: { done: boolean; detail: string };
 }
 
 export type FromSandbox =

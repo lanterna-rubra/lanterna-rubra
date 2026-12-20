@@ -9,7 +9,7 @@
 import { defineRecipe, type Recipe, runSandboxChild, type SandboxRecipeSpec } from "@lanterna-rubra/core";
 import { compileRecipe } from "@lanterna-rubra/declarative";
 
-import { closeToOthers, giveUpFiles } from "./confine.ts";
+import { closeToOthers, giveUpFiles, giveUpNetwork } from "./confine.ts";
 
 export async function resolveRecipe(spec: SandboxRecipeSpec): Promise<Recipe> {
   // A recipe of the standard catalog, which the product shipped before 0.5, was stored without
@@ -36,9 +36,10 @@ export async function runSandboxRole(): Promise<never> {
   // sets PWD). Recipe code gets none of it, whoever started the process and however.
   for (const name of Object.keys(process.env)) delete process.env[name];
   // Before any recipe code is here: no other process of this user — a recipe process of another
-  // job, say — reads this one's memory, and this one opens no file and starts no program,
-  // whatever the worker's user may. Where the kernel cannot, the worker is told and says so.
-  const hardening = { closed: closeToOthers(), files: giveUpFiles() };
+  // job, say — reads this one's memory, and this one opens no file, starts no program and
+  // creates no socket, whatever the worker's user may. Where the kernel cannot, the worker is
+  // told and says so. The file system goes first, while no thread of the runtime opens files.
+  const hardening = { closed: closeToOthers(), files: giveUpFiles(), network: giveUpNetwork() };
   const writer = Bun.stdout.writer();
   // Standard output is the channel to the worker. What recipes print goes to standard error
   // instead, where the worker keeps the last few lines for diagnostics and drops the rest.

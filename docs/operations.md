@@ -256,7 +256,7 @@ of its release before them.
   named. Whatever collects [metrics](#metrics) must reach the pods, on their metrics port.
 - **`sandbox` isolation does not work in a pod as it is** (see
   [isolation levels](#isolation-levels)); the manifests run at `process`, where the pod that
-  runs recipes holds no key.
+  runs recipes holds no key and a recipe process has no network of its own.
 - **To try it out**, both forms come with a PostgreSQL that lives and dies with its pod. The
   chart: `trialDatabase.enabled=true`, with the secrets given as `secrets.*` and no
   `databaseUrl` among them. The manifests: `kubectl apply -k deploy/kubernetes/trial`, with
@@ -388,9 +388,10 @@ variable from it.
 
 What a secret is worth to a recipe that was made hostile: on Linux, recipe code cannot read
 the worker's environment, at either [isolation level](#isolation-levels) — but the recipes of
-one repository share a process, and one of them can be handed what another declares. And at
-`process` it can send what it was handed over the network. Give the workers only secrets you
-would give the catalog as a whole, scoped to reading.
+one repository share a process, and one of them can be handed what another declares. And it
+can send what it was handed to the hosts a recipe declared, through `ctx.http` — on a system
+other than Linux, at `process`, anywhere the network lets it. Give the workers only secrets
+you would give the catalog as a whole, scoped to reading.
 
 ## Remediation
 
@@ -469,7 +470,7 @@ What differs is what the operating system lets that process do besides.
 
 | | `process` | `sandbox` |
 |---|---|---|
-| Open network connections | **yes** | no |
+| Open network connections | no, on Linux | no |
 | Read the server's environment or memory | no, on Linux | no |
 | Read files outside the recipe protocol | no, on Linux with Landlock | system libraries and the executable only |
 | Write files | no, on Linux with Landlock | nowhere |
@@ -484,24 +485,33 @@ looking for them:
 - every server process closes itself, at start, to the other processes of its user: none can
   read its environment or its memory;
 - the recipe process gives up the file system before it is handed a recipe: it can open no
-  file — a key given as a file among them — and start no program.
+  file — a key given as a file among them — and start no program;
+- the recipe process gives up the network before it is handed a recipe: it can create no
+  socket, so it opens no connection of its own. A request made with `ctx.http` still works:
+  the worker makes it.
 
-Both are done by the processes themselves, need no privilege, and work in a pod as it is. The
-second needs a kernel with Landlock: Linux 5.13 or later, with Landlock switched on, which the
-common distributions do. A worker says at start which holds:
+All three are done by the processes themselves, need no privilege, and work in a pod as it
+is — also under the `restricted` Pod Security Standard. The second needs a kernel with
+Landlock: Linux 5.13 or later, with Landlock switched on, which the common distributions do.
+The third needs system-call filters, which a node that runs containers has: its runtime
+confines every container with the same mechanism. A worker says at start which hold:
 
 ```json
-{"level":"info","message":"recipe processes open no file, start no program, and are closed to each other","files":"landlock 4","memory":"not dumpable"}
+{"level":"info","message":"recipe processes open no file, start no program, open no connection, and are closed to each other","files":"landlock 4","network":"seccomp filter on every thread","memory":"not dumpable"}
 ```
 
-Where the kernel lets a recipe process do less, that line is a warning that says what recipe
-processes can read, and the worker goes on. Look for it once on each kind of node.
+Where the kernel lets a recipe process do less, there is a warning instead for each thing
+that is missing, which says what recipe processes can reach, and the worker goes on. Look for
+it once on each kind of node.
 
-**What `process` does not confine is the network.** A hostile recipe, a dependency of one
-that was tampered with, or a recipe tricked by a hostile repository can open connections —
-and so send what it was handed, the repository it evaluates and the secrets it declares,
-wherever the worker's network lets it. Restrict what the workers can reach in your network,
-or use `sandbox`.
+**What is left of the network at `process`.** On Linux, only `ctx.http`: a hostile recipe, a
+dependency of one that was tampered with, or a recipe tricked by a hostile repository can
+still send what it was handed — the repository it evaluates, the secrets it declares — to the
+hosts the recipe declared under `network`, and nowhere else. Read that list as you read the
+recipe's code. A recipe that opened connections of its own, with `fetch` or a client library,
+fails there with `EACCES`, as it always did at `sandbox`. On a system other than Linux
+`process` does not confine the network at all: restrict what the workers can reach, or use
+`sandbox`.
 
 **`sandbox`** is for installations that want more: `LR_ISOLATION=sandbox`. It uses the
 operating system's own mechanism: `sandbox-exec` on macOS, and

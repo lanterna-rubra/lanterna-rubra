@@ -182,6 +182,18 @@ New, for whoever wants it, and off until switched on:
 is opened, nothing is counted, and nothing is sent anywhere. With traces on, log lines gain
 `trace` and `span`. In the chart: `metrics.*` and `tracing.*`.
 
+A worker that is asked to stop no longer waits for what it holds for as long as that takes:
+after `LR_WORKER_STOP_SECONDS` — 90 by default, which fits the 120 seconds the manifests and
+the chart give a worker's pod — it gives back what has not ended, with its attempt, and
+another worker takes it. A deployment that gives a worker another time to stop in sets the
+variable to some thirty seconds less; the chart does. A repository that takes longer than
+that to evaluate is no longer finished by a worker that is going, and no longer loses an
+attempt when the worker is killed for taking too long to go.
+
+Also new, and off until switched on: the number of workers can
+[follow the work there is](operations.md#scaling-workers), with KEDA and a Prometheus of the
+cluster's — `worker.autoscaling.*` in the chart, a kustomize component beside the manifests.
+
 ## To 0.4
 
 `migrate` adds to each catalog version where its recipes came from, and changes nothing that

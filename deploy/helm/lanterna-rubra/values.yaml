@@ -122,8 +122,34 @@ worker:
   replicas: 2
   # How many repositories one worker evaluates at a time.
   concurrency: 4
-  # A worker asked to stop finishes the repositories in its hands first.
+  # A worker asked to stop finishes the repositories in its hands first — and thirty seconds
+  # before this time is over gives back, with its attempt, whatever it has not finished.
   terminationGracePeriodSeconds: 120
+  # The number of workers, changed as there is work for them (docs/operations.md, "Scaling
+  # workers"). It needs KEDA in the cluster, `metrics.enabled`, and a Prometheus that reads them.
+  autoscaling:
+    enabled: false
+    # The fewest workers. 0: none between runs — the first repository of a run, a preview and
+    # a fix that somebody waits for then wait a minute or two for a worker to start.
+    minReplicas: 1
+    maxReplicas: 10
+    # How often the number is read.
+    pollingIntervalSeconds: 15
+    # With `minReplicas: 0`: how long after there was last work the last worker goes.
+    cooldownSeconds: 300
+    # Workers are not taken away faster than what the last so many seconds asked for.
+    scaleDownStabilizationSeconds: 300
+    prometheus:
+      # The Prometheus that reads this installation: http://prometheus-operated.monitoring:9090
+      serverAddress: ""
+      # Labels that single this installation out, where the Prometheus reads more than one:
+      #   namespace="lanterna-rubra"
+      selector: ""
+      # For a Prometheus that asks who is reading: how KEDA says so (bearer, basic, tls), and
+      # the TriggerAuthentication of yours that holds what it says it with.
+      authModes: ""
+      authenticationRef: ""
+  # While the number cannot be read, there are `replicas` workers.
   resources:
     requests: { cpu: 100m, memory: 128Mi }
   extraEnv: []

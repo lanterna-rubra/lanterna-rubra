@@ -145,7 +145,13 @@ export async function startServer(settings: ServerSettings, options: StartOption
         settings.role === "all" ? localBroker(db, kit, pacer) : httpBroker(settings.brokerUrl as string, settings.internalToken as string);
       worker = new Worker(
         { ...core, kit, broker },
-        { concurrency: settings.workerConcurrency, isolation: settings.isolation, secrets: settings.recipeSecrets, ...options.worker },
+        {
+          concurrency: settings.workerConcurrency,
+          isolation: settings.isolation,
+          secrets: settings.recipeSecrets,
+          stopMs: settings.workerStopSeconds * 1000,
+          ...options.worker,
+        },
       );
       // Refuses to start when the configured isolation level cannot be had.
       await worker.start();

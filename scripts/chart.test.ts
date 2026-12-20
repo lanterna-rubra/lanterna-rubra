@@ -5,14 +5,16 @@
  * Rendering needs `helm`. Where there is none the tests that render are skipped, and say so.
  */
 import { describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CHART = join(ROOT, "deploy/helm/lanterna-rubra");
 const HELM = Bun.which("helm");
 if (!HELM) console.warn("helm is not installed: the tests that render the chart are NOT run.");
+const KUBECTL = Bun.which("kubectl");
+if (!KUBECTL) console.warn("kubectl is not installed: the tests that build the Kubernetes files are NOT run.");
 
 interface Env {
   name: string;
@@ -97,6 +99,7 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
       "LR_INTERNAL_TOKEN",
       "LR_ISOLATION",
       "LR_WORKER_CONCURRENCY",
+      "LR_WORKER_STOP_SECONDS",
     ]);
     expect(role(manifests, "worker").env?.find((one) => one.name === "LR_DATABASE_URL")?.valueFrom?.secretKeyRef?.name).toBe(
       "lanterna-rubra",
@@ -149,7 +152,7 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
         "LR_INTERNAL_TOKEN",
         "LR_PROVIDER_POINTS_PER_MINUTE",
       ],
-      worker: ["HTTPS_PROXY", "LR_BROKER_URL", "LR_INTERNAL_TOKEN", "LR_ISOLATION", "LR_WORKER_CONCURRENCY"],
+      worker: ["HTTPS_PROXY", "LR_BROKER_URL", "LR_INTERNAL_TOKEN", "LR_ISOLATION", "LR_WORKER_CONCURRENCY", "LR_WORKER_STOP_SECONDS"],
       remediator: [
         "LR_GITHUB_APP_ID",
         "LR_GITHUB_INSTALLATION_ID",
@@ -233,6 +236,112 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
     ]);
     // Without the operator's kind, no ServiceMonitor is asked of the cluster.
     expect(render("full", "metrics.serviceMonitor.enabled=false").some((one) => one.kind === "ServiceMonitor")).toBe(false);
+  });
+
+  test("the number of workers: set by hand unless asked; asked, KEDA's to change, on the work there is", () => {
+    const byHand = render("minimal");
+    expect(byHand.some((one) => one.kind === "ScaledObject")).toBe(false);
+    expect(named(byHand, "Deployment", "lr-lanterna-rubra-worker").spec.replicas).toBe(2);
+    // A pod is given 120 seconds to go in; the worker gives back what it holds thirty before.
+    const stopSeconds = (manifests: Manifest[]) =>
+      role(manifests, "worker").env?.find((one) => one.name === "LR_WORKER_STOP_SECONDS")?.value;
+    expect(named(byHand, "Deployment", "lr-lanterna-rubra-worker").spec.template.spec.terminationGracePeriodSeconds).toBe(120);
+    expect(stopSeconds(byHand)).toBe("90");
+    expect(stopSeconds(render("minimal", "worker.terminationGracePeriodSeconds=600"))).toBe("570");
+    expect(stopSeconds(render("minimal", "worker.terminationGracePeriodSeconds=10"))).toBe("1");
+
+    const scaled = render("full");
+    const object = named(scaled, "ScaledObject", "lr-lanterna-rubra-worker");
+    expect(object.spec).toEqual({
+      scaleTargetRef: { name: "lr-lanterna-rubra-worker" },
+      minReplicaCount: 0,
+      maxReplicaCount: 20,
+      pollingInterval: 15,
+      cooldownPeriod: 300,
+      // The number set by hand is what there is while the metric cannot be read.
+      fallback: { failureThreshold: 3, replicas: 5 },
+      advanced: { horizontalPodAutoscalerConfig: { behavior: { scaleDown: { stabilizationWindowSeconds: 300 } } } },
+      triggers: [
+        {
+          type: "prometheus",
+          metricType: "AverageValue",
+          metadata: {
+            serverAddress: "http://prometheus-operated.monitoring:9090",
+            query: 'max(lr_worker_slots_wanted{namespace="lanterna-rubra"})',
+            // A worker for every `worker.concurrency` of them.
+            threshold: "8",
+            // No answer is an error, not a nought.
+            ignoreNullValues: "false",
+            authModes: "bearer",
+          },
+          authenticationRef: { name: "prometheus-reader" },
+        },
+      ],
+    });
+    // Nothing an upgrade would set the number back with — and only the workers are anybody else's to count.
+    expect("replicas" in named(scaled, "Deployment", "lr-lanterna-rubra-worker").spec).toBe(false);
+    expect(named(scaled, "Deployment", "lr-lanterna-rubra-scheduler").spec.replicas).toBe(2);
+
+    const refused = (...set: string[]) =>
+      helm("template", "lr", CHART, "-f", join(CHART, "ci/minimal-values.yaml"), ...set.flatMap((one) => ["--set", one])).err;
+    const on = [
+      "worker.autoscaling.enabled=true",
+      "metrics.enabled=true",
+      "worker.autoscaling.prometheus.serverAddress=http://prometheus:9090",
+    ];
+    expect(refused(...on)).toBe("");
+    expect(refused(on[0] as string, on[2] as string)).toContain("worker.autoscaling.enabled needs metrics.enabled");
+    expect(refused(on[0] as string, on[1] as string)).toContain("worker.autoscaling.prometheus.serverAddress is required");
+    expect(refused(...on, "worker.autoscaling.minReplicas=11")).toContain("minReplicas (11) is above worker.autoscaling.maxReplicas (10)");
+    expect(refused(...on, "worker.autoscaling.minReplica=0")).toContain("minReplica");
+  });
+
+  test.skipIf(!KUBECTL)("the Kubernetes files with the autoscaling component say what the chart renders", () => {
+    // A kustomization names what it builds on by a path relative to itself.
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), "lr-kustomize-")));
+    try {
+      const kubernetes = relative(directory, join(ROOT, "deploy/kubernetes"));
+      const build = (base: string, component: boolean): Manifest[] => {
+        writeFileSync(
+          join(directory, "kustomization.yaml"),
+          `apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [${kubernetes}/${base}]\n${
+            component ? `components: [${kubernetes}/components/worker-autoscaling]\n` : ""
+          }`,
+        );
+        const result = Bun.spawnSync([KUBECTL as string, "kustomize", directory, "--load-restrictor", "LoadRestrictionsNone"], {
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+        return (Bun.YAML.parse(result.stdout.toString()) as (Manifest | null)[]).filter((one): one is Manifest => one !== null);
+      };
+      for (const base of ["base", "trial"]) {
+        const plain = build(base, false);
+        expect(plain.some((one) => one.kind === "ScaledObject")).toBe(false);
+        expect(named(plain, "Deployment", "worker").spec.replicas).toBe(2);
+
+        const scaled = build(base, true);
+        expect("replicas" in named(scaled, "Deployment", "worker").spec).toBe(false);
+        expect(named(scaled, "Deployment", "scheduler").spec.replicas).toBe(1);
+        // Everything else is as it was.
+        expect(scaled.filter((one) => one.kind !== "ScaledObject").length).toBe(plain.length);
+
+        // What the chart renders by default, for the Prometheus these files name.
+        const chart = render(
+          "minimal",
+          "worker.autoscaling.enabled=true",
+          "metrics.enabled=true",
+          "worker.autoscaling.prometheus.serverAddress=http://prometheus.monitoring:9090",
+        );
+        const rendered = named(chart, "ScaledObject", "lr-lanterna-rubra-worker").spec;
+        expect(named(scaled, "ScaledObject", "worker").spec).toEqual({ ...rendered, scaleTargetRef: { name: "worker" } });
+        // The time a worker stops in, where it is set, comes from the same ConfigMap as its other settings.
+        const env = named(scaled, "Deployment", "worker").spec.template.spec.containers[0].env as Env[];
+        expect(env.some((one) => one.name === "LR_WORKER_STOP_SECONDS")).toBe(true);
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test("every pod of the server is held to the same limits", () => {
@@ -331,6 +440,11 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
         expect(role(traced, name).env?.find((one) => one.name === "OTEL_EXPORTER_OTLP_ENDPOINT")?.value).toBe(
           "http://otel-collector.observability:4318",
         );
+      // The sample of workers that follow the work: KEDA is told what to scale, and where to read.
+      const scaled = await laidOver("autoscaling:");
+      const object = named(scaled, "ScaledObject", "lr-lanterna-rubra-worker").spec;
+      expect(object.triggers[0].metadata.serverAddress).toBe("http://prometheus-operated.monitoring:9090");
+      expect([object.minReplicaCount, object.maxReplicaCount, object.fallback.replicas]).toEqual([1, 10, 2]);
       // The sample of secrets for recipes: the workers are given the variable, and no other role is.
       const manifests = await laidOver("LR_SECRET_");
       const given = manifests

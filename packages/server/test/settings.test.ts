@@ -139,6 +139,7 @@ describe("start-up settings", () => {
       host: "0.0.0.0",
       port: 8080,
       workerConcurrency: 4,
+      workerStopSeconds: 90,
       providerPointsPerMinute: 700,
       isolation: "process",
       logLevel: "info",
@@ -209,8 +210,14 @@ describe("start-up settings", () => {
     expect(readSettings("migrate", { LR_DATABASE_URL: DB }).role).toBe("migrate");
     expect(readSettings("api", { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}` }).apiTokens.length).toBe(1);
     expect(
-      readSettings("worker", { ...base, LR_BROKER_URL: "http://scheduler:8080", LR_WORKER_CONCURRENCY: "12", LR_ISOLATION: "process" }),
-    ).toMatchObject({ workerConcurrency: 12, isolation: "process", brokerUrl: "http://scheduler:8080" });
+      readSettings("worker", {
+        ...base,
+        LR_BROKER_URL: "http://scheduler:8080",
+        LR_WORKER_CONCURRENCY: "12",
+        LR_WORKER_STOP_SECONDS: "570",
+        LR_ISOLATION: "process",
+      }),
+    ).toMatchObject({ workerConcurrency: 12, workerStopSeconds: 570, isolation: "process", brokerUrl: "http://scheduler:8080" });
   });
 
   test("the remediator needs an App that may write — its own, or the one that reads — and nobody else is given the key for writing", () => {

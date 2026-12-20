@@ -32,6 +32,15 @@ scheduler:
 worker:
   replicas: 5
   concurrency: 8
+  autoscaling:
+    enabled: true
+    minReplicas: 0
+    maxReplicas: 20
+    prometheus:
+      serverAddress: http://prometheus-operated.monitoring:9090
+      selector: namespace="lanterna-rubra"
+      authModes: bearer
+      authenticationRef: prometheus-reader
   extraEnv:
     - name: HTTPS_PROXY
       value: http://proxy.example.com:3128

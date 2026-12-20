@@ -2,7 +2,9 @@
 # token per repository, which can only read and lasts an hour. Scale it as the estate grows:
 #   kubectl -n lanterna-rubra scale deployment/worker --replicas=4
 # A worker that disappears in the middle of a run loses nothing: its repositories are taken by
-# the others. One that is asked to stop finishes the repositories in its hands first.
+# the others. One that is asked to stop finishes the repositories in its hands first, and gives
+# back what it cannot finish in time. To have the number follow the work there is, see
+# ../components/worker-autoscaling.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -62,6 +64,11 @@ spec:
             - name: LR_ISOLATION
               valueFrom:
                 configMapKeyRef: { name: lanterna-rubra, key: LR_ISOLATION, optional: true }
+            # How long a worker that is asked to stop goes on before it gives back what it
+            # holds: thirty seconds less than terminationGracePeriodSeconds, above. Default 90.
+            - name: LR_WORKER_STOP_SECONDS
+              valueFrom:
+                configMapKeyRef: { name: lanterna-rubra, key: LR_WORKER_STOP_SECONDS, optional: true }
             # Metrics and traces, where the ConfigMap switches them on (docs/operations.md).
             - name: LR_METRICS_PORT
               valueFrom:

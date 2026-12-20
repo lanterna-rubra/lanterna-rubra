@@ -141,6 +141,7 @@ describe("a run, as its metrics and its spans tell it", () => {
     expect(page.value("lr_workers")).toBe(1);
     expect(page.value("lr_worker_slots")).toBe(2);
     expect(page.value("lr_worker_active_jobs")).toBe(0);
+    expect(page.value("lr_worker_slots_wanted")).toBe(0);
     expect(page.value("lr_fixes", { state: "open" })).toBe(0);
     expect(page.value("lr_remediation_paused")).toBe(0);
 
@@ -151,17 +152,20 @@ describe("a run, as its metrics and its spans tell it", () => {
     const before = parseMetrics(await standby.registry.render());
     expect(before.of("lr_jobs")).toEqual([]);
     expect(before.of("lr_workers")).toEqual([]);
+    expect(before.of("lr_worker_slots_wanted")).toEqual([]);
     expect(before.of("lr_last_run_repositories")).toEqual([]);
     // It takes over, and says what the other said; it is replaced, and says nothing again.
     leads = true;
     const leading = parseMetrics(await standby.registry.render());
     expect(leading.value("lr_workers")).toBe(1);
+    expect(leading.value("lr_worker_slots_wanted")).toBe(0);
     expect(leading.value("lr_last_run_repositories", { state: "evaluated" })).toBe(5);
     expect(leading.of("lr_jobs").length).toBe(page.of("lr_jobs").length);
     leads = false;
     const after = parseMetrics(await standby.registry.render());
     expect(after.of("lr_jobs")).toEqual([]);
     expect(after.of("lr_workers")).toEqual([]);
+    expect(after.of("lr_worker_slots_wanted")).toEqual([]);
   });
 
   test("the run is one trace: a span for the run, one for each stage, and under them only the job that went wrong", () => {

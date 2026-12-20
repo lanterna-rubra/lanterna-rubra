@@ -27,7 +27,9 @@ tried, what was observed, and the decision. V1–V4 come from §11.3 of the [fir
 task ST5 refer to; [the M2 scale measurement](m2-scale.md) the one for Z11, RSV4, SNP5 and
 UPG2; [the M3 scale measurement](m3-scale.md) the one for W13;
 [what metrics and traces cost](metrics-and-traces-cost.md) the one for O1 and TS7 of the
-[metrics and traces task list](../old/metrics-and-traces-tasks.md).
+[metrics and traces task list](../old/metrics-and-traces-tasks.md);
+[workers that follow the work](worker-autoscaling.md) the one for S7, S8 and S9 of the
+[worker autoscaling task list](../old/worker-autoscaling-tasks.md).
 
 Still open: V1 from inside a container, and the parts of V6 that need a GitHub App on a large
 organization. V9 (OIDC on Bun) is deferred with OIDC itself.

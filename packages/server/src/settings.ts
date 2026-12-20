@@ -55,6 +55,8 @@ export interface ServerSettings {
     jobRatio: number;
   };
   workerConcurrency: number;
+  /** How long a worker that is asked to stop goes on with what it holds, before it gives the rest back. */
+  workerStopSeconds: number;
   /** Provider rate-limit points the installation may spend per minute and connection on repository content. 0: no pacing. */
   providerPointsPerMinute: number;
   /** Requests that create content the remediator makes on one connection, at most: in a minute and in an hour. */
@@ -140,6 +142,7 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     host: plain("LR_HOST") ?? "0.0.0.0",
     port: integer("LR_PORT", 8080, 0, 65_535),
     workerConcurrency: integer("LR_WORKER_CONCURRENCY", 4, 1, 256),
+    workerStopSeconds: integer("LR_WORKER_STOP_SECONDS", 90, 1, 86_400),
     providerPointsPerMinute: integer("LR_PROVIDER_POINTS_PER_MINUTE", 700, 0, 100_000),
     // GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; the defaults stay under both.
     writeRequestsPerMinute: integer("LR_WRITE_REQUESTS_PER_MINUTE", 60, 5, 1_000_000),

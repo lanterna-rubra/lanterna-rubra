@@ -1,0 +1,57 @@
+{{- with .Values.worker.autoscaling }}
+{{- if .enabled }}
+{{- if not $.Values.metrics.enabled }}
+{{- fail "worker.autoscaling.enabled needs metrics.enabled: the number of workers follows a metric the scheduler serves" }}
+{{- end }}
+{{- $address := required "worker.autoscaling.prometheus.serverAddress is required with worker.autoscaling.enabled: the Prometheus that reads this installation's metrics" .prometheus.serverAddress }}
+{{- if gt (int .minReplicas) (int .maxReplicas) }}
+{{- fail (printf "worker.autoscaling.minReplicas (%d) is above worker.autoscaling.maxReplicas (%d)" (int .minReplicas) (int .maxReplicas)) }}
+{{- end }}
+{{- $series := "lr_worker_slots_wanted" }}
+{{- with .prometheus.selector }}
+{{- $series = printf "lr_worker_slots_wanted{%s}" . }}
+{{- end }}
+# The number of workers follows the work there is for them: the jobs and fixes a worker holds
+# or could take now, a worker for every `worker.concurrency` of them. The kind is KEDA's.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "lanterna-rubra.fullname" $ }}-worker
+  labels:
+    {{- include "lanterna-rubra.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: {{ include "lanterna-rubra.fullname" $ }}-worker
+  minReplicaCount: {{ .minReplicas }}
+  maxReplicaCount: {{ .maxReplicas }}
+  pollingInterval: {{ .pollingIntervalSeconds }}
+  cooldownPeriod: {{ .cooldownSeconds }}
+  # A number that cannot be read is not a nought: after three readings that failed there are
+  # as many workers as were set by hand, until it can be read again.
+  fallback:
+    failureThreshold: 3
+    replicas: {{ $.Values.worker.replicas }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ .scaleDownStabilizationSeconds }}
+  triggers:
+    - type: prometheus
+      metricType: AverageValue
+      metadata:
+        serverAddress: {{ $address | quote }}
+        # Served by the scheduler that leads, and by no other: one series, or for a moment none.
+        query: {{ printf "max(%s)" $series | quote }}
+        threshold: {{ $.Values.worker.concurrency | quote }}
+        ignoreNullValues: "false"
+        {{- with .prometheus.authModes }}
+        authModes: {{ . | quote }}
+        {{- end }}
+      {{- with .prometheus.authenticationRef }}
+      authenticationRef:
+        name: {{ . }}
+      {{- end }}
+{{- end }}
+{{- end }}

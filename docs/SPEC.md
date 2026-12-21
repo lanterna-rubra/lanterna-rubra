@@ -114,7 +114,7 @@ These hold throughout the product and are the reasons behind most of its rules.
 
 | Term | Definition |
 |---|---|
-| **Connection** | A configured link to one provider organization, with an identifier of the installation's choosing. |
+| **Connection** | A configured link to one provider organization — at Azure DevOps, to one project of one — with an identifier of the installation's choosing. |
 | **Repository** | A repository discovered through a connection, identified by the provider's immutable id, so that a rename keeps its history. |
 | **Attributes** | Named values of a repository — built-in ones and the provider's custom properties — used to select repositories and to group scores. |
 | **Recipe** | A versioned check with an optional fix, written in TypeScript or in declarative YAML. |
@@ -153,7 +153,7 @@ flowchart LR
     end
 
     control["Control repo<br/>recipes, policies, exemptions"]
-    provider["GitHub<br/>organizations and repositories"]
+    provider["GitHub, Azure DevOps<br/>organizations and repositories"]
     registry["Package registry<br/>of the control repo's lockfile"]
 
     people -- "web UI, sign-in" --> server
@@ -194,7 +194,7 @@ flowchart TB
     end
 
     db[("PostgreSQL<br/>state and job queue")]
-    gh["GitHub API"]
+    gh["The providers' APIs"]
 
     ui --> api
     cli --> api
@@ -245,9 +245,9 @@ flowchart LR
         run["Runs recipe code<br/>no credentials, empty environment"]
     end
     subgraph trusted["Trusted: engine"]
-        hostside["Worker host<br/>read token for one repository"]
-        sched["Scheduler<br/>App key for reading"]
-        rem["Remediator<br/>App key for writing"]
+        hostside["Worker host<br/>a token that reads, for the job"]
+        sched["Scheduler<br/>the credential that reads"]
+        rem["Remediator<br/>the credential that writes"]
         apis["API server<br/>no provider credentials"]
     end
 
@@ -282,6 +282,7 @@ flowchart LR
 | `@lanterna-rubra/declarative` | The YAML formats — recipe, policy, exemption, configuration — their schemas and the compiler of declarative recipes. | npm |
 | `@lanterna-rubra/core` | The engine shared by the server and `lr`: executor, fingerprints, dependency graph, policies and scoring, fix generation and verification, redaction, the provider and extension interfaces. | npm |
 | `@lanterna-rubra/provider-github` | The GitHub provider, and a stand-in for the GitHub API used by the tests. | npm |
+| `@lanterna-rubra/provider-azure-devops` | The Azure DevOps provider, and a stand-in for its API used by the tests. | npm |
 | `@lanterna-rubra/standard-catalog` | Recipes the tests and the scale trials run with. No part of what is built. | no |
 | `@lanterna-rubra/cli` | `lr`. | npm |
 | `@lanterna-rubra/store` | The database schema, migrations and queries. | no |
@@ -301,6 +302,37 @@ flowchart LR
 | Provider client | A thin typed client over `fetch`. Rate-limit state is shared across processes through the database. |
 | Web UI | SolidJS, bundled by Bun, embedded in the server executable and served from memory. |
 | Recipe isolation | A separate process without credentials, which on Linux gives up the file system and the network before it is handed a recipe. Optionally the operating system's sandbox: bubblewrap on Linux, `sandbox-exec` on macOS. |
+
+### 3.6 Providers
+
+Two providers are built, and a connection names one. An installation may hold connections at
+both: a run reads and evaluates them together, each is paced and paused by its own provider's
+limits, and each is written to with its own credentials. The engine asks the same things of
+both (§15); what differs is what the provider has.
+
+| | GitHub | Azure DevOps |
+|---|---|---|
+| Where | github.com, or a GitHub Enterprise Server named by `apiUrl` | Azure DevOps Services, `dev.azure.com` |
+| A connection covers | An organization, or a personal account | One project of an organization. Another project is another connection. |
+| A repository's `fullName` | `<organization>/<repository>` | `<project>/<repository>`. Neither name can hold a `/`; both may hold spaces. |
+| Credentials | A GitHub App. A token in its place reads and never writes. | Two personal access tokens: one that reads, one that writes. |
+| What a worker is handed | A token minted for the job: one repository, read, at most an hour | The token that reads, as it is: the service has none for one repository (§12.2) |
+| A commit by the engine | Made as the App, and shown as verified | A push by the account the token is of. Not signed. |
+| Custom properties, topics, languages | Read | None: the service has none |
+| A description, an archive, the time of the last push | Read | None: a repository has no description and cannot be archived, and the last push is not reported |
+| Protection of the default branch | Classic branch protection and rulesets | Branch policies (§4.9) |
+| Fetching a repository | A token and an archive | Three requests: the commit, its tree — an archive there has no file modes — and the archive |
+| A file in LFS | Its pointer, unless the repository puts objects in archives | Its pointer |
+| The text of a pull request | Up to 60,000 characters | Up to 4,000; what does not fit is posted as a comment with it |
+| Labels | Only those the repository already has | Every one asked for: a label exists by being put on |
+| Files that need a permission of their own | `.github/workflows/` | None |
+| A fix that adds an executable file | Delivered | Refused, with that reason: a push through the service's API cannot make a file executable. One it edits stays executable. |
+| A pull request whose branch is deleted | Closed by the provider | Left open by the service; the engine closes it (§8.7) |
+| Sign-in | Through the GitHub App | None of its own |
+
+A setting the provider has no counterpart for is **absent**, never `false` (§4.9), and a
+recipe that has nothing to read at a provider declares the others in `providers` and is
+`not_applicable` there (§4.5).
 
 ---
 
@@ -498,6 +530,23 @@ optional: a provider that has no such concept leaves it out.
 On GitHub, `defaultBranch` combines classic branch protection and rulesets: each field states
 what is enforced, whichever mechanism enforces it. A recipe reads the snapshot its result is
 filed under, never a live value.
+
+At Azure DevOps the snapshot is read from the project's branch policies. A policy counts when
+it is enabled, blocks, and applies to the default branch — by the branch's name, by a prefix
+of it, as "the default branch", or to every repository of the project. One that only advises,
+is switched off, or is on another branch protects nothing.
+
+| Path | At Azure DevOps |
+|---|---|
+| `visibility` | The project's: a repository has none of its own. |
+| `defaultBranch.name` | The bare name, as everywhere. |
+| `defaultBranch.protected`, `requiresPullRequest` | True when at least one policy counts: with one, nothing reaches the branch but through a pull request. |
+| `defaultBranch.requiredApprovals` | The least number of the *minimum number of reviewers* policies that count; 0 without one. |
+| `defaultBranch.requiresStatusChecks`, `requiredStatusChecks` | *Build validation* policies, by their display name or `build/<definition>`, and *status check* policies, by genre and name; sorted. |
+| `defaultBranch.requiresLinearHistory` | True when a *merge strategy* policy allows no merge commit. |
+| `merge.allowMergeCommit`, `allowSquash`, `allowRebase` | The *merge strategy* policy; all true without one. |
+| `raw` | The policy configurations that count, as the service gave them — among them required reviewers by path, comment resolution and linked work items, which have no field of their own. |
+| `description`, `homepage`, `lastPushAt`, `features`, `defaultBranch.requiresCodeOwnerReview`, `allowsForcePush`, `allowsDeletion`, `requiresSignedCommits`, `merge.allowAutoMerge`, `deleteBranchOnMerge` | Absent. The service has no such setting, chooses it per pull request, or — force push and deletion — answers it as a permission of whoever asks. |
 
 ### 4.10 Fixes
 
@@ -729,11 +778,12 @@ control-repo/
 | Section | Setting | Default | Meaning |
 |---|---|---|---|
 | `connections[]` | `id` | — | A name of the installation's choosing. Never reused for another organization. |
-| | `provider` | — | `github`. |
-| | `organization` | — | The organization, or a personal account. |
-| | `apiUrl` | github.com | The API of a GitHub Enterprise Server. |
+| | `provider` | — | `github` or `azure-devops`. |
+| | `organization` | — | The organization, or on GitHub a personal account. |
+| | `project` | — | Azure DevOps: the project whose repositories are evaluated. Required there, and refused on GitHub. |
+| | `apiUrl` | github.com | GitHub: the API of a GitHub Enterprise Server. Refused for Azure DevOps. |
 | | `mode` | `read-only` | `read-write` declares that the engine may open pull requests here. |
-| | `allowWorkflows` | `false` | Whether a fix may change files under `.github/workflows/`. |
+| | `allowWorkflows` | `false` | GitHub: whether a fix may change files under `.github/workflows/`. Refused for Azure DevOps, where no file needs a permission of its own. |
 | `schedule` | `cron` | `0 1 * * *` | Five fields — minute, hour, day of month, month, day of week — with names allowed for months and weekdays, or a nickname such as `@daily`. A value out of range is refused when the configuration is read. |
 | | `timezone` | `UTC` | An IANA time zone. Also the zone in which a day is a day. |
 | | `fullRunEveryDays` | `7` | A scheduled run re-evaluates everything when the last full run is this old. `0` turns it off. |
@@ -784,7 +834,10 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 | `LR_GITHUB_APP_ID`, `LR_GITHUB_PRIVATE_KEY` *(secret)*, `LR_GITHUB_INSTALLATION_ID` | `all`, `scheduler`, `remediator` | The GitHub App. |
 | `LR_GITHUB_TOKEN` *(secret)* | `all`, `scheduler` | A token in place of an App. It never writes. |
 | `LR_GITHUB_WRITE_APP_ID`, `LR_GITHUB_WRITE_PRIVATE_KEY` *(secret)*, `LR_GITHUB_WRITE_INSTALLATION_ID` | `all`, `remediator` | Optional: a second App used for writing alone. |
-| `LR_GITHUB_API_URL` | any | Overrides the API address of every connection. |
+| `LR_GITHUB_API_URL` | any | Overrides the API address of every GitHub connection. |
+| `LR_AZURE_DEVOPS_TOKEN` *(secret)* | `all`, `scheduler`, `remediator` | The personal access token every Azure DevOps connection is read with. |
+| `LR_AZURE_DEVOPS_WRITE_TOKEN` *(secret)* | `all`, `remediator` | The token pull requests are opened with there. Without it such a connection is read-only, and says so. |
+| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | The pace of fetching at Azure DevOps, in requests. Default `600`; `0` turns pacing off. |
 | `LR_API_TOKENS` *(secret)* | `all`, `api` | **Required.** `name:token` pairs; each token at least 16 characters. |
 | `LR_PUBLIC_URL` | `all`, `api` | The address people reach the server at. Required for sign-in through GitHub. |
 | `LR_SIGNIN_GITHUB_CLIENT_ID`, `LR_SIGNIN_GITHUB_CLIENT_SECRET` *(secret)* | `all`, `api` | Switch sign-in through GitHub on. |
@@ -810,13 +863,17 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 - A process checks all of its settings at start-up; when any is wrong it lists every problem
   and exits with code 2.
 - A `worker` or `api` process that is given provider credentials refuses to start. The
-  credentials for writing are accepted by the `remediator` (and `all`) alone.
+  credentials for writing are accepted by the `remediator` (and `all`) alone: any other role
+  that is given the Azure DevOps token that writes refuses to start.
+- A `remediator` needs credentials that write at one provider at least: a GitHub App, or the
+  Azure DevOps token that writes.
 
 ### 5.4 Attributes
 
 Every repository has the built-in attributes `provider`, `name`, `full_name`, `default_branch`,
-`visibility`, `topics` and `languages`, and every custom property it has at the provider. On a
-local checkout, attributes come from `--attr` and `--context`.
+`visibility`, `topics` and `languages`, and every custom property it has at the provider. A
+repository of Azure DevOps has `project` as well, and no topics, languages or custom
+properties. On a local checkout, attributes come from `--attr` and `--context`.
 
 One selector implementation serves policies, exemptions, campaigns, previews and a recipe's
 `appliesTo`:
@@ -824,7 +881,8 @@ One selector implementation serves policies, exemptions, campaigns, previews and
 - `attributes`: every attribute listed must match; a list of values matches when the
   repository has any of them;
 - `exclude`: repositories left out by name, `<provider>:<owner>/<name>`, with `*` as a
-  wildcard.
+  wildcard. The owner is the organization on GitHub and the project at Azure DevOps:
+  `azure-devops:Payments Platform/billing-api`.
 
 The API's `attribute=name:value` filter selects exactly the repositories a selector with that
 attribute matches.
@@ -1025,6 +1083,14 @@ The server respects the provider's limits without being told.
 - **Inventory** is read in pages of 50 repositories through GraphQL.
 - **Writes** are paced apart from reads (§8.12).
 
+At Azure DevOps the limit is counted in units the service does not show until a caller comes
+near it. The pace there is in requests: fetching a repository takes three, and the scheduler
+hands out downloads at `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` (default 600) per connection — 200
+repositories a minute. Whatever is set, what the service says is kept: a delay it asks for is
+waited out, and when it says nothing remains the connection pauses until it says otherwise.
+The inventory there is one request for the list, one for the project's policies and one for
+each repository's head. One connection's limit never holds back another's.
+
 ### 6.9 The health of a run
 
 Every finished run carries a `health` record:
@@ -1212,14 +1278,19 @@ score = 100 × Σ weight(passed) ÷ Σ weight(passed + failed)
 An installation writes nothing until all three hold. Until then every run is exactly what it
 would be on a read-only installation, and no request that can change anything is made.
 
-1. **The provider grants it.** The GitHub App has *Contents: read and write* and *Pull
-   requests: read and write*, approved by the organization.
+1. **The provider grants it.** On GitHub, the App has *Contents: read and write* and *Pull
+   requests: read and write*, approved by the organization. At Azure DevOps, the remediator
+   holds a token that writes — its scope is found out by a request that changes nothing — and
+   the token's account may contribute, create branches and contribute to pull requests in the
+   project.
 2. **The installation declares it.** The connection says `mode: read-write`.
 3. **A `remediator` is running.**
 
 The mode in effect is the lesser of what is declared and what is granted. A connection that
 cannot be written to says why: not declared, a permission not granted — named — or no
-remediator running. A personal token in place of an App never writes.
+remediator running. On GitHub a personal token in place of an App never writes. At Azure
+DevOps the token that reads never writes either, whatever it could do: the remediator is given
+one of its own, and without it the connection is read-only and names the variable.
 
 ### 8.2 Who asks for a fix
 
@@ -1311,11 +1382,11 @@ A request for a fix that cannot be carried out is refused at once, with one of t
 | | |
 |---|---|
 | Branch | `lanterna-rubra/<recipe-id>`; for a package's recipe the dot is written as two dashes, `lanterna-rubra/<namespace>--<id>`. One branch and at most one open pull request per recipe and repository. |
-| Commit | One commit holding exactly the change, on top of the exact commit the fix was verified on. It is made as the App through the provider's Git data API, and GitHub shows it as verified. |
+| Commit | One commit holding exactly the change, on top of the exact commit the fix was verified on. On GitHub it is made as the App through the Git data API, and shown as verified. At Azure DevOps it is a push by the account the token is of. |
 | Title | The fix's title, behind `remediation.titlePrefix`. |
-| Body | What is wrong (the check's message), why the standard exists (the recipe's description and link), what the pull request changes, and what to do if the change is not wanted — with the installation's own words from `remediation.exemptionHelp`. |
+| Body | What is wrong (the check's message), why the standard exists (the recipe's description and link), what the pull request changes, and what to do if the change is not wanted — with the installation's own words from `remediation.exemptionHelp`. Where the provider takes a shorter text than that (§3.6), what the fix is and the footer are kept whole and the rest is posted as a comment with it. |
 | Footer | A machine-readable comment: recipe, version, the hash of the change, the number of the fix. |
-| Labels | `lanterna-rubra` and the recipe's category — only where the repository already has labels of those names. None is created. |
+| Labels | `lanterna-rubra` and the recipe's category. On GitHub only where the repository already has labels of those names: none is created. At Azure DevOps, where a label exists by being put on, both are. |
 | Inert text | Text that comes from a recipe cannot mention people or close issues. |
 
 **Delivery** is done by the remediator alone:
@@ -1351,7 +1422,7 @@ request, and acts on what it finds:
 | What happened | What the engine does |
 |---|---|
 | **Merged** | The fix ends as `merged`. The run evaluates the new head; when the recipe passes, the finding closes as fixed and records that this pull request fixed it. If the recipe still fails, the finding stays open, the merge is recorded as without effect, and no second pull request follows by itself. |
-| **Closed by a person**, or its branch deleted | The fix ends as `declined`. Nothing is proposed for that finding by itself for `remediation.declineCooldownDays`. |
+| **Closed by a person**, or its branch deleted | The fix ends as `declined`. Nothing is proposed for that finding by itself for `remediation.declineCooldownDays`. Where the provider leaves a pull request open when its branch is deleted — Azure DevOps — the engine says so in it and closes it. One closed with the engine's own account is the engine's doing, not a refusal: at Azure DevOps that is the account the tokens are of, which is why no person should work as it. |
 | **A person pushed to the branch** | From then on the branch is theirs. The engine never moves it and never deletes it. If the finding is resolved another way, it says so once in a comment and leaves the pull request open. The provider's own *Update branch* does not count as a person's commit. |
 | **No longer needed** — fixed by hand, exempted, the recipe removed or no longer applied, its fix disabled | The pull request is closed with a comment that says which, and its branch is deleted. The fix ends as `obsolete`. This is not a decline: nothing cools down. |
 | **The recipe changed**, or the pull request can no longer be merged | The fix is generated again on the current head and the same pull request is updated in place, with a comment. A base branch that merely moved is left alone. |
@@ -1448,14 +1519,19 @@ no request that changes anything is made.
 
 ### 8.12 Limits on writing
 
-- **Workflow files.** A fix may change files under `.github/workflows/` only where the
-  connection says `allowWorkflows: true` *and* the App was granted *Workflows: read and write*.
+- **Workflow files.** On GitHub a fix may change files under `.github/workflows/` only where
+  the connection says `allowWorkflows: true` *and* the App was granted *Workflows: read and
+  write*. Azure DevOps has no such files: a pipeline's file is changed as any other.
+- **Executable files.** A fix that adds an executable file is refused at Azure DevOps, with
+  that reason (§3.6).
 - **The pace.** Requests that create content are paced per connection, apart from the pace of
   reading: 60 a minute and 400 an hour by default, in a sliding window — under the 80 and 500
   the provider documents. What does not fit waits, and its fix says what for.
-- **Who can write.** Only the remediator. For each delivery it mints a token for that one
-  repository with write access to contents and pull requests and nothing else, uses it and
-  drops it. Workers are only ever handed tokens that can read, whatever the App may do.
+- **Who can write.** Only the remediator. On GitHub it mints, for each delivery, a token for
+  that one repository with write access to contents and pull requests and nothing else, uses
+  it and drops it; at Azure DevOps it writes with the token it was given, which no other role
+  holds. Workers are only ever handed tokens that can read, whatever the App or the other
+  token may do.
 - **A second App.** The remediator may be given an App of its own, so that the key that can
   write exists on one machine and nowhere else. The first App then needs no write permission.
 
@@ -1632,7 +1708,7 @@ and it is a client of a server's API. It works in a control repo, found by its
 | `lr init` | Create a control repo with one worked example, the packages it starts with (§4.13) and a baseline policy. With `--package`, a package of recipes with one worked example. |
 | `lr recipe new <id> [--yaml]` | Scaffold a recipe, its test and fixtures. |
 | `lr policy new <name>` | Write a policy for named recipes, or for those no policy mentions yet. |
-| `lr run [--repo <path\|url>]` | Evaluate a checkout, or a repository at GitHub, under the control repo's policies and exemptions, and score it. |
+| `lr run [--repo <path\|url>]` | Evaluate a checkout, or a repository at GitHub or at Azure DevOps, under the control repo's policies and exemptions, and score it. |
 | `lr fix --recipe <id> [--apply]` | Show the verified fix as a diff; write it with `--apply` — checkouts only. |
 | `lr test [id]…` | Run recipe tests. |
 | `lr validate` | Check configuration, schemas, ids, the dependency graph, parameter defaults, policies and exemptions; the packages the control repo names, as a build would; and that every template a fix renders exists — for the control repo's own recipes and for those of the packages it names. Reports every problem at once. |
@@ -1652,8 +1728,9 @@ Guarantees:
 - **`lr` never writes to a remote repository.** `lr fix --apply` works on checkouts, and
   refuses to overwrite files with uncommitted changes unless forced.
 - **Tokens never appear in a command line.** The server's token comes only from
-  `LR_API_TOKEN`; a GitHub token only from `GITHUB_TOKEN` or `GH_TOKEN`, and is sent to the
-  provider's API only.
+  `LR_API_TOKEN`; a GitHub token only from `GITHUB_TOKEN` or `GH_TOKEN`, an Azure DevOps token
+  only from `AZURE_DEVOPS_EXT_PAT` or `LR_AZURE_DEVOPS_TOKEN`, and each is sent to its
+  provider's API only. Which provider a URL is of is read from its host.
 - **Network is off for recipes locally** unless `--allow-network` is given, and then only to
   the hosts a recipe declares.
 - **Secrets for recipes come from the environment of `lr`**, as `LR_SECRET_<NAME>`, as a
@@ -2040,7 +2117,7 @@ never done twice.
 | A recipe sending repository content elsewhere | `ctx.http` requests are made by the worker, only to hosts the recipe's manifest declares; the manifest is reviewed in the control repo. Code that goes around `ctx.http` is stopped at the `sandbox` level only. |
 | A fix smuggling in an unwanted change | The change set is verified on the trusted side, bounded in files and size, refused on forbidden paths and workflow files, delivered as a pull request that people review, on the exact commit it was verified on. |
 | Text from a recipe abusing a pull request | Mentions and issue-closing keywords are made inert before anything is posted. |
-| A stolen worker | It holds no provider key. Tokens it is handed can read one repository and expire within the hour. |
+| A stolen worker | It holds no provider key. On GitHub, tokens it is handed can read one repository and expire within the hour. At Azure DevOps the token it is handed reads whatever that token reaches (§12.2). |
 | A stolen API server | It holds no provider credential. |
 | A leaked database or backup | It contains no provider credential, no API token and no session identifier — only hashes. It does contain evidence, which may quote repository content. |
 | A page on another site acting through a signed-in browser | State-changing requests from a session must come from the server's own pages (§10.2). The UI's content security policy allows nothing from elsewhere. |
@@ -2067,6 +2144,27 @@ never done twice.
 A process refuses to start with a credential that is not its own: a `worker` or `api` given
 provider credentials exits, and so does an `api`, a `scheduler` or a `remediator` given a
 secret for recipes.
+
+**At Azure DevOps** there is no App, and no token for one repository. The credentials are two
+personal access tokens:
+
+| Credential | Held by | Scope | Lifetime |
+|---|---|---|---|
+| The token that reads | `scheduler`; and a `worker` host, in memory, for the job it was handed it for | Whatever the token's scopes and its account's permissions reach, in the organization | As long as the token is valid: a year at most, by the service |
+| The token that writes | `remediator` | The same, with writing | The same |
+
+So the two providers differ in what a stolen worker gives away:
+
+| In the hands of | GitHub | Azure DevOps |
+|---|---|---|
+| A worker, during a job | One repository, read, for at most an hour | Every repository the token that reads reaches, until the token is revoked or expires |
+| The remediator, for a delivery | One repository: contents and pull requests | Every repository the token that writes reaches |
+| A recipe process | Nothing | Nothing |
+
+What bounds the tokens there is what they are made with: the least scopes, and an account
+that is a member of the projects the installation reads and of nothing else. A worker asks for
+the token through the broker, as on GitHub, and holds it in memory for the job alone; it is in
+no environment, no file and no log.
 
 ### 12.3 Isolation of recipe code
 
@@ -2369,6 +2467,11 @@ Against GitHub itself, the project has run: complete read-only runs over real or
 sign-in through a real App, and the delivery of a fix as a pull request — opened, updated,
 closed and its branch removed — in a real repository.
 
+Against Azure DevOps itself: complete runs over a real project whose repositories were given
+policies that differ, with the settings compared with what was configured and the content
+with a checkout; and fixes as pull requests — opened, updated in place, merged, abandoned,
+their branch deleted under them, closed by the engine — in real repositories.
+
 ---
 
 ## 15. Extension points
@@ -2378,16 +2481,19 @@ to the server where it is assembled.
 
 | Interface | Purpose | What ships |
 |---|---|---|
-| `ScmProvider` | Everything the engine asks of a source-control host: list repositories, read settings and the directory, resolve a commit, materialize content, mint a repository token, report usage and what may be written, open a writer for a repository, read pull requests in bulk. | GitHub (github.com and GitHub Enterprise Server addresses); an in-memory provider for tests. |
-| `RepositoryWriter` | The write side of a provider for one repository: read a branch, commit a change set on a base, open, update, comment on, label and close a pull request, delete a branch, list changed files. | GitHub. |
+| `ScmProvider` | Everything the engine asks of a source-control host: list repositories, read settings and the directory, resolve a commit, materialize content, mint a repository token, report usage and what may be written, open a writer for a repository, read pull requests in bulk. | GitHub (github.com and GitHub Enterprise Server addresses); Azure DevOps (Azure DevOps Services); an in-memory provider for tests. |
+| `RepositoryWriter` | The write side of a provider for one repository: read a branch, commit a change set on a base, open, update, comment on, label and close a pull request, delete a branch, list changed files. | GitHub; Azure DevOps. |
 | `AttributeSource` | Where a repository's attributes come from. | Built-in attributes and the provider's custom properties. |
 | `OwnershipResolver` | Who a repository belongs to. Its answer is stored with the repository and returned by the API. | One that answers nobody. |
 | `AccessPolicy` | Whether a subject may perform an action on a resource (§10.4). | Allow by the permissions a caller carries. |
 | `SignInProvider` | A way to sign in: where to send the browser, and who came back. | GitHub. |
 
 A provider declares its **capabilities** — repository-scoped tokens, custom properties, pull
-requests — and the engine adapts: a recipe restricted by `providers` is `not_applicable`
-elsewhere, and a provider that cannot deliver pull requests is read-only.
+requests — and what is true of it whatever credentials it is given: the paths that need a
+permission of their own, how long the text of a pull request may be, whether a commit can
+make a file executable, whether labels are a list the repository keeps. The engine adapts: a
+recipe restricted by `providers` is `not_applicable` elsewhere, and a provider that cannot
+deliver pull requests is read-only.
 
 A provider implementation is held to a **conformance suite** that ships with the core: the
 same assertions the built-in providers pass.
@@ -2404,7 +2510,7 @@ A release is a version tag; every package carries the same version.
 |---|---|
 | Container image `ghcr.io/lanterna-rubra/lanterna-rubra` | linux/amd64, linux/arm64 |
 | Helm chart `ghcr.io/lanterna-rubra/charts/lanterna-rubra` | — |
-| npm packages under `@lanterna-rubra` | `sdk`, `declarative`, `core`, `provider-github`, `cli` |
+| npm packages under `@lanterna-rubra` | `sdk`, `declarative`, `core`, `provider-github`, `provider-azure-devops`, `cli` |
 | `openapi.json`, the bill of materials, `SHA256SUMS` | — |
 
 The server is run from its image, and `lr` from its npm package, on Bun. A release carries no
@@ -2439,9 +2545,23 @@ this version, not a defect.
 
 **Providers**
 
-- GitHub is the only provider. Everything measured at scale was measured against a stand-in
-  for its API.
+- GitHub and Azure DevOps are the providers. Everything measured at scale was measured against
+  a stand-in for GitHub's API.
 - Against GitHub Enterprise Server, the API address is configurable and nothing has been tried.
+- Azure DevOps is Azure DevOps Services alone, with personal access tokens alone: no Azure
+  DevOps Server, no service principal, no managed identity. A token there is a person's or a
+  service account's, and expires: from that day the service refuses it, and runs fail saying
+  that the token was not accepted.
+- At Azure DevOps a worker is handed the token that reads, not one for its repository (§12.2).
+- Against Azure DevOps itself, the provider has read and written one small project of one
+  person's organization. Not tried: a pull request closed by another account, tokens with the
+  least scopes, the service over its limit, and a project of thousands of repositories.
+- A file in LFS is read as its pointer at both providers, unless a GitHub repository puts its
+  objects in archives.
+- There is no sign-in through Azure DevOps or its directory: people sign in through GitHub or
+  with a token of the API.
+- A pipeline that is defined at Azure DevOps and not in the repository is invisible to
+  recipes, which read files.
 - Problems in settings are detected and never fixed: fixes are pull requests.
 
 **Isolation**
@@ -2606,7 +2726,7 @@ this version, not a defect.
 | D4 | The highest-priority policy entry wins whole; entries are never merged. | What applies to a repository can be read off one entry. |
 | D5 | Recipes declare their inputs; unchanged fingerprints are carried forward. | The only way a nightly run over thousands of repositories costs what changed. A weekly full run verifies the declarations. |
 | D6 | The job queue is a PostgreSQL table. | One stateful dependency; planning and enqueueing in one transaction. |
-| D7 | The provider is a GitHub App, never a personal token, for anything that writes. | Short-lived tokens scoped to one repository; commits attributed to the App and verified. |
+| D7 | Writing takes a credential of its own, the narrowest the provider has: on GitHub an App, never a personal token; at Azure DevOps a second token, never the one that reads. | On GitHub: short-lived tokens scoped to one repository, and commits attributed to the App and verified. At Azure DevOps, which has neither: the credential that writes is in one role and no other, and the engine's behaviour is the same at both — the difference is in what a credential reaches, and is stated (§12.2). |
 | D8 | Recipe code never holds a credential and runs in a separate process. | Repository content is untrusted, and recipes are code that reads it — with dependencies, and with bugs. This costs little and holds at every level. |
 | D9 | Recipes are treated as the organization's own reviewed code: a separate process is the default, and the operating system's sandbox is a hardening an installation asks for — never a silent fallback. | Organizations run their recipes as they run their CI. A sandbox that every containerized installation must first make room for costs more than it protects by default; where it is asked for, a boundary that is quietly absent is worse than none. |
 | D10 | Content is fetched as an archive of one commit, not cloned. | One request, no Git history, no credentials on disk; nothing to configure about depth. |

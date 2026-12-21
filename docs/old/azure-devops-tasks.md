@@ -387,3 +387,56 @@ believed to change the plan; AU1 and AU5 may change its cost.
 - [Rate and usage limits](https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rate-limits?view=azure-devops)
 - [Items - Get](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/items/get?view=azure-devops-rest-7.1)
 - [Pull Requests - Update](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update)
+
+## 9. As built
+
+What was decided while building, where the plan left it open or where what was built is not
+what the plan says. The record of the trial is
+[validations/azure-devops.md](../validations/azure-devops.md).
+
+**Where the plan was changed**
+
+- **A file in LFS is its pointer** (AX6 asked for the file). The service's archive holds the
+  pointer, and so does GitHub's unless a repository is set otherwise. Recipes read three lines
+  of text at both.
+- **A role that is given the token that writes and is not the remediator refuses to start**
+  (AX4 said it does not read it). A credential where it has no use is a mistake worth stopping
+  for, as it is for a worker that is given a key.
+- **A deleted branch does not close its pull request** at this service. Found in the trial:
+  the provider now says, of every pull request the engine holds open, whether its branch is
+  there — a request each — and the engine takes a missing branch for a refusal and closes the
+  pull request itself.
+- **A run counts a download as the requests it is.** A kit says what a download is in requests
+  by kind (`contentRequests`): three there, and no token.
+- **The comparison of AX6 "by hand with the pages"** was with the configuration as it was sent
+  to the service through its API, written down beforehand — not with the pages read by eye.
+- **The library** (LB): six recipes declare `providers: [github]` and keep their ids, with an
+  allowance of the library's own rule that a recipe for one provider names it; the pull
+  request template recipe reads each provider's places and became code.
+
+**What the plan left open**
+
+| | Settled as |
+|---|---|
+| AD11, AX7 | `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE`, default 600. Fetching costs three. The service's headers are obeyed whatever is set. |
+| AU1 | No. The commit is made on a ref beside the branch, the branch is moved to it in one update that names where it was, and the other ref is deleted. |
+| AU2 | A push cannot make a new file executable: such a fix is refused with that reason. One it edits stays executable. |
+| AU3 | No: a request for each repository's head. The time of the last push is absent. |
+| AU4 | No modes in the zip, so the tree is read with it; a link is a file holding its target, a submodule a file holding a commit — written as a link and an empty directory; a file in LFS is its pointer. |
+| AU5 | Yes: active pull requests by who created them, across the project; one request more for each that is no longer among them, and one for each open one's branch. |
+| AU6 | A permission of whoever asks, not a setting: both are absent. |
+| AU7 | The teams of the project and the union of their members. Not measured at size. |
+| AU8 | Not seen: 4,500 requests in a minute drew nothing. Both a delay and a refusal are answered. |
+| AU9 | A repository's name cannot hold `/`, `\`, `#`, `%`, `?`, `:` or end in a dot; it may hold spaces and end in `.git`. |
+| AU10 | Not shown with narrow tokens. The guide names the scopes the service documents; a token whose scope does not write is found out by a request that changes nothing. |
+| `writeAccess` | The scope first, then one question for the three permissions a delivery needs: *Contribute*, *Create branch*, *Contribute to pull requests*. |
+| Who abandoned a pull request | Read from the thread the service writes for the change of status; the pull request does not say. |
+| A token with two dots | Sent as a bearer token; any other, as a personal access token. |
+| Compose | The files still ask for a GitHub App. An installation with Azure DevOps alone takes those lines out of its copy; the chart needs no App with `azureDevOps.enabled`. |
+
+**Not done**
+
+- AX8's "closed by another account": the test organization has one account.
+- AX10's "installed once": the chart was rendered and linted with the tokens, not installed.
+- WI6: the UI was not looked at with a connection of this provider.
+- SP, and with it AX13.

@@ -34,7 +34,6 @@ What separates the product as built from a version 1.0.
 
 | Item | Status | What it is |
 |---|---|---|
-| **Azure DevOps provider** | Planned | A second implementation of the provider interface: inventory, settings, directory, content, tokens, pull requests. With it, the normalization of settings across providers — which fields of branch policies map to which normalized setting — and provider-specific attributes. |
 | **Notifications** | Planned | Messages driven by what *changed* in a run, never by unchanged state: new failures, regressions, exemptions about to expire, a run that failed, a recipe that was suspended. Channels: Slack, Microsoft Teams, e-mail, a generic webhook. Digests per run, routed by attribute selectors. |
 | **Traces against a real backend, and the chart's ServiceMonitor** | Owed | A Prometheus has read an installation through runs, and workers were scaled on what it read. Traces are still held only by tests with a collector of their own: no OpenTelemetry Collector or tracing backend has received a run. The chart's ServiceMonitor has been rendered and not installed. |
 | **Workers that follow the work, beyond one node** | Owed | Tried on a single-node cluster, from the Kubernetes manifests. Not tried: the chart's own `ScaledObject` installed, a cluster that adds nodes for the workers, a Prometheus that asks who is reading, and two schedulers changing places while workers are scaled. |
@@ -149,7 +148,11 @@ the product and a first stable version.
 
 | Item | Status | What it is |
 |---|---|---|
-| **Azure DevOps** | Planned | See §1. |
+| **Azure DevOps, what was not tried** | Owed | The provider has read and written one small project of one person's organization. Not tried: a pull request abandoned by another account than the engine's; tokens with the least scopes the guide names; the service over its limit, which is answered and was never seen; a project of thousands of repositories, and how large an archive the service makes; the chart installed with its tokens. |
+| **A service principal at Azure DevOps** | Planned | A principal of Microsoft Entra ID in place of the personal access tokens: nobody's own, and its tokens last an hour — which is then what a worker is handed. |
+| **The time of the last push at Azure DevOps** | Considered | The service does not give it with a repository. It can be had from the list of pushes, at a request more for each repository every night. |
+| **Azure DevOps Server; a managed identity; workload identity federation** | Considered | The server product at an address of the installation's; and credentials that are nobody's and are not kept: the identity of the machine the server runs on, or of its workload in a cluster. |
+| **A recipe that answers which provider a repository is at** | Considered | A recipe others depend on, so that what differs by provider is decided in one place. `ctx.repo.provider` says it to a recipe written in code today. |
 | **GitHub Enterprise Server, verified** | Owed | The API address is configurable; nothing has been tried against a server. |
 | **GitLab, Bitbucket** | Considered | Further implementations of the provider interface. |
 

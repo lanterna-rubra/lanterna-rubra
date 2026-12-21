@@ -89,6 +89,12 @@ connections:
     # mode: read-write             # let the engine open pull requests here; the default is
                                    # read-only, and nothing is ever written
     # allowWorkflows: true         # let a fix change files under .github/workflows/
+  # A project at Azure DevOps is a connection too: an organization and one project of it.
+  # See azure-devops.md.
+  # - id: payments
+  #   provider: azure-devops
+  #   organization: contoso        # as in https://dev.azure.com/contoso
+  #   project: Payments Platform
 
 # When the nightly run starts.
 schedule:

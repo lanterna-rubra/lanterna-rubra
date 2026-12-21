@@ -7,7 +7,7 @@
  * the organization.
  */
 import { calendarDay, daysBetween, type RepoInfo, weightOf } from "@lanterna-rubra/core";
-import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
+import { type Configuration, storedConfiguration } from "@lanterna-rubra/declarative";
 import {
   activeCatalogVersionId,
   type Db,
@@ -99,7 +99,7 @@ export async function activePlan(db: Db): Promise<{ plan: PlanCatalog; config: C
     loaded = (async () => {
       const version = await loadCatalogVersion(db, id);
       if (!version) throw new ApiError(404, "not_found", `Catalog version ${id} does not exist`);
-      return { plan: planCatalog(version), config: configurationDocument.parse(version.config) };
+      return { plan: planCatalog(version), config: storedConfiguration(version.config) };
     })();
     kept.set(id, loaded);
     loaded.catch(() => kept.delete(id));

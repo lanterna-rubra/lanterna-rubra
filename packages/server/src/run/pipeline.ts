@@ -1,5 +1,5 @@
 import { calendarDay, type ScopeExclusions } from "@lanterna-rubra/core";
-import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
+import { type Configuration, storedConfiguration, storedConfigurationOrNone } from "@lanterna-rubra/declarative";
 import {
   type CatalogVersion,
   type Db,
@@ -208,7 +208,7 @@ async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRo
       const built = await buildCatalog(deps, deps.control, { ...deps.catalogOptions, now });
       await updateRun(db, run.id, { catalog_version_id: built.id });
       const version = await loadCatalogVersion(db, built.id);
-      const parsed = configurationDocument.parse(version?.config);
+      const parsed = storedConfiguration(version?.config);
       await syncConnections(db, parsed.connections);
       return {
         catalogVersionId: built.id,
@@ -220,7 +220,7 @@ async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRo
     });
     const version = await loadCatalogVersion(db, catalogStage.catalogVersionId);
     if (!version) throw new Error(`Catalog version ${catalogStage.catalogVersionId} does not exist`);
-    const config: Configuration = configurationDocument.parse(version.config);
+    const config: Configuration = storedConfiguration(version.config);
     const exclusions: ScopeExclusions = config.scope.exclude;
 
     // Stage 2 — inventory.
@@ -300,7 +300,7 @@ async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRo
     const today = calendarDay(run.clock as Date, config.schedule.timezone);
     const resolved = await stage<ResolveResult & Record<string, unknown>>("resolve", async () => {
       const previous = await previousCatalogVersion(db, run.id);
-      const previousConfig = previous ? configurationDocument.safeParse(previous.config) : undefined;
+      const previousConfig = previous ? storedConfigurationOrNone(previous.config) : undefined;
       const outcome = {
         ...(await resolveRun(db, {
           runId: run.id,
@@ -308,7 +308,7 @@ async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRo
           version,
           ...(previous ? { previous } : {}),
           scoring: config.scoring,
-          ...(previousConfig?.success ? { previousScoring: previousConfig.data.scoring } : {}),
+          ...(previousConfig ? { previousScoring: previousConfig.scoring } : {}),
           today,
           at: now(),
           checkpoint,

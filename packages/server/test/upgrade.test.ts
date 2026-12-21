@@ -361,3 +361,41 @@ spec:
     expect(w.writes().pull).toBe(3);
   }, 240_000);
 });
+
+/**
+ * An installation of 0.4, upgraded.
+ *
+ * Until 0.4 a configuration had `catalog.standard`, and every catalog version stored it, since a
+ * version stores its configuration as it was read, defaults filled in. The field is gone since
+ * 0.5, and a file that still has it is refused. What is stored is another matter: nobody can
+ * edit it, and the scheduler reads the newest version's schedule before it does anything else.
+ */
+describe("a 0.4 installation, upgraded", () => {
+  afterEach(cleanup);
+
+  test("configurations stored with catalog.standard are read: the scheduler goes on, the API answers, and the next run stores none", async () => {
+    const w = await world({
+      config: worldConfig(),
+      repositories: [{ name: "r1", files: { "README.md": "# r\n", ".gitignore": "dist\n" } }],
+    });
+    const db = w.installation.db;
+    const before = await w.night("full");
+    expect(before.status).toBe("completed");
+    // What the migrations leave: every version's configuration as 0.4 stored it.
+    await sql`update catalog_version set config = jsonb_set(config, '{catalog}', '{"packages": [], "standard": true}')`.execute(db);
+    const stored = async () =>
+      (await db.selectFrom("catalog_version").select(["id", "config"]).orderBy("id").execute()).map((row) => row.config.catalog);
+    expect(await stored()).toEqual([{ packages: [], standard: true }]);
+
+    // The scheduler reads the schedule from it at the start of every round.
+    expect(await w.installation.scheduler.tick()).toBe("idle");
+    // The API resolves policies from the same stored version.
+    expect((await w.api("/remediation")).status).toBe(200);
+
+    // The next run is built from the control repo as the new version reads it, and its results stand on the old ones.
+    await updateControlRepo(w.control, { "recipes/extra.yml": recipe("extra", "low", "README.md") });
+    const after = await w.night();
+    expect(after.status).toBe("completed");
+    expect(await stored()).toEqual([{ packages: [], standard: true }, { packages: [] }]);
+  }, 240_000);
+});

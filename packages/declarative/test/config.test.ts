@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConfigurationError, cronProblem, deepEqual, isValidCron, parseConfiguration } from "../src/index.ts";
+import {
+  ConfigurationError,
+  cronProblem,
+  deepEqual,
+  isValidCron,
+  parseConfiguration,
+  storedConfiguration,
+  storedConfigurationOrNone,
+} from "../src/index.ts";
 
 const config = (cron: string) => `apiVersion: lanterna-rubra/v1\nkind: Config\nschedule:\n  cron: ${JSON.stringify(cron)}\n`;
 
@@ -60,5 +68,37 @@ describe("deepEqual", () => {
     expect(deepEqual({ a: undefined }, {})).toBe(false);
     expect(deepEqual({ a: null }, {})).toBe(false);
     expect(deepEqual([1, undefined], [1])).toBe(false);
+  });
+});
+
+describe("a configuration as a catalog version stores it", () => {
+  const read = parseConfiguration("apiVersion: lanterna-rubra/v1\nkind: Config\nschedule:\n  cron: '0 3 * * *'\n");
+
+  test("what this version stored is read as it is", () => {
+    expect(storedConfiguration(structuredClone(read))).toEqual(read);
+  });
+
+  test("a field that has left the schema is left out, wherever it is: catalog.standard, which every version until 0.4 stored", () => {
+    const stored = {
+      ...structuredClone(read),
+      catalog: { packages: [], standard: true },
+      schedule: { ...read.schedule, once: "a field of some earlier version" },
+      gone: { entirely: true },
+    };
+    expect(storedConfiguration(stored)).toEqual(read);
+    // What was stored is not changed by reading it.
+    expect(stored.catalog).toEqual({ packages: [], standard: true });
+    // A file is another matter: there the field is refused, with what to do about it.
+    expect(() => parseConfiguration("apiVersion: lanterna-rubra/v1\nkind: Config\ncatalog:\n  standard: true\n")).toThrow(
+      /catalog\.standard/,
+    );
+  });
+
+  test("what does not fit for another reason is still an error", () => {
+    const broken = { ...structuredClone(read), catalog: { packages: [], standard: true }, schedule: { ...read.schedule, cron: 5 } };
+    expect(() => storedConfiguration(broken)).toThrow();
+    expect(storedConfigurationOrNone(broken)).toBeUndefined();
+    expect(storedConfigurationOrNone(undefined)).toBeUndefined();
+    expect(storedConfigurationOrNone({ ...structuredClone(read), catalog: { standard: false } })).toEqual(read);
   });
 });

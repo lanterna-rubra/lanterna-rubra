@@ -8,7 +8,7 @@ import {
   RateLimitedError,
   type RepositoryWriter,
 } from "@lanterna-rubra/core";
-import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
+import { type Configuration, storedConfiguration } from "@lanterna-rubra/declarative";
 import {
   acquireLease,
   changeFix,
@@ -240,7 +240,7 @@ export class Remediator {
       loaded = (async () => {
         const version = await loadCatalogVersion(this.deps.db, id);
         if (!version) throw new Error(`Catalog version ${id} does not exist`);
-        return { plan: planCatalog(version), config: configurationDocument.parse(version.config) };
+        return { plan: planCatalog(version), config: storedConfiguration(version.config) };
       })();
       this.catalogs.set(id, loaded);
       loaded.catch(() => this.catalogs.delete(id));

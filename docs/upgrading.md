@@ -175,6 +175,13 @@ Nothing else needs doing. Also new, for whoever wants them:
 `migrate` changes nothing that is stored. One thing needs doing, and it is in the control repo:
 a package's recipes have new ids, and the packages of the community library are needed at 0.2.
 
+**From 0.4, upgrade to 0.6.1 or later, not to 0.5.0 or 0.6.0.** Those two do not read the
+configuration that 0.4 stored with every catalog version — it holds `catalog.standard`, which
+is no longer a field — and their scheduler fails at every round with
+`Unrecognized key: "standard"`: no run starts, and the pages of the API that resolve policies
+answer with an error. Nothing is lost. An installation that is in that state is put right by
+upgrading it to 0.6.1; nothing else needs doing.
+
 ### A package's recipes go by a namespace
 
 In a catalog, the id of a package's recipe is now the package's **namespace**, a dot, and the

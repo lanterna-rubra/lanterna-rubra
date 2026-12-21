@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
 
-import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
+import { type Configuration, storedConfiguration } from "@lanterna-rubra/declarative";
 import {
   acquireLease,
   createRun,
@@ -173,7 +173,7 @@ export class Scheduler {
       .orderBy("id", "desc")
       .limit(1)
       .executeTakeFirst();
-    return row ? configurationDocument.parse(row.config) : undefined;
+    return row ? storedConfiguration(row.config) : undefined;
   }
 
   private async schedule(): Promise<void> {

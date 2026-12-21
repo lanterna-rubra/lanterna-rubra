@@ -1,6 +1,6 @@
 {
   "name": "@lanterna-rubra/cli",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Lanterna Rubra command line interface (lr)",
   "license": "MIT",
   "repository": {

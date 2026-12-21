@@ -468,8 +468,8 @@ describe("lr init and lr policy new", () => {
     expect(baseline).toContain("name: baseline");
     // A package's recipe applies only where a policy names it: all of them are named.
     expect(baseline.match(/^ {6}enforcement: enforced$/gm)).toHaveLength(14);
-    expect(baseline).toMatch(/- id: docs\.docs-readme-exists\n\s+enforcement: enforced/);
-    expect(baseline).toMatch(/- id: settings\.settings-default-branch-protected\n\s+enforcement: enforced/);
+    expect(baseline).toMatch(/- id: docs\.readme-exists\n\s+enforcement: enforced/);
+    expect(baseline).toMatch(/- id: settings\.default-branch-protected\n\s+enforcement: enforced/);
     expect(baseline).toMatch(/- id: changelog-exists\n\s+enforcement: advisory/);
   });
 

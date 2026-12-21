@@ -11,7 +11,7 @@
     "examples/control-repo": {
       "name": "control-repo",
       "dependencies": {
-        "@lanterna-rubra/recipes-ownership": "^0.1.0",
+        "@lanterna-rubra/recipes-ownership": "^0.2.0",
       },
       "devDependencies": {
         "@lanterna-rubra/sdk": "^0.5.0",
@@ -163,7 +163,7 @@
 
     "@lanterna-rubra/provider-github": ["@lanterna-rubra/provider-github@workspace:packages/provider-github"],
 
-    "@lanterna-rubra/recipes-ownership": ["@lanterna-rubra/recipes-ownership@0.1.0", "", { "peerDependencies": { "@lanterna-rubra/sdk": "^0.4.0" } }, "sha512-fdXKcW/PAB3Fphg3ezZeTQ9epu+N+9sOGvMVDKJugmJozFDfaNv68rfBfmG1siyJQexnvCXq7khyD5qplRnVIg=="],
+    "@lanterna-rubra/recipes-ownership": ["@lanterna-rubra/recipes-ownership@0.2.0", "", { "peerDependencies": { "@lanterna-rubra/sdk": ">=0.5.0 <0.7.0" } }, "sha512-VEHjtcQhIOcTvcLuCRpehgaL3Fo4w+WYEFj41iYtytJxJIyhSYV/6gga5BbFQ+0sDplB1XFXSz6B2bFraoCjAw=="],
 
     "@lanterna-rubra/sdk": ["@lanterna-rubra/sdk@workspace:packages/sdk"],
 

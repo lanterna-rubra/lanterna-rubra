@@ -142,8 +142,8 @@ try {
     out: [
       /FAIL\s+e2e-code.*\(advisory\)/,
       /FAIL\s+e2e-yaml.*\(advisory\)/,
-      /pass\s+docs\.docs-readme-exists/,
-      /skipped\s+settings\.settings-default-branch-protected/,
+      /pass\s+docs\.readme-exists/,
+      /skipped\s+settings\.default-branch-protected/,
       /Score: \d/,
     ],
   });
@@ -270,7 +270,7 @@ try {
   console.log("\nNo control repo");
   lr(checkout, ["run"], { code: 3, out: ["No recipes to evaluate with", "`lr init` creates a control repo."] });
   // The fix of a recipe that came from the registry, with the template its package brought.
-  lr(control, ["fix", "--repo", checkout, "--recipe", "contents.contents-gitignore-exists"], { out: ["+++ b/.gitignore"] });
+  lr(control, ["fix", "--repo", checkout, "--recipe", "contents.gitignore-exists"], { out: ["+++ b/.gitignore"] });
 
   console.log(`\nEnd-to-end: ${step} commands behaved as expected.`);
 } finally {

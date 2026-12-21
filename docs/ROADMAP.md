@@ -52,7 +52,6 @@ recipes that enter its catalog go by their package's namespace ([the specificati
 
 | Item | Status | What it is |
 |---|---|---|
-| **The library's ids without their subject** | Planned | The recipes of the project's library were named before there were namespaces, and begin with what their package is about: in a catalog they read `docs.docs-readme-exists`. A release of the library that drops the prefix — `docs.readme-exists` — is a breaking one for whoever names its recipes, and `lr init` would then start a control repo from that release. |
 | **Templates in a namespace** | Considered | Template names are still one set across every package a control repo names, kept apart by a prefix by convention. A package's templates under its namespace would need a way for the control repo to replace one, as it can today by name. |
 
 ---

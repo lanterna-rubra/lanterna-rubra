@@ -4,7 +4,7 @@
 |---|---|
 | **Document** | What is planned, deferred or considered, and not built |
 | **Companion of** | [The specification](SPEC.md), which describes what is built |
-| **Date** | 2026-12-20 |
+| **Date** | 2026-12-21 |
 
 ## About this document
 
@@ -46,13 +46,12 @@ What separates the product as built from a version 1.0.
 ## 2. Recipes from packages
 
 A control repo can name packages of recipes, and the recipes of a named package enter its
-catalog ([the specification](SPEC.md), §4.14). What that leaves is the library those packages
-come from, and what would make packages easier to live with. `lr` works in a package's own
+catalog ([the specification](SPEC.md), §4.14). What that leaves is what would make packages,
+and the library they come from, easier to live with. `lr` works in a package's own
 repository as it does in a control repo, and `lr init --package` starts one.
 
 | Item | Status | What it is |
 |---|---|---|
-| **Owners and a checklist for the library** | Planned — committed | The library exists: a repository of the project's, apart from this one, with packages of recipes by subject published under the project's scope, a directory for each recipe with its tests and fixtures, and a check that every id begins with its package's subject. What it does not have yet: named owners for each package, and the checklist a recipe is reviewed against run as a check on every contribution. |
 | **Part of a package** | Considered | Naming the recipes of a package that enter the catalog, or those that do not. Today a package's recipes are all in the catalog and a policy decides which count. |
 | **Namespaces for recipe ids** | Considered | Ids qualified by their package in the engine, in place of a prefix kept by convention. |
 | **An index of recipes** | Considered | A page built from the manifests of the library's packages: what each recipe checks, its severity and category, whether it has a fix. |

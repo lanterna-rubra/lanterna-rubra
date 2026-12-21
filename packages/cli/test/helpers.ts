@@ -68,7 +68,9 @@ export function controlRepoWithTestRecipes(files: Record<string, string> = {}, o
 
 /**
  * The recipes the product carried until 0.4, and the recipe of the community library that
- * took the place of each: the table of docs/upgrading.md, which a test holds to this one.
+ * took the place of each in 0.5, as the library's 0.1 named it: the table of docs/upgrading.md,
+ * which a test holds to this one. Since its 0.2 the library's ids no longer begin with the
+ * subject of their package (`sinceNamespaces`).
  */
 export const COUNTERPARTS: Readonly<Record<string, string>> = {
   "ci-workflow-exists": "contents-ci-pipeline-exists",
@@ -87,8 +89,17 @@ export const COUNTERPARTS: Readonly<Record<string, string>> = {
   "recently-active": "settings-recently-active",
 };
 
-/** A recipe of the library as a catalog names it: the namespace of its package, which its id begins with, before it. */
-const inCatalog = (id: string): string => `${id.slice(0, id.indexOf("-"))}.${id}`;
+/** An id of the library's 0.1, as its package's namespace and the id its 0.2 has: `docs-readme-exists` is `docs` and `readme-exists`. */
+export function sinceNamespaces(id: string): { namespace: string; id: string } {
+  const at = id.indexOf("-");
+  return { namespace: id.slice(0, at), id: id.slice(at + 1) };
+}
+
+/** A recipe of the library as a catalog names it: the namespace of its package, a dot, and its id. */
+const inCatalog = (before: string): string => {
+  const { namespace, id } = sinceNamespaces(before);
+  return `${namespace}.${id}`;
+};
 
 /**
  * Recipes with the ids, severities and parameters of the library's, for what reads a catalog

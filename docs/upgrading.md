@@ -173,33 +173,47 @@ Nothing else needs doing. Also new, for whoever wants them:
 ## To 0.6
 
 `migrate` changes nothing that is stored. One thing needs doing, and it is in the control repo:
-a package's recipes have new ids.
+a package's recipes have new ids, and the packages of the community library are needed at 0.2.
 
 ### A package's recipes go by a namespace
 
 In a catalog, the id of a package's recipe is now the package's **namespace**, a dot, and the
 id the package wrote. The namespace is the last part of the package's name, without its scope
-and a leading `recipes-`:
-
-| Package | Until 0.5 | Now |
-|---|---|---|
-| `@lanterna-rubra/recipes-contents` | `contents-gitignore-exists` | `contents.contents-gitignore-exists` |
-| `@lanterna-rubra/recipes-docs` | `docs-readme-exists` | `docs.docs-readme-exists` |
-| `@lanterna-rubra/recipes-monorepo` | `monorepo-detected` | `monorepo.monorepo-detected` |
-| `@lanterna-rubra/recipes-ownership` | `ownership-codeowners-exists` | `ownership.ownership-codeowners-exists` |
-| `@lanterna-rubra/recipes-settings` | `settings-has-description` | `settings.settings-has-description` |
+and a leading `recipes-`: the recipe `base-image-pinned` of `@acme/recipes-docker` is
+`docker.base-image-pinned`.
 
 The same holds for every recipe of every package, the library's or anybody's. The recipes of
 the control repo itself keep their ids. `lr validate --format json` lists each recipe under the
 id the catalog has for it.
 
-**What to change in the control repo.** Put the namespace before the id of a package's recipe
-wherever one is written:
+**The packages of the community library are needed at 0.2**, the first of them that works with
+0.6. There an id no longer begins with what its package is about, since the namespace says it.
+Together the two changes come to one: in the id of a recipe of the library, the first dash
+becomes a dot.
 
-1. in policies and in exemptions;
-2. in the `dependsOn` of your own recipes that depend on a package's recipe, in what they pass
-   to `ctx.dep`, and in the `deps` of their tests;
-3. in whatever calls the API or `lr run --recipe` with such an id.
+| Package | Until 0.5, with 0.1 of the package | Now, with 0.2 |
+|---|---|---|
+| `@lanterna-rubra/recipes-contents` | `contents-gitignore-exists` | `contents.gitignore-exists` |
+| `@lanterna-rubra/recipes-docs` | `docs-readme-exists` | `docs.readme-exists` |
+| `@lanterna-rubra/recipes-monorepo` | `monorepo-detected` | `monorepo.detected` |
+| `@lanterna-rubra/recipes-ownership` | `ownership-codeowners-exists` | `ownership.codeowners-exists` |
+| `@lanterna-rubra/recipes-settings` | `settings-has-description` | `settings.has-description` |
+
+**What to change in the control repo:**
+
+1. Move the library's packages it names to 0.2, and commit `package.json` and the lockfile:
+
+   ```console
+   $ bun add @lanterna-rubra/recipes-contents@^0.2.0 @lanterna-rubra/recipes-docs@^0.2.0 @lanterna-rubra/recipes-ownership@^0.2.0 @lanterna-rubra/recipes-settings@^0.2.0
+   ```
+
+2. Give a package's recipe its new id wherever one is written — for the library's, as in the
+   table; for any other package, the namespace before the id it had:
+
+   - in policies and in exemptions;
+   - in the `dependsOn` of your own recipes that depend on a package's recipe, in what they
+     pass to `ctx.dep`, and in the `deps` of their tests;
+   - in whatever calls the API or `lr run --recipe` with such an id.
 
 Then run `lr validate` with the new version of `lr`. A policy that still has an old id is an
 error — it names a recipe that is not in the catalog — and an exemption that has one is a
@@ -259,10 +273,12 @@ beside the old ones for a night.
 
 **What to change in the control repo:**
 
-1. Add the packages, and commit `package.json` and the lockfile:
+1. Add the packages at 0.1, and commit `package.json` and the lockfile. The ids below are
+   those of 0.1, which works with 0.4 and 0.5; 0.2 of these packages is for 0.5 and later, and
+   names its recipes differently ([To 0.6](#to-06)):
 
    ```console
-   $ bun add @lanterna-rubra/recipes-contents @lanterna-rubra/recipes-docs @lanterna-rubra/recipes-ownership @lanterna-rubra/recipes-settings
+   $ bun add @lanterna-rubra/recipes-contents@^0.1.0 @lanterna-rubra/recipes-docs@^0.1.0 @lanterna-rubra/recipes-ownership@^0.1.0 @lanterna-rubra/recipes-settings@^0.1.0
    ```
 
 2. Name them in `lanterna-rubra.yml`, and remove `catalog.standard` if it is there — the new

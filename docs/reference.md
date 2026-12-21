@@ -178,7 +178,7 @@ for a recipe that is not in `dependsOn` is an error. Cycles and unknown ids are 
 
 A recipe may depend on a recipe of a [package](configuration.md#recipes-from-packages) the
 control repo names, by the id the catalog has for it: the package's namespace, a dot, and the
-recipe's own id — `docs.docs-readme-exists`.
+recipe's own id — `docs.readme-exists`.
 
 ## Parameters
 
@@ -768,7 +768,7 @@ next to the new `rawStatus`.
     }
   ],
   "skipped": [
-    { "recipeId": "ownership-codeowners-owners-exist", "title": "Everyone in CODEOWNERS is a current member of the organization", "reason": "input_unavailable", "missingInputs": ["org"] }
+    { "recipeId": "ownership.codeowners-owners-exist", "title": "Everyone in CODEOWNERS is a current member of the organization", "reason": "input_unavailable", "missingInputs": ["org"] }
   ],
   "summary": { "pass": 0, "fail": 1, "error": 0, "blocked": 0, "not_applicable": 0, "exempt": 0, "skipped": 1 },
   "score": {

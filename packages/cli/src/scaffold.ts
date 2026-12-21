@@ -29,26 +29,20 @@ export const SDK_RANGE = `^${releaseOf(VERSION)}`;
  */
 export const STARTER_PACKAGES: Readonly<Record<string, { range: string; recipes: readonly string[] }>> = {
   "@lanterna-rubra/recipes-contents": {
-    range: "^0.1.0",
-    recipes: ["contents-ci-pipeline-exists", "contents-gitignore-exists", "contents-no-large-files"],
+    range: "^0.2.0",
+    recipes: ["ci-pipeline-exists", "gitignore-exists", "no-large-files"],
   },
   "@lanterna-rubra/recipes-docs": {
-    range: "^0.1.0",
-    recipes: ["docs-license-exists", "docs-readme-exists", "docs-security-policy-exists"],
+    range: "^0.2.0",
+    recipes: ["license-exists", "readme-exists", "security-policy-exists"],
   },
   "@lanterna-rubra/recipes-ownership": {
-    range: "^0.1.0",
-    recipes: ["ownership-codeowners-exists", "ownership-codeowners-owners-exist", "ownership-codeowners-syntax-valid"],
+    range: "^0.2.0",
+    recipes: ["codeowners-exists", "codeowners-owners-exist", "codeowners-syntax-valid"],
   },
   "@lanterna-rubra/recipes-settings": {
-    range: "^0.1.0",
-    recipes: [
-      "settings-default-branch-name",
-      "settings-default-branch-protected",
-      "settings-default-branch-requires-review",
-      "settings-has-description",
-      "settings-recently-active",
-    ],
+    range: "^0.2.0",
+    recipes: ["default-branch-name", "default-branch-protected", "default-branch-requires-review", "has-description", "recently-active"],
   },
 };
 
@@ -275,7 +269,7 @@ package.json         the packages of recipes this organization uses, beside its 
 
 The recipes come from two places: \`recipes/\` here, and the packages that \`lanterna-rubra.yml\`
 names under \`catalog.packages\`. A package's recipe has the namespace of its package before its
-id — \`docs.docs-readme-exists\` — and applies where a policy names it.
+id — \`docs.readme-exists\` — and applies where a policy names it.
 
 ## Working on recipes
 

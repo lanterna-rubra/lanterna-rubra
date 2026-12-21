@@ -19,7 +19,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { formatScore, type RepoInfo, resolvePolicies, type ScoredResult, scoreRepository } from "@lanterna-rubra/core";
+import { formatScore, packageNamespace, type RepoInfo, resolvePolicies, type ScoredResult, scoreRepository } from "@lanterna-rubra/core";
 import { compileRecipe, loadGovernance, parseConfiguration } from "@lanterna-rubra/declarative";
 
 import { STARTER_PACKAGES } from "../src/scaffold.ts";
@@ -29,6 +29,7 @@ import {
   COUNTERPARTS,
   libraryStandIns,
   lr,
+  sinceNamespaces,
   tempDir,
   write,
 } from "./helpers.ts";
@@ -121,7 +122,7 @@ for (const name of ["getting-started.md", "reference.md"]) {
         const status = Object.fromEntries(
           run.json().results.map((result: { recipeId: string; status: string }) => [result.recipeId, result.status]),
         );
-        expect(status).toMatchObject({ "readme-has-sections": "pass", "settings.settings-default-branch-protected": "pass" });
+        expect(status).toMatchObject({ "readme-has-sections": "pass", "settings.default-branch-protected": "pass" });
         expect(run.json().skipped).toEqual([]);
       }
     });
@@ -260,22 +261,22 @@ describe("docs/policies.md", () => {
     };
     expect(service.matched).toEqual(["baseline", "services"]);
     for (const id of [
-      "docs.docs-readme-exists",
-      "contents.contents-gitignore-exists",
-      "contents.contents-ci-pipeline-exists",
-      "ownership.ownership-codeowners-exists",
-      "ownership.ownership-codeowners-syntax-valid",
+      "docs.readme-exists",
+      "contents.gitignore-exists",
+      "contents.ci-pipeline-exists",
+      "ownership.codeowners-exists",
+      "ownership.codeowners-syntax-valid",
     ])
       expect(row(id)).toEqual(["baseline", "enforced", undefined, undefined]);
-    expect(row("docs.docs-security-policy-exists")).toEqual(["services", "enforced", 10, undefined]);
-    expect(row("docs.docs-license-exists")).toEqual(["services", "advisory", undefined, undefined]);
-    expect(row("contents.contents-no-large-files")).toEqual(["services", "enforced", undefined, { maxSizeMb: 1 }]);
+    expect(row("docs.security-policy-exists")).toEqual(["services", "enforced", 10, undefined]);
+    expect(row("docs.license-exists")).toEqual(["services", "advisory", undefined, undefined]);
+    expect(row("contents.no-large-files")).toEqual(["services", "enforced", undefined, { maxSizeMb: 1 }]);
 
     const other = resolvePolicies(policies, repo(["library"]), libraryStandIns);
     expect(other.matched).toEqual(["baseline"]);
     expect(other.applied.size).toBe(7);
     expect([...other.applied.values()].every((applied) => applied.enforcement === "enforced" && applied.params === undefined)).toBe(true);
-    expect(other.applied.has("docs.docs-security-policy-exists")).toBe(false);
+    expect(other.applied.has("docs.security-policy-exists")).toBe(false);
     // The exclusion wins over the attributes.
     const sandbox = { ...repo(["service"]), name: "sandbox-1", fullName: "acme/sandbox-1" } as RepoInfo;
     expect(resolvePolicies(policies, sandbox, libraryStandIns).matched).toEqual(["baseline"]);
@@ -313,16 +314,23 @@ describe("docs/policies.md", () => {
 });
 
 describe("docs/upgrading.md", () => {
-  test("the table of old and new ids names every recipe the product carried, and the package lr init starts with", () => {
+  test("the table of 0.5 names every recipe the product carried, and each is a recipe lr init starts with", () => {
     const rows = [
       ...readFileSync(join(DOCS, "upgrading.md"), "utf8").matchAll(
         /^\s*\| `([a-z-]+)` \| `([a-z-]+)` \| `(@lanterna-rubra\/recipes-[a-z]+)` \|$/gm,
       ),
     ];
     expect(Object.fromEntries(rows.map(([, before, now]) => [before, now]))).toEqual({ ...COUNTERPARTS });
-    // Each new id is a recipe of the package the table gives it, as a new control repo names it.
-    for (const [, , now, name] of rows)
-      expect([now, STARTER_PACKAGES[name as string]?.recipes.includes(now as string)]).toEqual([now, true]);
+    // Each id of the table is, without the subject it began with in 0.5, a recipe of the package
+    // the table gives it, as a new control repo names it.
+    for (const [, , now, name] of rows) {
+      const { namespace, id } = sinceNamespaces(now as string);
+      expect([now, packageNamespace(name as string), STARTER_PACKAGES[name as string]?.recipes.includes(id)]).toEqual([
+        now,
+        namespace,
+        true,
+      ]);
+    }
     expect(rows.length).toBe(Object.values(STARTER_PACKAGES).flatMap((item) => item.recipes).length);
   });
 });

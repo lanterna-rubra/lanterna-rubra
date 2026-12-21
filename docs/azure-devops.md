@@ -3,7 +3,8 @@
 Lanterna Rubra reads the repositories of a project of Azure DevOps Services — `dev.azure.com`
 — and, where you say so, opens pull requests there. It does this with two personal access
 tokens that you make: one that reads, and one that writes, which only the role that opens
-pull requests is given.
+pull requests is given. In place of either token it can work as
+[a service principal](#a-service-principal) of Microsoft Entra ID, which is nobody's account.
 
 An installation may have connections at Azure DevOps and at GitHub at once. Everything else in
 these guides — recipes, policies, exemptions, scores, fixes — is the same for both; what
@@ -12,6 +13,7 @@ differs is on this page.
 - [The account](#the-account) · [The two tokens](#the-two-tokens) ·
   [The connection](#the-connection) · [Give them to the server](#give-them-to-the-server)
 - [Letting it open pull requests](#letting-it-open-pull-requests) ·
+  [A service principal](#a-service-principal) ·
   [What is different from GitHub](#what-is-different-from-github) ·
   [What a token reaches](#what-a-token-reaches)
 - [The control repo at Azure DevOps](#the-control-repo-at-azure-devops) ·
@@ -133,6 +135,54 @@ As on GitHub, three things have to hold, and until they do nothing is written
 to and, if not, why: not declared, no token that writes (with the variable's name), a scope
 the token lacks, or a permission the account lacks.
 
+## A service principal
+
+Where the organization is connected to a directory of Microsoft Entra ID, the engine can work
+as an application of that directory instead of as an account with tokens. Nobody signs in as
+it, nothing of it is a person's, and the tokens it is given by the directory last about an
+hour: the server asks for one when it needs one and again before it runs out.
+
+> This is built and tested against a stand-in for the directory and the service. It has not
+> been run against Microsoft Entra ID itself: see [What has been verified](#what-has-been-verified).
+
+1. **In Microsoft Entra ID**: *App registrations → New registration*. A name, a single
+   tenant, no redirect address. Note the **Directory (tenant) ID** and the **Application
+   (client) ID**. Under *Certificates & secrets*, make a **client secret**, or upload a
+   **certificate**. It needs no API permission there: what it may do is decided in Azure
+   DevOps.
+2. **In Azure DevOps**: *Organization settings → Users → Add users*, and look the application
+   up by its name. Give it access level *Basic* and add it to the projects the installation
+   reads — as *Readers* for the one that reads, as *Contributors* for the one that writes.
+   What [The account](#the-account) says of permissions holds for it as it is.
+3. **Give it to the server**, in place of the token it replaces:
+
+| Variable | |
+|---|---|
+| `LR_AZURE_DEVOPS_TENANT_ID` | The directory's id. |
+| `LR_AZURE_DEVOPS_CLIENT_ID` | The application's id. |
+| `LR_AZURE_DEVOPS_CLIENT_SECRET` | Its client secret. Or as a file, `LR_AZURE_DEVOPS_CLIENT_SECRET_FILE`. |
+| `LR_AZURE_DEVOPS_CERTIFICATE_FILE` | In place of a secret: a file that holds the certificate and its private key, both in PEM, the key an RSA key without a passphrase. |
+
+The same four after `LR_AZURE_DEVOPS_WRITE_` are the principal that writes, which only the
+remediator is given. Two applications, one that reads and one that writes, keep what the two
+tokens keep: that what can write is in one process. One kind of credential at a time: a
+token and a principal for the same purpose are refused at start-up, and so is a principal
+with both a secret and a certificate, or with neither. A token for reading and a principal
+for writing, or the other way, is allowed.
+
+In the Helm chart: `azureDevOps.principal.tenantId` and `.clientId` — with
+`azureDevOps.principal.certificate: true` for a certificate — and the Secret holds
+`azure-devops-client-secret` or `azure-devops-certificate` in place of `azure-devops-token`;
+`azureDevOps.writePrincipal` and `azure-devops-write-client-secret` or
+`azure-devops-write-certificate` for the one that writes. In Compose, the six variables are
+lines of `.env`. For a directory of another cloud than the public one, name its sign-in
+address in `LR_AZURE_DEVOPS_LOGIN_URL` (`azureDevOps.loginUrl`).
+
+A worker is then handed the principal's token for the job — one that the service refuses
+within the hour — and not a credential that lasts a year. It still reaches every repository
+the principal does. The secret and the certificate run out too, on the day you chose when
+making them: from then the directory gives no token, and runs fail saying so.
+
 ## What is different from GitHub
 
 The service is not GitHub, and the engine does not pretend it is. A setting the service has
@@ -174,16 +224,17 @@ On GitHub a worker is handed a token made for its job: one repository, read, for
 Azure DevOps has no such token. There, **a worker is handed the token that reads**, as it is,
 for the job, and holds it in memory until the job ends.
 
-| In the hands of | GitHub | Azure DevOps |
-|---|---|---|
-| A worker, during a job | One repository, read, for at most an hour | Every repository the token that reads reaches, for as long as the token lives |
-| The remediator | One repository for each delivery | Every repository the token that writes reaches |
-| The recipe process | Nothing | Nothing |
+| In the hands of | GitHub | Azure DevOps, with tokens | Azure DevOps, with service principals |
+|---|---|---|---|
+| A worker, during a job | One repository, read, for at most an hour | Every repository the token that reads reaches, for as long as the token lives | Every repository the principal that reads reaches, for at most an hour |
+| The remediator | One repository for each delivery | Every repository the token that writes reaches | Every repository the principal that writes reaches; and its secret or certificate |
+| The recipe process | Nothing | Nothing | Nothing |
 
 What a recipe runs with is the same at both: nothing. The difference is in what a worker's
 own process gives away if it is taken over, and what bounds it is how the token is made — the
 least scopes, a short life, and an account that is in the projects the installation reads and
-in no other.
+in no other. A service principal bounds it in time as well: what a worker holds is good for an
+hour, and the secret that makes more of them never leaves the scheduler.
 
 ## The control repo at Azure DevOps
 
@@ -234,5 +285,7 @@ deleted under them, closed by the engine.
 
 Not verified there: a pull request abandoned by another account than the engine's; tokens
 with the least scopes above; the service over its limit; and a project of thousands of
-repositories. Azure DevOps Server, service principals and managed identities are not
-supported.
+repositories. A service principal is shown against a stand-in for Microsoft Entra ID and
+never against the directory itself: that it is given a token, and that the service takes that
+token for the application's, is not verified. Azure DevOps Server and managed identities are
+not supported.

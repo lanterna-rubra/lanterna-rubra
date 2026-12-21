@@ -136,4 +136,7 @@ in the trial, fixed, and tried again.
 - **The service over its limit** (AU8), as said above.
 - **A large project.** Seventeen small repositories say what a request costs, not what
   thousands do to the service's own counting, nor how large an archive it will make.
-- **A service principal**, and an organization connected to a directory.
+- **A service principal.** The organization of the trial is connected to no directory of
+  Microsoft Entra ID, and an organization that is not cannot take one. That the directory
+  gives the application a token, and that the service takes it for the application's, is
+  shown against a stand-in for both and nowhere else.

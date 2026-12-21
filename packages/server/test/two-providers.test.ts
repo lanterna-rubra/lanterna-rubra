@@ -7,14 +7,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
-import { FakeAzureDevOps } from "@lanterna-rubra/provider-azure-devops/fake";
+import { type AzureDevOpsCredential, personalAccessToken } from "@lanterna-rubra/provider-azure-devops";
+import { FakeAzureDevOps, selfSignedCertificate } from "@lanterna-rubra/provider-azure-devops/fake";
 import { FakeGitHub } from "@lanterna-rubra/provider-github/fake";
 import { hasOpenRun } from "@lanterna-rubra/store";
 
 import { readFooter } from "../src/remediation/fixes.ts";
 import { issueToken, Pacer } from "../src/run/broker.ts";
 import { type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
-import { azureDevOpsKit, githubKit, kitsByProvider, rateLimitReporter } from "../src/wiring.ts";
+import { azureDevOpsCredential, azureDevOpsKit, githubKit, kitsByProvider, rateLimitReporter } from "../src/wiring.ts";
 import { createApp } from "./app.ts";
 import { appKeys, until } from "./support.ts";
 import { type Json, license, TOKEN } from "./world.ts";
@@ -52,6 +53,8 @@ async function both(
     workers?: number;
     pacer?: Pacer;
     requestsPerMinute?: number;
+    /** What the scheduler and the remediator ask Azure DevOps with, in place of the two tokens. */
+    credentials?(azure: FakeAzureDevOps): { read: AzureDevOpsCredential; write: AzureDevOpsCredential };
   } = {},
 ) {
   const github = new FakeGitHub({ owner: "acme", appPublicKey: keys.publicKey });
@@ -88,6 +91,10 @@ async function both(
   cleanup.push(() => rm(control, { recursive: true, force: true }));
 
   const credentials = { kind: "app" as const, appId: "7", privateKey: keys.privateKey };
+  const asked = options.credentials?.(azure) ?? {
+    read: personalAccessToken(READ),
+    write: personalAccessToken(options.writeToken ?? WRITE),
+  };
   const budget = options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute };
   let kit: ReturnType<typeof kitsByProvider> | undefined;
   const installation: TestInstallation = await testInstallation({
@@ -95,7 +102,12 @@ async function both(
     kit: (db) => {
       kit = kitsByProvider({
         github: githubKit({ credentials, apiUrl: github.url, onRateLimit: rateLimitReporter(db) }),
-        "azure-devops": azureDevOpsKit({ token: READ, baseUrl: azure.url, onRateLimit: rateLimitReporter(db), ...budget }),
+        "azure-devops": azureDevOpsKit({
+          credential: asked.read,
+          baseUrl: azure.url,
+          onRateLimit: rateLimitReporter(db),
+          ...budget,
+        }),
       });
       return kit;
     },
@@ -105,8 +117,8 @@ async function both(
         github: githubKit({ credentials, apiUrl: github.url }),
         "azure-devops":
           options.writeToken === null
-            ? azureDevOpsKit({ token: READ, baseUrl: azure.url, readOnly: NO_WRITE_TOKEN })
-            : azureDevOpsKit({ token: options.writeToken ?? WRITE, baseUrl: azure.url }),
+            ? azureDevOpsKit({ credential: asked.read, baseUrl: azure.url, readOnly: NO_WRITE_TOKEN })
+            : azureDevOpsKit({ credential: asked.write, baseUrl: azure.url }),
       }),
     broker: { tokenFor: (job) => issueToken(installation.db, kit as ReturnType<typeof kitsByProvider>, job, options.pacer) },
     ...(options.workers === undefined ? {} : { workers: options.workers }),
@@ -287,6 +299,44 @@ describe("an installation with a connection at each provider", () => {
     const later = w.azure.writes.length;
     await w.night();
     expect(w.azure.writes.length).toBe(later);
+  }, 120_000);
+
+  test("with service principals in place of the two tokens: the night is read as one, a fix is written as the other, and each asked for one token", async () => {
+    const tenantId = "11111111-2222-3333-4444-555555555555";
+    const pair = selfSignedCertificate();
+    const w = await both({
+      azure: {
+        // No personal access token is known to the service: whatever is read or written is a principal's doing.
+        tokens: {},
+        principals: {
+          reader: { name: "engine", tenantId, secret: "the-secret-of-the-reader" },
+          writer: { name: "engine", tenantId, certificate: pair.certificate, write: true },
+        },
+      },
+      credentials: (azure) => ({
+        read: azureDevOpsCredential(
+          { kind: "principal", tenantId, clientId: "reader", clientSecret: "the-secret-of-the-reader" },
+          { loginUrl: azure.loginUrl },
+        ),
+        write: azureDevOpsCredential(
+          { kind: "principal", tenantId, clientId: "writer", certificate: pair.withKey },
+          { loginUrl: azure.loginUrl },
+        ),
+      }),
+    });
+    const first = await w.night("full");
+    expect(first.health.repositories).toMatchObject({ planned: 6, evaluated: 6, failed: 0 });
+    expect(first.health.errors).toEqual({});
+    // The workers fetched three repositories with what they were handed: the reader's one token.
+    expect(w.azure.issued.filter((item) => item.clientId === "reader")).toHaveLength(1);
+
+    await until(async () => (await w.connections()).every((connection) => connection.checkedAt !== null));
+    expect((await w.connections())[0]).toMatchObject({ id: "ado", mode: "read-write" });
+    const fixed = await w.fix("ado", "ledger");
+    expect(fixed.state).toBe("open");
+    expect(w.azure.pulls("ledger")).toHaveLength(1);
+    expect(w.azure.writes.every((write) => write.by === "engine")).toBe(true);
+    expect(w.azure.issued.map((item) => item.clientId).sort()).toEqual(["reader", "writer"]);
   }, 120_000);
 
   test("without a token that writes, the Azure DevOps connection is read-only and says which variable is missing; GitHub's is not touched by it", async () => {

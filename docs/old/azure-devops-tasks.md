@@ -439,4 +439,23 @@ what the plan says. The record of the trial is
 - AX8's "closed by another account": the test organization has one account.
 - AX10's "installed once": the chart was rendered and linted with the tokens, not installed.
 - WI6: the UI was not looked at with a connection of this provider.
-- SP, and with it AX13.
+- AX13, the trial of SP5: the test organization is connected to no directory.
+
+**The service principal (SP), as built**
+
+- SP1: `servicePrincipal()` of the provider's package — the client-credentials grant of the
+  directory, with a secret or with a statement signed by a certificate's key (RS256, the
+  certificate named by its SHA-1 thumbprint). A token is kept until five minutes before it
+  runs out; several requests at once wait for one answer; a failure is not kept.
+- SP2: the four variables, and the same after `LR_AZURE_DEVOPS_WRITE_`; `_CERTIFICATE_FILE`
+  holds the certificate and its key in one PEM. A token and a principal for the same purpose
+  are refused, each purpose on its own: a token that reads beside a principal that writes is
+  allowed. `LR_AZURE_DEVOPS_LOGIN_URL` names another cloud's directory, or a stand-in.
+- SP3: `mintToken` hands over the principal's token with the time it runs out. Nothing else
+  in the broker or the worker changed.
+- SP4: the stand-in plays the directory under its own address (`loginUrl`), checks a secret
+  or a signed statement, and refuses a token whose time has passed. The chart has
+  `azureDevOps.principal` and `azureDevOps.writePrincipal`; the Compose files pass a secret,
+  and a certificate there is a file of the installation's own to mount.
+- The command line takes a token alone: `AZURE_DEVOPS_EXT_PAT`. A token of the directory
+  given there is sent as a bearer token.

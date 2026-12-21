@@ -315,8 +315,8 @@ both (§15); what differs is what the provider has.
 | Where | github.com, or a GitHub Enterprise Server named by `apiUrl` | Azure DevOps Services, `dev.azure.com` |
 | A connection covers | An organization, or a personal account | One project of an organization. Another project is another connection. |
 | A repository's `fullName` | `<organization>/<repository>` | `<project>/<repository>`. Neither name can hold a `/`; both may hold spaces. |
-| Credentials | A GitHub App. A token in its place reads and never writes. | Two personal access tokens: one that reads, one that writes. |
-| What a worker is handed | A token minted for the job: one repository, read, at most an hour | The token that reads, as it is: the service has none for one repository (§12.2) |
+| Credentials | A GitHub App. A token in its place reads and never writes. | Two personal access tokens: one that reads, one that writes. Or, in place of either, a service principal of Microsoft Entra ID. |
+| What a worker is handed | A token minted for the job: one repository, read, at most an hour | What the connection is read with, as it is: the service has no token for one repository (§12.2). A personal access token, which lasts as long as it does; or a service principal's token, which lasts at most an hour. |
 | A commit by the engine | Made as the App, and shown as verified | A push by the account the token is of. Not signed. |
 | Custom properties, topics, languages | Read | None: the service has none |
 | A description, an archive, the time of the last push | Read | None: a repository has no description and cannot be archived, and the last push is not reported |
@@ -837,6 +837,9 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 | `LR_GITHUB_API_URL` | any | Overrides the API address of every GitHub connection. |
 | `LR_AZURE_DEVOPS_TOKEN` *(secret)* | `all`, `scheduler`, `remediator` | The personal access token every Azure DevOps connection is read with. |
 | `LR_AZURE_DEVOPS_WRITE_TOKEN` *(secret)* | `all`, `remediator` | The token pull requests are opened with there. Without it such a connection is read-only, and says so. |
+| `LR_AZURE_DEVOPS_TENANT_ID`, `LR_AZURE_DEVOPS_CLIENT_ID`, and `LR_AZURE_DEVOPS_CLIENT_SECRET` *(secret)* or `LR_AZURE_DEVOPS_CERTIFICATE_FILE` *(secret)* | `all`, `scheduler`, `remediator` | In place of `LR_AZURE_DEVOPS_TOKEN`: a service principal of Microsoft Entra ID, with a client secret or a certificate. |
+| The same four after `LR_AZURE_DEVOPS_WRITE_` | `all`, `remediator` | In place of `LR_AZURE_DEVOPS_WRITE_TOKEN`: the principal that writes. |
+| `LR_AZURE_DEVOPS_LOGIN_URL` | `all`, `scheduler`, `remediator` | Where Microsoft Entra ID is, when not `https://login.microsoftonline.com`. |
 | `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | The pace of fetching at Azure DevOps, in requests. Default `600`; `0` turns pacing off. |
 | `LR_API_TOKENS` *(secret)* | `all`, `api` | **Required.** `name:token` pairs; each token at least 16 characters. |
 | `LR_PUBLIC_URL` | `all`, `api` | The address people reach the server at. Required for sign-in through GitHub. |
@@ -2153,11 +2156,22 @@ personal access tokens:
 | The token that reads | `scheduler`; and a `worker` host, in memory, for the job it was handed it for | Whatever the token's scopes and its account's permissions reach, in the organization | As long as the token is valid: a year at most, by the service |
 | The token that writes | `remediator` | The same, with writing | The same |
 
+In place of either token, a **service principal** of Microsoft Entra ID: an application of the
+directory the organization is connected to, with a client secret or a certificate.
+
+| Credential | Held by | Scope | Lifetime |
+|---|---|---|---|
+| The principal's secret, or its certificate and key | `scheduler` for the one that reads, `remediator` for the one that writes | Asks the directory for tokens | Set where it is made |
+| The principal's token | The process that asked for it, in memory; and a `worker` host, in memory, for the job it was handed it for | Whatever the principal's permissions reach, in the organization | About an hour, by the directory. Asked for again when less than five minutes are left. |
+
+A token and a principal for the same purpose, a principal with both a secret and a
+certificate, and one with neither are refused at start-up.
+
 So the two providers differ in what a stolen worker gives away:
 
 | In the hands of | GitHub | Azure DevOps |
 |---|---|---|
-| A worker, during a job | One repository, read, for at most an hour | Every repository the token that reads reaches, until the token is revoked or expires |
+| A worker, during a job | One repository, read, for at most an hour | Every repository the token that reads reaches, until the token is revoked or expires. With a service principal: for at most an hour. |
 | The remediator, for a delivery | One repository: contents and pull requests | Every repository the token that writes reaches |
 | A recipe process | Nothing | Nothing |
 
@@ -2548,10 +2562,12 @@ this version, not a defect.
 - GitHub and Azure DevOps are the providers. Everything measured at scale was measured against
   a stand-in for GitHub's API.
 - Against GitHub Enterprise Server, the API address is configurable and nothing has been tried.
-- Azure DevOps is Azure DevOps Services alone, with personal access tokens alone: no Azure
-  DevOps Server, no service principal, no managed identity. A token there is a person's or a
-  service account's, and expires: from that day the service refuses it, and runs fail saying
-  that the token was not accepted.
+- Azure DevOps is Azure DevOps Services alone, with personal access tokens or service
+  principals: no Azure DevOps Server, no managed identity. A personal access token is a
+  person's or a service account's, and expires: from that day the service refuses it, and runs
+  fail saying that the token was not accepted.
+- A service principal was run against a stand-in for Microsoft Entra ID and for the service,
+  never against either itself.
 - At Azure DevOps a worker is handed the token that reads, not one for its repository (§12.2).
 - Against Azure DevOps itself, the provider has read and written one small project of one
   person's organization. Not tried: a pull request closed by another account, tokens with the

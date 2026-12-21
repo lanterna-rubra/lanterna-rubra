@@ -6,21 +6,42 @@ import { ProviderError, type RateLimit, type ScmProvider } from "@lanterna-rubra
 import {
   AZURE_DEVOPS_TRAITS,
   type AzureDevOpsClient,
+  type AzureDevOpsCredential,
   AzureDevOpsProvider,
   contentClient,
   downloadRepository,
   isAzureDevOpsUrl,
   parseRepositoryReference,
   personalAccessToken,
+  servicePrincipal,
 } from "@lanterna-rubra/provider-azure-devops";
 
 import { providerControlSource } from "./catalog/control.ts";
 import { type ConnectionRef, CONTROL_REQUESTS, type ControlSource, type ProviderKit, type ProviderObserver } from "./deps.ts";
-import type { ServerSettings } from "./settings.ts";
+import type { AzureDevOpsCredentials, ServerSettings } from "./settings.ts";
+
+/**
+ * What requests are authorized with, from what the settings hold. A service principal's token
+ * is kept by what this returns, so one is made for a process and shared by its connections.
+ */
+export function azureDevOpsCredential(
+  credentials: AzureDevOpsCredentials,
+  options: { loginUrl?: string | undefined; fetch?: typeof fetch | undefined } = {},
+): AzureDevOpsCredential {
+  if (credentials.kind === "token") return personalAccessToken(credentials.token);
+  return servicePrincipal({
+    tenantId: credentials.tenantId,
+    clientId: credentials.clientId,
+    ...(credentials.clientSecret === undefined ? {} : { clientSecret: credentials.clientSecret }),
+    ...(credentials.certificate === undefined ? {} : { certificate: credentials.certificate }),
+    ...(options.loginUrl === undefined ? {} : { authority: options.loginUrl }),
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+}
 
 export interface AzureDevOpsKitOptions {
-  /** The token everything is asked with. Absent in a process that is handed one for each job. */
-  token?: string;
+  /** What everything is asked with. Absent in a process that is handed a token for each job. */
+  credential?: AzureDevOpsCredential;
   /**
    * Set where the token is not one that writes: why. Asked whether it can write, the
    * connection then answers with this, whatever the token would turn out to reach.
@@ -61,8 +82,8 @@ export function azureDevOpsKit(options: AzureDevOpsKitOptions): ProviderKit {
     provider(connection) {
       requireAzureDevOps(connection);
       // A process that was told why it does not write can say so without a token to ask with.
-      if (options.token === undefined && options.readOnly === undefined)
-        throw new ProviderError("This process holds no Azure DevOps credentials (LR_AZURE_DEVOPS_TOKEN)");
+      if (options.credential === undefined && options.readOnly === undefined)
+        throw new ProviderError("This process holds no Azure DevOps credentials (LR_AZURE_DEVOPS_TOKEN, or a service principal)");
       if (connection.project === undefined || connection.project === null || connection.project === "")
         throw new ProviderError(
           `Connection "${connection.id}" names no project: a connection to Azure DevOps covers one project of an organization`,
@@ -73,7 +94,7 @@ export function azureDevOpsKit(options: AzureDevOpsKitOptions): ProviderKit {
         const real = new AzureDevOpsProvider({
           organization: connection.organization,
           project: connection.project,
-          credential: options.token === undefined ? NO_TOKEN : personalAccessToken(options.token),
+          credential: options.credential ?? NO_TOKEN,
           ...hooks(connection.id),
         });
         provider = options.readOnly === undefined ? real : readOnly(real, options.readOnly);
@@ -120,7 +141,7 @@ function readOnly(provider: ScmProvider, reason: string): ScmProvider {
   });
 }
 
-type ControlSettings = Pick<ServerSettings, "controlRepo" | "controlRef" | "azureDevOps" | "azureDevOpsUrl">;
+type ControlSettings = Pick<ServerSettings, "controlRepo" | "controlRef" | "azureDevOps" | "azureDevOpsUrl" | "azureDevOpsLoginUrl">;
 
 /** Whether `LR_CONTROL_REPO` names a repository at Azure DevOps: the host of the URL says. */
 export function isAzureDevOpsControlRepo(location: string, settings: Pick<ServerSettings, "azureDevOpsUrl">): boolean {
@@ -136,12 +157,14 @@ export function azureDevOpsControlSource(settings: ControlSettings, fetchImpl?: 
       `LR_CONTROL_REPO: "${location}" is not the URL of a repository (https://dev.azure.com/<organization>/<project>/_git/<repository>)`,
     );
   if (!settings.azureDevOps)
-    throw new Error("LR_CONTROL_REPO names a repository at Azure DevOps, so the token that reads it is required (LR_AZURE_DEVOPS_TOKEN)");
+    throw new Error(
+      "LR_CONTROL_REPO names a repository at Azure DevOps, so what reads it is required (LR_AZURE_DEVOPS_TOKEN, or a service principal)",
+    );
   const [project, name] = reference.fullName.split("/") as [string, string];
   const provider = new AzureDevOpsProvider({
     organization: reference.organization,
     project,
-    credential: personalAccessToken(settings.azureDevOps.token),
+    credential: azureDevOpsCredential(settings.azureDevOps, { loginUrl: settings.azureDevOpsLoginUrl, fetch: fetchImpl }),
     ...(settings.azureDevOpsUrl === undefined ? {} : { baseUrl: settings.azureDevOpsUrl }),
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
     ...(observe

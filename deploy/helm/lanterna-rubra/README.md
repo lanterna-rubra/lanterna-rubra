@@ -22,7 +22,12 @@ helm install lanterna oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra \
 With a connection at Azure DevOps, the Secret holds its two tokens — `azure-devops-token`,
 which the scheduler reads with, and `azure-devops-write-token`, which the remediator alone is
 given — and the chart is told so: `--set azureDevOps.enabled=true --set azureDevOps.write=true`.
-Where every connection is there, `github.appId` and the App's key are left out.
+Where every connection is there, `github.appId` and the App's key are left out. A service
+principal of Microsoft Entra ID takes the place of either token: `azureDevOps.principal.tenantId`
+and `.clientId` with `azure-devops-client-secret` in the Secret — or, with
+`azureDevOps.principal.certificate=true`, `azure-devops-certificate` — and
+`azureDevOps.writePrincipal` with `azure-devops-write-client-secret` or
+`azure-devops-write-certificate` for the remediator.
 
 Metrics for Prometheus and traces for an OpenTelemetry collector are off until asked for:
 `--set metrics.enabled=true` — and `metrics.serviceMonitor.enabled=true` where the Prometheus

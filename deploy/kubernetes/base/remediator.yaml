@@ -69,6 +69,14 @@ spec:
             - name: LR_AZURE_DEVOPS_WRITE_TOKEN
               valueFrom:
                 secretKeyRef: { name: lanterna-rubra, key: azure-devops-write-token, optional: true }
+            # Or, in place of that token, the service principal that writes (docs/azure-devops.md):
+            # - name: LR_AZURE_DEVOPS_WRITE_TENANT_ID
+            #   value: "<the directory's id>"
+            # - name: LR_AZURE_DEVOPS_WRITE_CLIENT_ID
+            #   value: "<the application's id>"
+            # - name: LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET
+            #   valueFrom:
+            #     secretKeyRef: { name: lanterna-rubra, key: azure-devops-write-client-secret }
             # Metrics and traces, where the ConfigMap switches them on (docs/operations.md).
             - name: LR_METRICS_PORT
               valueFrom:

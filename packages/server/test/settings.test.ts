@@ -257,6 +257,84 @@ describe("start-up settings", () => {
     }
   });
 
+  test("Azure DevOps: a service principal in place of a token — its directory, its id, and a secret or a certificate", () => {
+    const base = { LR_DATABASE_URL: DB };
+    const scheduler = { ...base, LR_CONTROL_REPO: "/control", LR_INTERNAL_TOKEN: TOKEN };
+    const directory = mkdtempSync(join(tmpdir(), "lr-settings-"));
+    writeFileSync(join(directory, "certificate.pem"), "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");
+    const principal = { LR_AZURE_DEVOPS_TENANT_ID: "tenant", LR_AZURE_DEVOPS_CLIENT_ID: "client" };
+
+    const reads = readSettings("scheduler", { ...scheduler, ...principal, LR_AZURE_DEVOPS_CLIENT_SECRET: "s3cret" });
+    expect(reads.azureDevOps).toEqual({ kind: "principal", tenantId: "tenant", clientId: "client", clientSecret: "s3cret" });
+    expect(reads.azureDevOpsLoginUrl).toBeUndefined();
+    expect(readSettings("scheduler", { ...scheduler, LR_AZURE_DEVOPS_LOGIN_URL: "https://login.example/" }).azureDevOpsLoginUrl).toBe(
+      "https://login.example",
+    );
+
+    // A certificate is a file, with its key; the remediator's principal is another, under its own names.
+    const writes = readSettings("remediator", {
+      ...base,
+      LR_AZURE_DEVOPS_WRITE_TENANT_ID: "tenant",
+      LR_AZURE_DEVOPS_WRITE_CLIENT_ID: "writer",
+      LR_AZURE_DEVOPS_WRITE_CERTIFICATE_FILE: join(directory, "certificate.pem"),
+    });
+    expect(writes.azureDevOpsWrite).toEqual({
+      kind: "principal",
+      tenantId: "tenant",
+      clientId: "writer",
+      certificate: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----",
+    });
+
+    // One kind of credential at a time, and all of a principal.
+    expect(
+      problems("scheduler", { ...scheduler, ...principal, LR_AZURE_DEVOPS_CLIENT_SECRET: "s3cret", LR_AZURE_DEVOPS_TOKEN: "pat" }),
+    ).toEqual([
+      "LR_AZURE_DEVOPS_TOKEN and a service principal (LR_AZURE_DEVOPS_TENANT_ID, LR_AZURE_DEVOPS_CLIENT_ID) are both given: one kind of credential at a time.",
+    ]);
+    expect(problems("scheduler", { ...scheduler, LR_AZURE_DEVOPS_CLIENT_SECRET: "s3cret" })).toEqual([
+      "LR_AZURE_DEVOPS_TENANT_ID: required for a service principal. The directory (tenant) it is of.",
+      "LR_AZURE_DEVOPS_CLIENT_ID: required for a service principal. Its application (client) id.",
+    ]);
+    expect(problems("scheduler", { ...scheduler, ...principal })).toEqual([
+      "A service principal signs in with LR_AZURE_DEVOPS_CLIENT_SECRET or with LR_AZURE_DEVOPS_CERTIFICATE_FILE: one of them is required.",
+    ]);
+    expect(
+      problems("scheduler", {
+        ...scheduler,
+        ...principal,
+        LR_AZURE_DEVOPS_CLIENT_SECRET: "s3cret",
+        LR_AZURE_DEVOPS_CERTIFICATE_FILE: join(directory, "certificate.pem"),
+      }),
+    ).toEqual([
+      "A service principal signs in with LR_AZURE_DEVOPS_CLIENT_SECRET or with LR_AZURE_DEVOPS_CERTIFICATE_FILE: one of them, not both.",
+    ]);
+    // A principal that is not whole is one mistake for a remediator, not two.
+    expect(
+      problems("remediator", { ...base, LR_AZURE_DEVOPS_WRITE_TENANT_ID: "tenant", LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET: "s3cret" }),
+    ).toEqual(["LR_AZURE_DEVOPS_WRITE_CLIENT_ID: required for a service principal. Its application (client) id."]);
+
+    // The roles are as for a token: only the remediator holds the one that writes, a worker and the API none.
+    const writer = {
+      LR_AZURE_DEVOPS_WRITE_TENANT_ID: "tenant",
+      LR_AZURE_DEVOPS_WRITE_CLIENT_ID: "writer",
+      LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET: "s3cret",
+    };
+    expect(problems("scheduler", { ...scheduler, ...writer })).toEqual([
+      "The scheduler role must not be given the service principal that writes to Azure DevOps (LR_AZURE_DEVOPS_WRITE_*): only the remediator writes.",
+    ]);
+    expect(
+      problems("worker", {
+        ...base,
+        LR_BROKER_URL: "http://scheduler:8080",
+        LR_INTERNAL_TOKEN: TOKEN,
+        ...principal,
+        LR_AZURE_DEVOPS_CLIENT_SECRET: "s3cret",
+      }),
+    ).toEqual([
+      "A worker must not be given provider credentials (LR_AZURE_DEVOPS_TENANT_ID, LR_AZURE_DEVOPS_CLIENT_ID): it gets a token per job from the scheduler.",
+    ]);
+  });
+
   test("Azure DevOps: a token that reads for the scheduler, one that writes for the remediator, and neither for anybody else", () => {
     const base = { LR_DATABASE_URL: DB };
     const scheduler = { ...base, LR_CONTROL_REPO: "/control", LR_INTERNAL_TOKEN: TOKEN };
@@ -265,7 +343,7 @@ describe("start-up settings", () => {
     writeFileSync(join(directory, "write"), "write-token\n");
 
     const reads = readSettings("scheduler", { ...scheduler, LR_AZURE_DEVOPS_TOKEN_FILE: join(directory, "read") });
-    expect(reads.azureDevOps).toEqual({ token: "read-token" });
+    expect(reads.azureDevOps).toEqual({ kind: "token", token: "read-token" });
     expect(reads.azureDevOpsWrite).toBeUndefined();
     expect(reads.azureDevOpsRequestsPerMinute).toBe(600);
     expect(reads.azureDevOpsUrl).toBeUndefined();
@@ -273,7 +351,7 @@ describe("start-up settings", () => {
 
     // The token that writes is enough for a remediator that writes to Azure DevOps alone.
     const writes = readSettings("remediator", { ...base, LR_AZURE_DEVOPS_WRITE_TOKEN_FILE: join(directory, "write") });
-    expect(writes.azureDevOpsWrite).toEqual({ token: "write-token" });
+    expect(writes.azureDevOpsWrite).toEqual({ kind: "token", token: "write-token" });
     expect(writes.azureDevOps).toBeUndefined();
     // The token that reads is not one that writes.
     expect(problems("remediator", { ...base, LR_AZURE_DEVOPS_TOKEN: "read-token" }).join(" ")).toContain("LR_AZURE_DEVOPS_WRITE_TOKEN");
@@ -285,7 +363,10 @@ describe("start-up settings", () => {
       LR_AZURE_DEVOPS_TOKEN: "read-token",
       LR_AZURE_DEVOPS_WRITE_TOKEN: "write-token",
     });
-    expect([all.azureDevOps?.token, all.azureDevOpsWrite?.token]).toEqual(["read-token", "write-token"]);
+    expect([all.azureDevOps, all.azureDevOpsWrite]).toEqual([
+      { kind: "token", token: "read-token" },
+      { kind: "token", token: "write-token" },
+    ]);
 
     // No other role may hold the one that writes, and neither a worker nor the API holds any.
     for (const role of ["scheduler", "worker", "api"] as const) {

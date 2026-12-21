@@ -8,13 +8,13 @@ import { type Db, reportRateLimit } from "@lanterna-rubra/store";
 
 import { directoryControlSource } from "./catalog/control.ts";
 import { type ConnectionRef, type ControlSource, type ProviderKit, type ProviderObserver } from "./deps.ts";
-import type { ServerSettings } from "./settings.ts";
+import type { AzureDevOpsCredentials, ServerSettings } from "./settings.ts";
 import { statusClass, type Telemetry } from "./telemetry/index.ts";
-import { azureDevOpsControlSource, azureDevOpsKit, isAzureDevOpsControlRepo } from "./wiring-azure-devops.ts";
+import { azureDevOpsControlSource, azureDevOpsCredential, azureDevOpsKit, isAzureDevOpsControlRepo } from "./wiring-azure-devops.ts";
 import { githubControlSource, githubKit, githubSignInProviders } from "./wiring-github.ts";
 
 export { CONTROL_REQUESTS, type ProviderObserver } from "./deps.ts";
-export { azureDevOpsKit, type AzureDevOpsKitOptions } from "./wiring-azure-devops.ts";
+export { azureDevOpsCredential, azureDevOpsKit, type AzureDevOpsKitOptions } from "./wiring-azure-devops.ts";
 export { githubKit, type GitHubKitOptions } from "./wiring-github.ts";
 
 /**
@@ -105,6 +105,9 @@ export interface KitsOptions {
  * process that is given none — a worker, which is handed a token for each job — has the same
  * kit without them, and can fetch content and nothing else.
  */
+const azureCredential = (credentials: AzureDevOpsCredentials, settings: ServerSettings, options: KitsOptions) =>
+  azureDevOpsCredential(credentials, { loginUrl: settings.azureDevOpsLoginUrl, fetch: options.fetch });
+
 export function readKit(settings: ServerSettings, withCredentials: boolean, options: KitsOptions = {}): ProviderKit {
   return kitsByProvider({
     github: githubKit({
@@ -113,7 +116,7 @@ export function readKit(settings: ServerSettings, withCredentials: boolean, opti
       ...options,
     }),
     "azure-devops": azureDevOpsKit({
-      ...(withCredentials && settings.azureDevOps ? { token: settings.azureDevOps.token } : {}),
+      ...(withCredentials && settings.azureDevOps ? { credential: azureCredential(settings.azureDevOps, settings, options) } : {}),
       ...(settings.azureDevOpsUrl === undefined ? {} : { baseUrl: settings.azureDevOpsUrl }),
       requestsPerMinute: settings.azureDevOpsRequestsPerMinute,
       ...options,
@@ -128,7 +131,7 @@ export function readKit(settings: ServerSettings, withCredentials: boolean, opti
  */
 export function writeKit(settings: ServerSettings, options: KitsOptions = {}): ProviderKit {
   const github = settings.githubWrite ?? settings.github;
-  const token = settings.azureDevOpsWrite?.token ?? settings.azureDevOps?.token;
+  const azure = settings.azureDevOpsWrite ?? settings.azureDevOps;
   return kitsByProvider({
     github: githubKit({
       ...(github ? { credentials: github } : {}),
@@ -136,7 +139,7 @@ export function writeKit(settings: ServerSettings, options: KitsOptions = {}): P
       ...options,
     }),
     "azure-devops": azureDevOpsKit({
-      ...(token === undefined ? {} : { token }),
+      ...(azure === undefined ? {} : { credential: azureCredential(azure, settings, options) }),
       ...(settings.azureDevOpsWrite === undefined
         ? { readOnly: "The remediator was given no token that writes to Azure DevOps (LR_AZURE_DEVOPS_WRITE_TOKEN)." }
         : {}),

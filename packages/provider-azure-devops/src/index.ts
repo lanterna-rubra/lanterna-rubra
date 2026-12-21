@@ -29,5 +29,12 @@ export {
   treeModes,
 } from "./provider.ts";
 export { repositoryPath, splitFullName } from "./names.ts";
+export {
+  AZURE_DEVOPS_RESOURCE,
+  clientAssertion,
+  type ServicePrincipalCredential,
+  type ServicePrincipalOptions,
+  servicePrincipal,
+} from "./principal.ts";
 export { AzureDevOpsWriter, pullOf, pullRequestsOf, selfOf, writeAccessOf } from "./writer.ts";
 export { type EntryModes, type ExtractZipOptions, extractZip } from "./zip.ts";

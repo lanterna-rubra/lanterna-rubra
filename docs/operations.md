@@ -195,6 +195,7 @@ address and the version. The chart runs the image of its own version unless `ima
 | `controlRepo.url`, `controlRepo.ref` | The control repo, and the branch, tag or commit to follow. |
 | `github.appId`, `github.installationId`, `github.apiUrl` | The GitHub App. |
 | `github.write.appId` | An App of its own for the remediator; its key is `github-write-private-key` in the Secret. |
+| `azureDevOps.principal.*`, `azureDevOps.writePrincipal.*`, `azureDevOps.loginUrl` | [A service principal](azure-devops.md#a-service-principal) in place of either token: its directory, its application id, and whether it signs in with a certificate. |
 | `azureDevOps.enabled`, `azureDevOps.write`, `azureDevOps.requestsPerMinute` | A connection at [Azure DevOps](azure-devops.md): the scheduler is given `azure-devops-token` of the Secret, and with `write` the remediator is given `azure-devops-write-token`. With `enabled`, `github.appId` is no longer required. |
 | `existingSecret` | The Secret above. Without it, the chart makes one from `secrets.*` — which puts the secrets in the values, and in what Helm stores of a release. |
 | `publicUrl`, `signIn.github.clientId`, `signIn.users`, `signIn.organizationMembers` | [Sign-in](sign-in.md) through GitHub, and who may. |

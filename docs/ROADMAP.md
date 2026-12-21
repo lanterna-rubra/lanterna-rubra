@@ -149,7 +149,7 @@ the product and a first stable version.
 | Item | Status | What it is |
 |---|---|---|
 | **Azure DevOps, what was not tried** | Owed | The provider has read and written one small project of one person's organization. Not tried: a pull request abandoned by another account than the engine's; tokens with the least scopes the guide names; the service over its limit, which is answered and was never seen; a project of thousands of repositories, and how large an archive the service makes; the chart installed with its tokens. |
-| **A service principal at Azure DevOps** | Planned | A principal of Microsoft Entra ID in place of the personal access tokens: nobody's own, and its tokens last an hour — which is then what a worker is handed. |
+| **A service principal at Azure DevOps, tried** | Owed | A principal of Microsoft Entra ID in place of the personal access tokens is built, and was run against a stand-in for the directory alone. Owed: a run against an organization that is connected to a directory, reading as one principal and writing as another. |
 | **The time of the last push at Azure DevOps** | Considered | The service does not give it with a repository. It can be had from the list of pushes, at a request more for each repository every night. |
 | **Azure DevOps Server; a managed identity; workload identity federation** | Considered | The server product at an address of the installation's; and credentials that are nobody's and are not kept: the identity of the machine the server runs on, or of its workload in a cluster. |
 | **A recipe that answers which provider a repository is at** | Considered | A recipe others depend on, so that what differs by provider is decided in one place. `ctx.repo.provider` says it to a recipe written in code today. |

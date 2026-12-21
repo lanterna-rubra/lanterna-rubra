@@ -161,6 +161,52 @@ capabilities: { drop: [ALL] }
 {{- end }}
 {{- end }}
 
+{{/*
+The service principal Azure DevOps is asked as, where one is named in place of a token: the one
+that reads, or with "write" the remediator's.
+*/}}
+{{- define "lanterna-rubra.azurePrincipal" -}}
+{{- $principal := (ternary .root.Values.azureDevOps.writePrincipal .root.Values.azureDevOps.principal .write) | default dict }}
+{{- if $principal.clientId }}
+{{- $where := ternary "azureDevOps.writePrincipal" "azureDevOps.principal" .write }}
+{{- $tenant := required (printf "%s.tenantId is required with %s.clientId: the directory the principal is of" $where $where) $principal.tenantId }}
+{{- toJson (dict "tenantId" $tenant "clientId" $principal.clientId "certificate" (eq (toString $principal.certificate) "true")) }}
+{{- end }}
+{{- end }}
+
+{{/* The key of the Secret that holds what Azure DevOps is asked with: a token, or a principal's secret or certificate. */}}
+{{- define "lanterna-rubra.azureKey" -}}
+{{- $principal := include "lanterna-rubra.azurePrincipal" . }}
+{{- $what := "token" }}
+{{- if $principal }}
+{{- $what = ternary "certificate" "client-secret" (fromJson $principal).certificate }}
+{{- end }}
+{{- printf "azure-devops-%s%s" (ternary "write-" "" .write) $what }}
+{{- end }}
+
+{{/* What a role is told of Azure DevOps' credentials: where the file is, and for a principal who it is. */}}
+{{- define "lanterna-rubra.env.azureDevOps" -}}
+{{- $prefix := ternary "LR_AZURE_DEVOPS_WRITE" "LR_AZURE_DEVOPS" .write }}
+{{- $file := printf "/run/secrets/lanterna-rubra/%s" (include "lanterna-rubra.azureKey" .) }}
+{{- $principal := include "lanterna-rubra.azurePrincipal" . }}
+{{- if $principal }}
+{{- $who := fromJson $principal }}
+- name: {{ $prefix }}_TENANT_ID
+  value: {{ $who.tenantId | quote }}
+- name: {{ $prefix }}_CLIENT_ID
+  value: {{ $who.clientId | quote }}
+- name: {{ $prefix }}_{{ ternary "CERTIFICATE" "CLIENT_SECRET" $who.certificate }}_FILE
+  value: {{ $file }}
+{{- with .root.Values.azureDevOps.loginUrl }}
+- name: LR_AZURE_DEVOPS_LOGIN_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- else }}
+- name: {{ $prefix }}_TOKEN_FILE
+  value: {{ $file }}
+{{- end }}
+{{- end }}
+
 {{/* The files of the Secret a role mounts: the scheduler's, and with "write" the remediator's. */}}
 {{- define "lanterna-rubra.keys" -}}
 {{- $keys := list }}
@@ -172,10 +218,10 @@ capabilities: { drop: [ALL] }
 {{- $keys = append $keys "github-write-private-key" }}
 {{- end }}
 {{- if and .root.Values.azureDevOps.enabled .root.Values.azureDevOps.write }}
-{{- $keys = append $keys "azure-devops-write-token" }}
+{{- $keys = append $keys (include "lanterna-rubra.azureKey" (dict "root" .root "write" true)) }}
 {{- end }}
 {{- else if .root.Values.azureDevOps.enabled }}
-{{- $keys = append $keys "azure-devops-token" }}
+{{- $keys = append $keys (include "lanterna-rubra.azureKey" (dict "root" .root "write" false)) }}
 {{- end }}
 {{- toJson $keys }}
 {{- end }}
@@ -196,8 +242,7 @@ capabilities: { drop: [ALL] }
   value: {{ . | quote }}
 {{- end }}
 {{- if .Values.azureDevOps.enabled }}
-- name: LR_AZURE_DEVOPS_TOKEN_FILE
-  value: /run/secrets/lanterna-rubra/azure-devops-token
+{{ include "lanterna-rubra.env.azureDevOps" (dict "root" . "write" false) }}
 {{- with .Values.azureDevOps.requestsPerMinute }}
 - name: LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE
   value: {{ . | quote }}
@@ -233,8 +278,7 @@ capabilities: { drop: [ALL] }
   value: /run/secrets/lanterna-rubra/github-write-private-key
 {{- end }}
 {{- if and .Values.azureDevOps.enabled .Values.azureDevOps.write }}
-- name: LR_AZURE_DEVOPS_WRITE_TOKEN_FILE
-  value: /run/secrets/lanterna-rubra/azure-devops-write-token
+{{ include "lanterna-rubra.env.azureDevOps" (dict "root" . "write" true) }}
 {{- end }}
 {{- with .Values.remediator.writeRequestsPerMinute }}
 - name: LR_WRITE_REQUESTS_PER_MINUTE

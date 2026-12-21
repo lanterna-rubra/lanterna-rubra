@@ -27,6 +27,15 @@ value — the way container platforms mount secrets.
 | `LR_GITHUB_API_URL` | any | Overrides the GitHub API address for every connection. For testing against a stand-in; a GitHub Enterprise Server is named per connection in `lanterna-rubra.yml`. |
 | `LR_AZURE_DEVOPS_TOKEN` *(secret)* | `all`, `scheduler`, `remediator` | The personal access token Azure DevOps is read with: inventory, policies, teams and content, for every connection of that provider. A worker is handed it for the job it holds. |
 | `LR_AZURE_DEVOPS_WRITE_TOKEN` *(secret)* | `all`, `remediator` | The personal access token that writes to Azure DevOps: branches and pull requests. Without it a connection there is read-only, whatever it declares. No other role may be given it. |
+| `LR_AZURE_DEVOPS_TENANT_ID` | `all`, `scheduler`, `remediator` | In place of `LR_AZURE_DEVOPS_TOKEN`, a service principal of Microsoft Entra ID: the directory (tenant) it is of. See [Azure DevOps](azure-devops.md#a-service-principal). One kind of credential at a time. |
+| `LR_AZURE_DEVOPS_CLIENT_ID` | `all`, `scheduler`, `remediator` | The principal's application (client) id. |
+| `LR_AZURE_DEVOPS_CLIENT_SECRET` *(secret)* | `all`, `scheduler`, `remediator` | The principal's client secret. This, or a certificate. |
+| `LR_AZURE_DEVOPS_CERTIFICATE` *(secret)* | `all`, `scheduler`, `remediator` | In place of a secret: the principal's certificate and its private key, in PEM. Given as a file, `LR_AZURE_DEVOPS_CERTIFICATE_FILE`. |
+| `LR_AZURE_DEVOPS_WRITE_TENANT_ID` | `all`, `remediator` | In place of `LR_AZURE_DEVOPS_WRITE_TOKEN`, the service principal that writes: its directory. No other role may be given it. |
+| `LR_AZURE_DEVOPS_WRITE_CLIENT_ID` | `all`, `remediator` | Its application (client) id. |
+| `LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET` *(secret)* | `all`, `remediator` | Its client secret. This, or a certificate. |
+| `LR_AZURE_DEVOPS_WRITE_CERTIFICATE` *(secret)* | `all`, `remediator` | Its certificate and private key, in PEM. Given as a file, `LR_AZURE_DEVOPS_WRITE_CERTIFICATE_FILE`. |
+| `LR_AZURE_DEVOPS_LOGIN_URL` | `all`, `scheduler`, `remediator` | Where Microsoft Entra ID is, in place of `https://login.microsoftonline.com`: for a directory of another cloud. |
 | `LR_AZURE_DEVOPS_URL` | any | Where Azure DevOps is, in place of `https://dev.azure.com`. For testing against a stand-in. |
 | `LR_API_TOKENS` *(secret)* | `all`, `api` | **Required.** The tokens the API accepts: `name:token`, separated by commas or line breaks. Each token has at least 16 characters. The name appears in the audit log. |
 | `LR_PUBLIC_URL` | `all`, `api` | The address people reach the server at, without a path: `https://lanterna.example.com`. **Required** for sign-in through GitHub. Behind a proxy it is also what tells the server which origin its own pages have. |

@@ -3,12 +3,15 @@
  * and one project of it, served over HTTP as the service serves them. It keeps repositories
  * with commits, refs and pull requests in memory, and records what was written.
  */
+import { createHash, createVerify, X509Certificate } from "node:crypto";
+
 import { gitBlobSha } from "@lanterna-rubra/core";
 
 import { POLICY_TYPES, type PolicyConfiguration } from "../inventory.ts";
 import { zip, type ZipEntry } from "./zip.ts";
 
 export { type ZipEntry, zip } from "./zip.ts";
+export { type SelfSignedCertificate, selfSignedCertificate } from "./certificate.ts";
 
 export type FakeFiles = Record<string, string | Uint8Array>;
 type Mode = "100644" | "100755" | "120000" | "160000";
@@ -96,12 +99,30 @@ export interface FakeToken {
   permissions?: number;
 }
 
+/** A service principal: how it proves who it is, and what its tokens may do. */
+export interface FakePrincipal extends FakeToken {
+  tenantId: string;
+  /** Its client secret. */
+  secret?: string;
+  /** Its certificate, as PEM: what the directory holds, the public half. */
+  certificate?: string;
+}
+
+/** Azure DevOps, as the directory knows it. */
+const RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798";
+/** Where the stand-in plays the directory, under its own address. */
+const LOGIN = "_login";
+
 export interface FakeAzureDevOpsOptions {
   organization?: string;
   project?: string;
   visibility?: "private" | "public";
   /** Tokens the service knows, by their value. */
   tokens?: Record<string, FakeToken>;
+  /** Service principals of the directory the organization is connected to, by client id. */
+  principals?: Record<string, FakePrincipal>;
+  /** How long a principal's token lasts, in seconds. The real one: about an hour. */
+  tokenSeconds?: number;
   /** Requests per window before the fake refuses, and the window. The real one counts in its own units over five minutes. */
   rateLimit?: { limit: number; windowMs: number };
   /** How often the first question about a new pull request is answered "not worked out yet". */
@@ -174,6 +195,8 @@ export class FakeAzureDevOps {
   /** The project's other teams, by name. */
   teams: Record<string, string[]> = {};
   readonly tokens = new Map<string, FakeToken>();
+  /** The tokens of principals that were given out: when each runs out. */
+  readonly issued: Array<{ clientId: string; token: string; expiresAt: number }> = [];
   mergeChecks: number;
   private readonly repositories = new Map<string, Repository>();
   private readonly pullRequests: FakePull[] = [];
@@ -200,6 +223,16 @@ export class FakeAzureDevOps {
   async stop(): Promise<void> {
     await this.server?.stop(true);
     this.server = undefined;
+  }
+
+  /** Where the directory is: what a service principal is given in place of `https://login.microsoftonline.com`. */
+  get loginUrl(): string {
+    return `${this.url}/${LOGIN}`;
+  }
+
+  /** The tokens of a principal stop being accepted now, as if their hour had passed. */
+  expireTokens(): void {
+    for (const item of this.issued) item.expiresAt = 0;
   }
 
   /** Where the service is: what a provider is given in place of `https://dev.azure.com`. */
@@ -503,6 +536,8 @@ export class FakeAzureDevOps {
     else if (header.startsWith("Bearer ")) token = header.slice(7);
     const owner = token === undefined ? undefined : this.tokens.get(token);
     if (token === undefined || !owner) throw new Refused(401, "The token was not accepted.", "UnauthorizedRequestException");
+    const issued = this.issued.find((item) => item.token === token);
+    if (issued && issued.expiresAt <= Date.now()) throw new Refused(401, "The token has run out.", "UnauthorizedRequestException");
     return { token, owner };
   }
 
@@ -539,12 +574,67 @@ export class FakeAzureDevOps {
     }
   }
 
+  /** The directory's token endpoint, for a principal that signs in with a secret or a certificate. */
+  private async login(request: Request, url: URL, tenant: string): Promise<Response> {
+    const refuse = (status: number, error: string, description: string) =>
+      this.json({ error, error_description: `${description}\r\nTrace ID: 00000000-0000-0000-0000-000000000000` }, status);
+    if (request.method !== "POST") return refuse(405, "invalid_request", "AADSTS900561: The endpoint only accepts POST requests.");
+    const form = new URLSearchParams(await request.text());
+    const clientId = form.get("client_id") ?? "";
+    const principals = this.options.principals ?? {};
+    const principal = Object.hasOwn(principals, clientId) ? principals[clientId] : undefined;
+    if (form.get("grant_type") !== "client_credentials")
+      return refuse(400, "unsupported_grant_type", "AADSTS70003: The app requested an unsupported grant type.");
+    if (!principal || principal.tenantId !== tenant)
+      return refuse(400, "unauthorized_client", `AADSTS700016: Application with identifier '${clientId}' was not found in the directory.`);
+    if (form.get("scope") !== `${RESOURCE}/.default`)
+      return refuse(400, "invalid_scope", "AADSTS70011: The provided request must include a 'scope' input parameter.");
+    const secret = form.get("client_secret");
+    const assertion = form.get("client_assertion");
+    if (secret !== null) {
+      if (principal.secret === undefined || secret !== principal.secret)
+        return refuse(401, "invalid_client", "AADSTS7000215: Invalid client secret provided.");
+    } else if (assertion !== null) {
+      const [header, claims, signature] = assertion.split(".");
+      const read = <T>(part: string | undefined): T => JSON.parse(Buffer.from(part ?? "", "base64url").toString("utf8")) as T;
+      let good: boolean;
+      try {
+        const said = read<{ aud?: string; iss?: string; sub?: string; exp?: number; nbf?: number }>(claims);
+        const how = read<{ alg?: string; x5t?: string }>(header);
+        const certificate = new X509Certificate(principal.certificate ?? "");
+        good =
+          form.get("client_assertion_type") === "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" &&
+          how.alg === "RS256" &&
+          how.x5t === createHash("sha1").update(certificate.raw).digest().toString("base64url") &&
+          said.iss === clientId &&
+          said.sub === clientId &&
+          said.aud === `${url.origin}${url.pathname}` &&
+          (said.exp ?? 0) * 1000 > Date.now() &&
+          (said.nbf ?? 0) * 1000 <= Date.now() &&
+          createVerify("RSA-SHA256")
+            .update(`${header}.${claims}`)
+            .verify(certificate.publicKey, Buffer.from(signature ?? "", "base64url"));
+      } catch {
+        good = false;
+      }
+      if (!good) return refuse(401, "invalid_client", "AADSTS700027: Client assertion failed signature validation.");
+    } else return refuse(401, "invalid_client", "AADSTS7000216: 'client_assertion' or 'client_secret' is required.");
+
+    const seconds = this.options.tokenSeconds ?? 3599;
+    // Three parts with dots between, as a token of the directory has: what a client tells it from a personal access token by.
+    const token = `${Buffer.from('{"typ":"JWT"}').toString("base64url")}.${Buffer.from(JSON.stringify({ appid: clientId, n: this.counter++ })).toString("base64url")}.fake`;
+    this.tokens.set(token, principal);
+    this.issued.push({ clientId, token, expiresAt: Date.now() + seconds * 1000 });
+    return this.json({ token_type: "Bearer", expires_in: seconds, ext_expires_in: seconds, access_token: token });
+  }
+
   private async route(request: Request, url: URL): Promise<Response> {
-    const caller = this.caller(request);
     const parts = url.pathname
       .split("/")
       .filter((part) => part !== "")
       .map((part) => decodeURIComponent(part));
+    if (parts[0] === LOGIN && parts.slice(2).join("/") === "oauth2/v2.0/token") return this.login(request, url, parts[1] ?? "");
+    const caller = this.caller(request);
     const query = url.searchParams;
     const method = request.method;
     if (parts.shift()?.toLowerCase() !== this.organization.toLowerCase()) throw new Refused(404, "The organization was not found.");

@@ -396,6 +396,47 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
       expect.arrayContaining(["azure-devops-token", "azure-devops-write-token", "github-private-key"]),
     );
 
+    // Service principals in place of the tokens: one that signs in with a secret, one with a certificate.
+    const principals = render(
+      "full",
+      ...ado,
+      "azureDevOps.principal.tenantId=tenant",
+      "azureDevOps.principal.clientId=reader",
+      "azureDevOps.writePrincipal.tenantId=tenant",
+      "azureDevOps.writePrincipal.clientId=writer",
+      "azureDevOps.writePrincipal.certificate=true",
+      "azureDevOps.loginUrl=https://login.example",
+      "secrets.azureDevOpsClientSecret=not-a-secret",
+      "secrets.azureDevOpsWriteCertificate=not-a-certificate",
+    );
+    const held = (name: string) => secretKeysOf(principals, name).filter((key) => key.startsWith("azure-devops"));
+    expect(held("scheduler")).toEqual(["azure-devops-client-secret"]);
+    expect(held("remediator")).toEqual(["azure-devops-write-certificate"]);
+    expect([...held("worker"), ...held("api")]).toEqual([]);
+    const told = (name: string) =>
+      Object.fromEntries(
+        ((role(principals, name).env ?? []) as Array<{ name: string; value?: string }>)
+          .filter((one) => one.name.startsWith("LR_AZURE_DEVOPS") && !one.name.endsWith("REQUESTS_PER_MINUTE"))
+          .map((one) => [one.name, one.value]),
+      );
+    expect(told("scheduler")).toEqual({
+      LR_AZURE_DEVOPS_TENANT_ID: "tenant",
+      LR_AZURE_DEVOPS_CLIENT_ID: "reader",
+      LR_AZURE_DEVOPS_CLIENT_SECRET_FILE: "/run/secrets/lanterna-rubra/azure-devops-client-secret",
+      LR_AZURE_DEVOPS_LOGIN_URL: "https://login.example",
+    });
+    expect(told("remediator")).toEqual({
+      LR_AZURE_DEVOPS_WRITE_TENANT_ID: "tenant",
+      LR_AZURE_DEVOPS_WRITE_CLIENT_ID: "writer",
+      LR_AZURE_DEVOPS_WRITE_CERTIFICATE_FILE: "/run/secrets/lanterna-rubra/azure-devops-write-certificate",
+      LR_AZURE_DEVOPS_LOGIN_URL: "https://login.example",
+    });
+    expect([...Object.keys(told("worker")), ...Object.keys(told("api"))]).toEqual([]);
+    const kept = Object.keys(named(principals, "Secret", "lr-lanterna-rubra").stringData ?? {}).filter((key) =>
+      key.startsWith("azure-devops"),
+    );
+    expect(kept.sort()).toEqual(["azure-devops-client-secret", "azure-devops-write-certificate"]);
+
     // Read only: nothing anywhere holds a token that writes there.
     const reads = render("full", "azureDevOps.enabled=true", "secrets.azureDevOpsToken=not-a-token");
     for (const name of ["scheduler", "worker", "remediator", "api"])
@@ -521,6 +562,12 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
     expect(refused(...azure)).toContain("secrets.azureDevOpsToken is required with azureDevOps.enabled");
     expect(refused(...azure, "--set", "secrets.azureDevOpsToken=x", "--set", "azureDevOps.write=true")).toContain(
       "secrets.azureDevOpsWriteToken is required with azureDevOps.write",
+    );
+    expect(refused(...azure, "--set", "azureDevOps.principal.clientId=reader")).toContain(
+      "azureDevOps.principal.tenantId is required with azureDevOps.principal.clientId",
+    );
+    expect(refused(...azure, "--set", "azureDevOps.principal.clientId=reader", "--set", "azureDevOps.principal.tenantId=tenant")).toContain(
+      "secrets.azureDevOpsClientSecret is required with azureDevOps.enabled",
     );
     // A remediator with nothing to write with would not start: said here, not in a pod's log.
     expect(

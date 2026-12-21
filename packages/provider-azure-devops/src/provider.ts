@@ -325,9 +325,15 @@ export class AzureDevOpsProvider implements ScmProvider {
     return downloadRepository(this.client, target, directory, options);
   }
 
-  /** The token everything is read with: the service has none that reads one repository only, and `capabilities` says so. */
+  /**
+   * The token everything is read with: the service has none that reads one repository only, and
+   * `capabilities` says so. A personal access token is handed over as it is; a service
+   * principal's is the one it holds now, which runs out within the hour.
+   */
   async mintToken(_fullName: string): Promise<RepositoryToken> {
-    return { token: await this.options.credential.token() };
+    const token = await this.options.credential.token();
+    const expiresAt = this.options.credential.expiresAt?.();
+    return expiresAt === undefined ? { token } : { token, expiresAt };
   }
 
   usage(): ProviderUsage {

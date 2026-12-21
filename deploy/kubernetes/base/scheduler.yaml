@@ -61,6 +61,14 @@ spec:
             - name: LR_AZURE_DEVOPS_TOKEN
               valueFrom:
                 secretKeyRef: { name: lanterna-rubra, key: azure-devops-token, optional: true }
+            # Or, in place of that token, a service principal of Microsoft Entra ID (docs/azure-devops.md):
+            # - name: LR_AZURE_DEVOPS_TENANT_ID
+            #   value: "<the directory's id>"
+            # - name: LR_AZURE_DEVOPS_CLIENT_ID
+            #   value: "<the application's id>"
+            # - name: LR_AZURE_DEVOPS_CLIENT_SECRET
+            #   valueFrom:
+            #     secretKeyRef: { name: lanterna-rubra, key: azure-devops-client-secret }
             - name: LR_INTERNAL_TOKEN
               valueFrom:
                 secretKeyRef: { name: lanterna-rubra, key: internal-token }

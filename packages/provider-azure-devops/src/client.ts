@@ -15,6 +15,8 @@ export const RATE_RESOURCE = "tstu";
 export interface AzureDevOpsCredential {
   /** The token to send now. */
   token(): Promise<string> | string;
+  /** When that token runs out, as an ISO timestamp. Absent for one that does not run out by itself. */
+  expiresAt?(): string | undefined;
 }
 
 /** A personal access token, as a credential. */

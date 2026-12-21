@@ -379,20 +379,22 @@ describe("recipes from a package the control repo names", () => {
     expect(json.valid).toBe(true);
     const listed = json.recipes as Array<Record<string, unknown>>;
     expect(listed.map((item) => [item.id, item.origin, item.package, item.file])).toEqual([
+      // A package's recipe has the namespace of its package before the id its package wrote.
       [
-        "docs-changelog-exists",
+        "docs.docs-changelog-exists",
         "package",
-        { name: "@acme/recipes-docs", version: "1.2.0" },
+        { name: "@acme/recipes-docs", version: "1.2.0", namespace: "docs" },
         "@acme/recipes-docs/recipes/docs-changelog-exists/recipe.ts",
       ],
       [
-        "docs-readme-exists",
+        "docs.docs-readme-exists",
         "package",
-        { name: "@acme/recipes-docs", version: "1.2.0" },
+        { name: "@acme/recipes-docs", version: "1.2.0", namespace: "docs" },
         "@acme/recipes-docs/recipes/docs-readme-exists.yml",
       ],
       ["has-license", "local", null, "recipes/has-license.yml"],
     ]);
+    expect(json.namespace).toBeNull();
 
     write(root, { "lanterna-rubra.yml": named("@acme/recipes-docs", "recipes-elsewhere") });
     const refused = await lr(["validate"], root);
@@ -412,15 +414,49 @@ describe("recipes from a package the control repo names", () => {
       "policies/baseline.yml": policy(
         "baseline",
         0,
-        "  recipes:\n    - { id: has-license, enforcement: enforced }\n    - { id: docs-readme-exists, enforcement: enforced }\n    - { id: docs-changelog-exists, enforcement: advisory }",
+        "  recipes:\n    - { id: has-license, enforcement: enforced }\n    - { id: docs.docs-readme-exists, enforcement: enforced }\n    - { id: docs.docs-changelog-exists, enforcement: advisory }",
       ),
     });
     const applied = await run(root, repo);
     expect(Object.fromEntries(Object.values(applied.rows).map((row) => [row.recipeId, `${row.status} ${row.enforcement}`]))).toEqual({
-      "docs-changelog-exists": "pass advisory",
-      "docs-readme-exists": "fail enforced",
+      "docs.docs-changelog-exists": "pass advisory",
+      "docs.docs-readme-exists": "fail enforced",
       "has-license": "pass enforced",
     });
+  });
+
+  test("part of a package, and a namespace the control repo gives it", async () => {
+    const root = withPackage();
+    const entry = (fields: string) =>
+      `apiVersion: lanterna-rubra/v1\nkind: Config\ncatalog:\n  packages:\n    - name: "@acme/recipes-docs"\n${fields}`;
+    const ids = async () =>
+      ((await lr(["validate", "--format", "json"], root)).json().recipes as Array<{ id: string }>).map((item) => item.id);
+
+    write(root, { "lanterna-rubra.yml": entry("      include: [docs-readme-exists]\n") });
+    expect(await ids()).toEqual(["docs.docs-readme-exists", "has-license"]);
+
+    write(root, { "lanterna-rubra.yml": entry('      exclude: ["docs-readme-*"]\n      as: writing\n') });
+    expect(await ids()).toEqual(["has-license", "writing.docs-changelog-exists"]);
+
+    // A policy that names what was left out names a recipe the catalog does not have.
+    write(root, {
+      "policies/baseline.yml": policy("baseline", 0, "  recipes:\n    - { id: writing.docs-readme-exists, enforcement: enforced }"),
+    });
+    const left = await lr(["validate"], root);
+    expect(left.code).toBe(1);
+    expect(left.stderr).toContain("writing.docs-readme-exists");
+
+    write(root, { "lanterna-rubra.yml": entry("      include: [docs-readme-exists]\n      exclude: [docs-changelog-exists]\n") });
+    const both = await lr(["validate"], root);
+    expect(both.code).toBe(1);
+    expect(both.stderr).toContain("has both include and exclude");
+
+    write(root, { "lanterna-rubra.yml": entry("      include: [readme-exists]\n") });
+    const slipped = await lr(["validate"], root);
+    expect(slipped.code).toBe(1);
+    expect(slipped.stderr).toContain(
+      'catalog.packages: include of "@acme/recipes-docs" names "readme-exists", and the package has no such recipe. It has: docs-changelog-exists, docs-readme-exists.',
+    );
   });
 });
 
@@ -432,8 +468,8 @@ describe("lr init and lr policy new", () => {
     expect(baseline).toContain("name: baseline");
     // A package's recipe applies only where a policy names it: all of them are named.
     expect(baseline.match(/^ {6}enforcement: enforced$/gm)).toHaveLength(14);
-    expect(baseline).toMatch(/- id: docs-readme-exists\n\s+enforcement: enforced/);
-    expect(baseline).toMatch(/- id: settings-default-branch-protected\n\s+enforcement: enforced/);
+    expect(baseline).toMatch(/- id: docs\.docs-readme-exists\n\s+enforcement: enforced/);
+    expect(baseline).toMatch(/- id: settings\.settings-default-branch-protected\n\s+enforcement: enforced/);
     expect(baseline).toMatch(/- id: changelog-exists\n\s+enforcement: advisory/);
   });
 

@@ -172,7 +172,7 @@ place of an enabled button:
 
 | | |
 |---|---|
-| Branch | `lanterna-rubra/<recipe-id>`. One branch and at most one open pull request per recipe and repository. |
+| Branch | `lanterna-rubra/<recipe-id>`; for a package's recipe, `lanterna-rubra/<namespace>--<id>`. One branch and at most one open pull request per recipe and repository. |
 | Commit | One commit holding exactly the change, on top of the exact commit the fix was checked on. It is made as the App, and GitHub shows it as **Verified**. |
 | Title | The fix's title, behind `remediation.titlePrefix`. |
 | Body | What is wrong (the check's message), why the standard exists (the recipe's description and link), what the pull request changes, and what to do if the change is not wanted — with your own words from `remediation.exemptionHelp`. Text that comes from a recipe cannot mention people or close issues. |

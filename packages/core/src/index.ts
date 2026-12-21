@@ -4,6 +4,7 @@ export {
   type CatalogEntry,
   type CatalogIssue,
   type CatalogPackage,
+  type CatalogPackageRequest,
   discoverRecipeFiles,
   type LoadCatalogOptions,
   loadCatalog,

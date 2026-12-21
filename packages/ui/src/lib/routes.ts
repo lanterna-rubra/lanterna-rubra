@@ -66,7 +66,8 @@ export function matchRoute(pathname: string): Route {
         number !== undefined &&
         third === "fixes" &&
         fourth !== undefined &&
-        /^[a-z0-9][a-z0-9-]*$/.test(fourth)
+        // A recipe of the control repo, or a package's: its namespace, a dot, and its id.
+        /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)?$/.test(fourth)
       )
         return { name: "fix", repositoryId: number, recipeId: fourth };
       break;

@@ -12,8 +12,12 @@ import { standardRecipes } from "@lanterna-rubra/standard-catalog";
 export const TEST_RECIPES = "@lanterna-rubra/standard-catalog";
 const TEST_RECIPES_DIR = resolve(import.meta.dir, "../../standard-catalog");
 
-/** The ids of the package's recipes. */
-export const TEST_RECIPE_IDS: readonly string[] = standardRecipes.map((recipe) => recipe.id);
+/** The namespace its name gives its recipes, and one of them as a catalog names it. */
+export const TEST_NAMESPACE = "standard-catalog";
+export const testId = (id: string): string => `${TEST_NAMESPACE}.${id}`;
+
+/** The ids of the package's recipes, as a catalog has them. */
+export const TEST_RECIPE_IDS: readonly string[] = standardRecipes.map((recipe) => testId(recipe.id));
 
 /** What `lanterna-rubra.yml` says to name the package. */
 export const NAMES_TEST_RECIPES = `catalog:\n  packages:\n    - "${TEST_RECIPES}"\n`;

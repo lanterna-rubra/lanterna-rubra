@@ -1,4 +1,4 @@
-import { INPUT_KINDS, PROVIDER_IDS, SEVERITIES } from "@lanterna-rubra/core/model";
+import { ID_PATTERN, INPUT_KINDS, PROVIDER_IDS, RECIPE_REFERENCE, SEVERITIES } from "@lanterna-rubra/core/model";
 import { z } from "zod";
 
 export const API_VERSION = "lanterna-rubra/v1";
@@ -184,7 +184,14 @@ const param = z.strictObject({
   description: z.string().optional(),
 });
 
-const id = z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "must be kebab-case: lowercase letters, digits and dashes");
+const id = z.string().regex(ID_PATTERN, "must be kebab-case: lowercase letters, digits and dashes");
+/** Another recipe, as `dependsOn` names it: one beside this one by its id, or a package's by its namespace. */
+const reference = z
+  .string()
+  .regex(
+    RECIPE_REFERENCE,
+    "must be a recipe id: lowercase letters, digits and dashes, after its package's namespace and a dot if it is a package's",
+  );
 
 export const recipeDocument = z.strictObject({
   apiVersion: z.literal(API_VERSION),
@@ -206,7 +213,7 @@ export const recipeDocument = z.strictObject({
         fileExists: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
       })
       .optional(),
-    dependsOn: z.array(id).optional(),
+    dependsOn: z.array(reference).optional(),
     inputs: z.array(z.enum(INPUT_KINDS)).min(1).optional(),
     providers: z.array(z.enum(PROVIDER_IDS)).min(1).optional(),
     network: z.array(z.string().min(1)).optional().describe("Hosts the recipe may call."),

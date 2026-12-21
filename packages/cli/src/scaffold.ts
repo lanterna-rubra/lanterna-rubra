@@ -1,6 +1,6 @@
 /** Text of the files `lr init` and `lr recipe new` write. Kept together so the two stay consistent. */
 
-import { releaseOf } from "@lanterna-rubra/core";
+import { packageNamespace, qualifiedId, releaseOf } from "@lanterna-rubra/core";
 
 import { VERSION } from "./version.ts";
 
@@ -23,6 +23,9 @@ export const SDK_RANGE = `^${releaseOf(VERSION)}`;
  * the package that names this version: before a version of the product that the library's
  * packages do not name yet is released, they are released first and these ranges follow.
  * `scripts/e2e.ts` installs them from the registry and fails when that was forgotten.
+ *
+ * The recipes are named as their package writes them. In the catalog each has the namespace of
+ * its package before it (`starterRecipes`), and that is how the first policy names it.
  */
 export const STARTER_PACKAGES: Readonly<Record<string, { range: string; recipes: readonly string[] }>> = {
   "@lanterna-rubra/recipes-contents": {
@@ -49,6 +52,13 @@ export const STARTER_PACKAGES: Readonly<Record<string, { range: string; recipes:
   },
 };
 
+/** The recipes a new control repo's first policy applies, as its catalog names them: each after the namespace of its package. */
+export function starterRecipes(): string[] {
+  return Object.entries(STARTER_PACKAGES)
+    .flatMap(([name, { recipes }]) => recipes.map((id) => qualifiedId(packageNamespace(name) ?? "", id)))
+    .sort();
+}
+
 export function configFile(): string {
   return `# Lanterna Rubra control repo.
 #
@@ -62,8 +72,10 @@ apiVersion: lanterna-rubra/v1
 kind: Config
 
 # Packages of recipes that join the catalog: here, those of the community library. Each is a
-# dependency in package.json, at the version the lockfile holds. Their recipes apply where a
-# policy names them — see policies/baseline.yml.
+# dependency in package.json, at the version the lockfile holds. A package's recipes have its
+# namespace before their ids — "docs" for @lanterna-rubra/recipes-docs — and apply where a
+# policy names them: see policies/baseline.yml. To take part of a package, or to give its
+# recipes another namespace, name it as { name: ..., include: [...] | exclude: [...], as: ... }.
 catalog:
   packages:
 ${Object.keys(STARTER_PACKAGES)
@@ -175,6 +187,8 @@ export function recipePackageJson(name: string, localSdk?: LocalSdk): string {
 }
 
 export function recipePackageReadme(name: string, example: string): string {
+  const namespace = packageNamespace(name);
+  const namespaced = namespace === undefined ? "" : `, each after the package's namespace: \`${qualifiedId(namespace, example)}\``;
   return `# ${name}
 
 A package of [Lanterna Rubra](https://github.com/lanterna-rubra/lanterna-rubra) recipes.
@@ -193,7 +207,7 @@ In a control repo:
 bun add ${name}
 \`\`\`
 
-Then name it in \`lanterna-rubra.yml\`, and name the recipes you want in a policy. Nothing of a
+Then name it in \`lanterna-rubra.yml\`, and name the recipes you want in a policy${namespaced}. Nothing of a
 package applies until a policy says so.
 
 \`\`\`yaml
@@ -206,16 +220,18 @@ catalog:
 
 \`\`\`bash
 bun install                                   # once: installs the recipe SDK
-lr recipe new ${example.replace(/-changelog-exists$/, "") || "my"}-something-holds --yaml   # scaffold a recipe (omit --yaml for TypeScript)
+lr recipe new something-holds --yaml           # scaffold a recipe (omit --yaml for TypeScript)
 lr test                                       # run every recipe's tests
 lr validate                                   # check the recipes and the package
 lr run --repo ../some-checkout                # evaluate a repository on this machine with these recipes
 lr fix --repo ../some-checkout --recipe <id>  # show the fix a recipe proposes
 \`\`\`
 
-Recipe ids and template names are shared by every package a control repo names, so begin each
-with what this package is about. A change that can turn a passing repository into a failing
-one is a major version of the recipe, and of the package.
+A recipe's id says what must be true, and nothing of the package: in a catalog it follows the
+package's namespace, which comes from the package's name. Template names are shared by every
+package a control repo names, so begin each with what this package is about. A change that can
+turn a passing repository into a failing one is a major version of the recipe, and of the
+package.
 `;
 }
 
@@ -258,7 +274,8 @@ package.json         the packages of recipes this organization uses, beside its 
 \`\`\`
 
 The recipes come from two places: \`recipes/\` here, and the packages that \`lanterna-rubra.yml\`
-names under \`catalog.packages\`. A package's recipe applies where a policy names it.
+names under \`catalog.packages\`. A package's recipe has the namespace of its package before its
+id — \`docs.docs-readme-exists\` — and applies where a policy names it.
 
 ## Working on recipes
 
@@ -291,17 +308,12 @@ export interface RecipeScaffold {
 export const DEFAULT_TEMPLATE = "changelog.md.hbs";
 
 /**
- * What a package of recipes is about, from its name: `@acme/recipes-node` is about `node`.
- * Recipe ids and templates have one set of names across every package a control repo names,
- * so what a package scaffolds begins with its subject.
+ * What a package of recipes is about, from its name: `@acme/recipes-node` is about `node`. It
+ * is the namespace its recipes have in a catalog. Templates have one set of names across every
+ * package a control repo names, so the templates a package scaffolds begin with its subject.
  */
 export function packageSubject(name: string): string {
-  return name
-    .replace(/^@[^/]+\//, "")
-    .replace(/^(lanterna-rubra-)?recipes-/, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^[^a-z]+|-+$/g, "");
+  return packageNamespace(name) ?? "";
 }
 
 /** The template name scaffolded recipes use in a package of that name. */

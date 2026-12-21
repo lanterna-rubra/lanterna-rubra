@@ -74,9 +74,13 @@ export function changeSetLimits(remediation: Configuration["remediation"], workf
 
 export const BRANCH_PREFIX = "lanterna-rubra/";
 
-/** The branch of a recipe's fix: the same in every repository, so that it is found again. */
+/**
+ * The branch of a recipe's fix: the same in every repository, so that it is found again. The
+ * dot of a package's recipe is written as two dashes, which no id has: git refuses a name
+ * that ends in `.lock`, and one branch cannot be both `docs` and `docs/…`.
+ */
 export function branchFor(recipeId: string): string {
-  return `${BRANCH_PREFIX}${recipeId.replace(/[^A-Za-z0-9._/-]/g, "-")}`;
+  return `${BRANCH_PREFIX}${recipeId.replaceAll(".", "--").replace(/[^A-Za-z0-9_/-]/g, "-")}`;
 }
 
 const TRAILER = "lanterna-rubra-change-set";

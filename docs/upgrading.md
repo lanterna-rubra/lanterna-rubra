@@ -170,6 +170,73 @@ Nothing else needs doing. Also new, for whoever wants them:
 - **`lr preview`** asks the server what a change to the control repo would do, before it is
   merged ([Reference](reference.md)).
 
+## To 0.6
+
+`migrate` changes nothing that is stored. One thing needs doing, and it is in the control repo:
+a package's recipes have new ids.
+
+### A package's recipes go by a namespace
+
+In a catalog, the id of a package's recipe is now the package's **namespace**, a dot, and the
+id the package wrote. The namespace is the last part of the package's name, without its scope
+and a leading `recipes-`:
+
+| Package | Until 0.5 | Now |
+|---|---|---|
+| `@lanterna-rubra/recipes-contents` | `contents-gitignore-exists` | `contents.contents-gitignore-exists` |
+| `@lanterna-rubra/recipes-docs` | `docs-readme-exists` | `docs.docs-readme-exists` |
+| `@lanterna-rubra/recipes-monorepo` | `monorepo-detected` | `monorepo.monorepo-detected` |
+| `@lanterna-rubra/recipes-ownership` | `ownership-codeowners-exists` | `ownership.ownership-codeowners-exists` |
+| `@lanterna-rubra/recipes-settings` | `settings-has-description` | `settings.settings-has-description` |
+
+The same holds for every recipe of every package, the library's or anybody's. The recipes of
+the control repo itself keep their ids. `lr validate --format json` lists each recipe under the
+id the catalog has for it.
+
+**What to change in the control repo.** Put the namespace before the id of a package's recipe
+wherever one is written:
+
+1. in policies and in exemptions;
+2. in the `dependsOn` of your own recipes that depend on a package's recipe, in what they pass
+   to `ctx.dep`, and in the `deps` of their tests;
+3. in whatever calls the API or `lr run --recipe` with such an id.
+
+Then run `lr validate` with the new version of `lr`. A policy that still has an old id is an
+error — it names a recipe that is not in the catalog — and an exemption that has one is a
+warning.
+
+**The change and the upgrade go together.** 0.5 does not read an id with a dot in it, and 0.6
+does not know a package's recipe without one, so there is no control repo that both accept.
+Prepare the change on a branch, check it with the new `lr`, and merge it when the installation
+is upgraded. In between — a new control repo under the old version, or the old one under the
+new — the build of the catalog fails, the run ends in its first stage with the message
+`lr validate` gives, and the results of the previous run stay in place.
+
+**What to expect.**
+
+- **The new ids are new recipes.** Their results start with the first run after the change.
+  The results and history of the old ids stay stored and are no longer added to; the recipes
+  show as no longer active. A repository's score is computed from the new ids from then on.
+  An exemption written for an old id does not carry over: write it for the new one.
+- **Pull requests of the old ids are closed**, with a comment that says the recipe is no
+  longer applied, as for any recipe that leaves the catalog. A fix of the same recipe under
+  its new id is proposed anew, on a branch named for it: `lanterna-rubra/<namespace>--<id>`.
+- **A recipe of your own no longer replaces a package's.** Until 0.5 a recipe of the control
+  repo with the id of a package's recipe took its place, and `lr validate` remarked on it.
+  They are now two recipes with two ids. To keep yours in place of the package's, leave the
+  package's out — `exclude` in its entry under `catalog.packages` — and name yours in your
+  policies ([Recipes from packages](configuration.md#recipes-from-packages)).
+- **Two packages whose names give one namespace** fail the build until one of them is given
+  another: `{ name: "recipes-node", as: plain-node }`. So does a package whose name gives none.
+- **In the API**, a recipe id in a path, a query or a body may hold one dot.
+  `lr validate --format json` has a new key, `namespace`, and the `package` of a recipe there
+  says which namespace it has.
+
+**If you publish a package of recipes**, nothing has to change: inside a package its recipes
+keep the ids they were written with, in `dependsOn`, in `ctx.dep` and in tests. An id no
+longer has to say what its package is about, since a catalog puts the namespace before it.
+`lr validate` in the package says which namespace its name gives.
+
 ## To 0.5
 
 `migrate` adds one column to the table of runs — where a run's trace is kept — and changes

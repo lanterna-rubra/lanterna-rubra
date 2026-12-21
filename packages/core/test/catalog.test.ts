@@ -4,15 +4,19 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
+  type CatalogPackageRequest,
   defineRecipe,
   evaluateRepository,
   implicitlyApplied,
   loadCatalog,
   MemoryContent,
+  packageNamespace,
   pass,
+  qualifyRecipe,
   type Recipe,
   releaseOf,
   resolveCatalogPackages,
+  splitRecipeId,
 } from "../src/index.ts";
 import { repo } from "./helpers.ts";
 
@@ -116,7 +120,7 @@ describe("recipes from packages", () => {
       write(`node_modules/${name}/package.json`, JSON.stringify({ name, version })),
       ...Object.entries(files).map(([path, text]) => write(`node_modules/${name}/${path}`, text)),
     ]);
-  const named = async (...names: string[]) => {
+  const named = async (...names: CatalogPackageRequest[]) => {
     const found = await resolveCatalogPackages(root, names);
     expect(found.issues).toEqual([]);
     return found.packages;
@@ -127,7 +131,14 @@ describe("recipes from packages", () => {
     await write(
       "package.json",
       JSON.stringify({
-        dependencies: { "@acme/recipes-node": "^2.0.0", "recipes-docker": "1.0.0", "recipes-clash": "1.0.0", "no-recipes": "1.0.0" },
+        dependencies: {
+          "@acme/recipes-node": "^2.0.0",
+          "recipes-node": "1.0.0",
+          "recipes-docker": "1.0.0",
+          "recipes-clash": "1.0.0",
+          "no-recipes": "1.0.0",
+          "123": "1.0.0",
+        },
         devDependencies: {
           "recipes-shadowed": "1.0.0",
           "recipes-templates": "1.0.0",
@@ -140,7 +151,11 @@ describe("recipes from packages", () => {
     await installed("@acme/recipes-node", "2.3.1", {
       "recipes/node-lockfile-committed.yml": "id: node-lockfile-committed\n",
       "recipes/node-engines-set.yml": "id: node-engines-set\n",
-      "recipes/node-version-pinned/recipe.ts": codeRecipe("node-version-pinned", 'dependsOn: ["node-lockfile-committed"],'),
+      // It names the recipe beside it as its package does, in `dependsOn` and when it asks for its result.
+      "recipes/node-version-pinned/recipe.ts": codeRecipe("node-version-pinned", 'dependsOn: ["node-lockfile-committed"],').replace(
+        "check: async (ctx) => (",
+        'check: async (ctx) => (ctx.dep("node-lockfile-committed").status !== "pass" ? fail({ message: "no lockfile" }) : ',
+      ),
       "recipes/node-version-pinned/recipe.test.ts": "throw new Error('tests are not recipes');",
       "recipes/node-version-pinned/fixtures/repo/recipe.ts": "throw new Error('fixtures are not recipes');",
       "templates/nvmrc.hbs": "22\n",
@@ -153,6 +168,8 @@ describe("recipes from packages", () => {
     await installed("recipes-templates", "1.0.0", { "recipes/t.yml": "id: templated\n", "templates/readme.md.hbs": "mine\n" });
     await installed("recipes-unnamed", "1.0.0", { "recipes/unnamed.yml": "id: unnamed\n" });
     await installed("no-recipes", "1.0.0", { "index.js": "export {};" });
+    await installed("recipes-node", "1.0.0", { "recipes/node-lockfile-committed.yml": "id: node-lockfile-committed\n" });
+    await installed("123", "1.0.0", { "recipes/numbered.yml": "id: numbered\n" });
   });
   afterAll(async () => {
     await rm(root, { recursive: true, force: true });
@@ -160,8 +177,8 @@ describe("recipes from packages", () => {
 
   test("a named package is found where it is installed, at the version that is installed", async () => {
     expect(await named("recipes-docker", "@acme/recipes-node")).toEqual([
-      { name: "@acme/recipes-node", version: "2.3.1", root: join(root, "node_modules", "@acme", "recipes-node") },
-      { name: "recipes-docker", version: "1.0.0", root: join(root, "node_modules", "recipes-docker") },
+      { name: "@acme/recipes-node", version: "2.3.1", root: join(root, "node_modules", "@acme", "recipes-node"), namespace: "node" },
+      { name: "recipes-docker", version: "1.0.0", root: join(root, "node_modules", "recipes-docker"), namespace: "docker" },
     ]);
     expect(await resolveCatalogPackages(root, [])).toEqual({ packages: [], issues: [] });
   });
@@ -245,48 +262,35 @@ describe("recipes from packages", () => {
     }
   });
 
-  test("its recipes enter the catalog with where they came from, and what is installed and not named does not", async () => {
+  test("its recipes enter the catalog under its namespace, with where they came from; what is installed and not named does not", async () => {
     const catalog = await loadCatalog({ root, compileYaml, packages: await named("@acme/recipes-node", "recipes-docker") });
-    expect(catalog.issues.filter((issue) => issue.severity === "error")).toEqual([]);
-    expect(catalog.entries.map((entry) => [entry.recipe.id, entry.origin, entry.package ?? null, entry.kind, entry.file])).toEqual([
+    // The control repo has a recipe of the id a package's recipe was written with: they are two recipes, and nothing is said.
+    expect(catalog.issues).toEqual([]);
+    const node = { name: "@acme/recipes-node", version: "2.3.1", namespace: "node" };
+    expect(
+      catalog.entries
+        .map((entry) => [entry.recipe.id, entry.origin, entry.package ?? null, entry.kind, entry.file])
+        .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+    ).toEqual([
       [
-        "docker-base-pinned",
+        "docker.docker-base-pinned",
         "package",
-        { name: "recipes-docker", version: "1.0.0" },
+        { name: "recipes-docker", version: "1.0.0", namespace: "docker" },
         "yaml",
         "recipes-docker/recipes/docker-base-pinned.yml",
       ],
       ["node-engines-set", "local", null, "yaml", "recipes/node-engines-set.yml"],
-      [
-        "node-lockfile-committed",
-        "package",
-        { name: "@acme/recipes-node", version: "2.3.1" },
-        "yaml",
-        "@acme/recipes-node/recipes/node-lockfile-committed.yml",
-      ],
-      [
-        "node-version-pinned",
-        "package",
-        { name: "@acme/recipes-node", version: "2.3.1" },
-        "code",
-        "@acme/recipes-node/recipes/node-version-pinned/recipe.ts",
-      ],
+      ["node.node-engines-set", "package", node, "yaml", "@acme/recipes-node/recipes/node-engines-set.yml"],
+      ["node.node-lockfile-committed", "package", node, "yaml", "@acme/recipes-node/recipes/node-lockfile-committed.yml"],
+      ["node.node-version-pinned", "package", node, "code", "@acme/recipes-node/recipes/node-version-pinned/recipe.ts"],
       ["own", "local", null, "yaml", "recipes/own.yml"],
     ]);
-    // A package's code recipe is bundled and carries what runs, like the organization's own.
-    const pinned = catalog.entries.find((entry) => entry.recipe.id === "node-version-pinned");
-    expect(pinned?.source).toContain("node-version-pinned");
+    // A package's code recipe is bundled and carries what runs, like the organization's own: as its package wrote it.
+    const pinned = catalog.entries.find((entry) => entry.recipe.id === "node.node-version-pinned");
+    expect(pinned?.source).toContain('"node-version-pinned"');
     expect(pinned?.digest).toMatch(/^[0-9a-f]{64}$/);
-    // The control repo's own recipe replaces the package's of the same id, and says so.
-    expect(catalog.issues).toEqual([
-      {
-        severity: "warning",
-        code: "shadows_package",
-        recipeId: "node-engines-set",
-        file: "recipes/node-engines-set.yml",
-        message: 'recipes/node-engines-set.yml replaces the recipe "node-engines-set" of the package @acme/recipes-node',
-      },
-    ]);
+    // What it depends on is the recipe of its own package, by the id the catalog has for it.
+    expect(pinned?.recipe.dependsOn).toEqual(["node.node-lockfile-committed"]);
     // Without policies, everything but a package's recipes applies.
     expect(implicitlyApplied(catalog.entries.map((entry) => ({ id: entry.recipe.id, origin: entry.origin })))).toEqual([
       "node-engines-set",
@@ -294,12 +298,165 @@ describe("recipes from packages", () => {
     ]);
   });
 
-  test("the same id in two packages is an error that names both", async () => {
-    const two = await loadCatalog({ root, compileYaml, packages: await named("recipes-docker", "recipes-clash") });
-    expect(two.issues.filter((issue) => issue.code === "duplicate_id").map((issue) => issue.message)).toEqual([
-      'Recipe id "docker-base-pinned" is defined in both recipes-clash/recipes/again.yml and recipes-docker/recipes/docker-base-pinned.yml',
+  test("a package's recipe runs under its qualified id, and reads the result of the recipe beside it by that recipe's own id", async () => {
+    const catalog = await loadCatalog({ root, compileYaml, packages: await named("@acme/recipes-node") });
+    const report = await evaluateRepository({
+      recipes: catalog.recipes,
+      content: new MemoryContent({ "README.md": "x" }),
+      repo,
+      select: ["node.node-version-pinned"],
+    });
+    expect(report.outcomes.map((outcome) => `${outcome.recipeId}:${outcome.status}`)).toEqual([
+      "node.node-lockfile-committed:pass",
+      "node.node-version-pinned:pass",
     ]);
-    expect(two.recipes.map((item) => item.id)).not.toContain("docker-base-pinned");
+  });
+
+  test("the same id in two packages is two recipes", async () => {
+    const two = await loadCatalog({ root, compileYaml, packages: await named("recipes-docker", "recipes-clash") });
+    expect(two.issues.filter((issue) => issue.code === "duplicate_id")).toEqual([]);
+    expect(two.recipes.map((item) => item.id)).toEqual(expect.arrayContaining(["clash.docker-base-pinned", "docker.docker-base-pinned"]));
+  });
+
+  test("the namespace comes from the package's name, and the control repo may give another", async () => {
+    expect(
+      ["@acme/recipes-node", "recipes-docker", "lanterna-rubra-recipes-go", "@acme/Standards.Java", "plain", "123", "@acme/recipes-"].map(
+        packageNamespace,
+      ),
+    ).toEqual(["node", "docker", "go", "standards-java", "plain", undefined, undefined]);
+    expect(splitRecipeId("node.lockfile-committed")).toEqual({ namespace: "node", local: "lockfile-committed" });
+    expect(splitRecipeId("lockfile-committed")).toEqual({ local: "lockfile-committed" });
+
+    // Two packages whose names give one namespace would give two recipes one id.
+    const clash = await resolveCatalogPackages(root, ["recipes-node", "@acme/recipes-node"]);
+    expect(clash.packages.map((item) => item.name)).toEqual(["@acme/recipes-node"]);
+    expect(clash.issues.map((issue) => [issue.severity, issue.code, issue.message])).toEqual([
+      [
+        "error",
+        "package_namespace",
+        'catalog.packages: "@acme/recipes-node" and "recipes-node" both give their recipes the namespace "node". Give one of them another: { name: "recipes-node", as: <namespace> }.',
+      ],
+    ]);
+    // The control repo says which is which, and the two then stand side by side.
+    const both = await named("@acme/recipes-node", { name: "recipes-node", as: "plain-node" });
+    expect(both.map((item) => [item.name, item.namespace])).toEqual([
+      ["@acme/recipes-node", "node"],
+      ["recipes-node", "plain-node"],
+    ]);
+    const catalog = await loadCatalog({ root, compileYaml, packages: both });
+    expect(catalog.issues).toEqual([]);
+    expect(catalog.recipes.map((item) => item.id)).toEqual(
+      expect.arrayContaining(["node.node-lockfile-committed", "plain-node.node-lockfile-committed"]),
+    );
+
+    // A name that gives no namespace needs one, and what is given must be one.
+    const unnamed = await resolveCatalogPackages(root, ["123", { name: "recipes-docker", as: "Docker.One" }]);
+    expect(unnamed.packages).toEqual([]);
+    expect(unnamed.issues.map((issue) => [issue.code, issue.message])).toEqual([
+      [
+        "package_namespace",
+        'catalog.packages: nothing in the name "123" can be the namespace of its recipes. Give it one: { name: "123", as: <namespace> }.',
+      ],
+      [
+        "package_namespace",
+        'catalog.packages: "recipes-docker" is given the namespace "Docker.One", which is not one: lowercase letters, digits and dashes.',
+      ],
+    ]);
+    expect((await named({ name: "123", as: "numbered" })).map((item) => item.namespace)).toEqual(["numbered"]);
+  });
+
+  test("part of a package: the recipes a control repo lets in, or those it leaves out, by their own ids", async () => {
+    const ids = async (request: CatalogPackageRequest) =>
+      (await loadCatalog({ root: undefined, cacheDir: join(root, "cache"), compileYaml, packages: await named(request) })).entries
+        .map((entry) => entry.recipe.id)
+        .sort();
+    expect(await ids("@acme/recipes-node")).toEqual(["node.node-engines-set", "node.node-lockfile-committed", "node.node-version-pinned"]);
+    expect(await ids({ name: "@acme/recipes-node", include: ["node-lockfile-committed", "node-version-*"] })).toEqual([
+      "node.node-lockfile-committed",
+      "node.node-version-pinned",
+    ]);
+    expect(await ids({ name: "@acme/recipes-node", exclude: ["node-version-pinned", "node-engines-set"] })).toEqual([
+      "node.node-lockfile-committed",
+    ]);
+
+    // What a recipe that entered depends on was left out: the build says who left it out.
+    const orphaned = await loadCatalog({
+      root: undefined,
+      cacheDir: join(root, "cache"),
+      compileYaml,
+      packages: await named({ name: "@acme/recipes-node", exclude: ["node-lockfile-*"] }),
+    });
+    expect(orphaned.issues.map((issue) => [issue.severity, issue.code, issue.recipeId, issue.message])).toEqual([
+      [
+        "error",
+        "unknown_dependency",
+        "node.node-version-pinned",
+        'Recipe "node.node-version-pinned" depends on "node.node-lockfile-committed", which catalog.packages leaves out of "@acme/recipes-node". Let it in, or leave out "node.node-version-pinned" as well.',
+      ],
+    ]);
+    expect(orphaned.recipes.map((item) => item.id)).toEqual(["node.node-engines-set"]);
+
+    // A pattern that matches nothing of the package is a slip of the hand, and names what there is.
+    const slipped = await loadCatalog({
+      root: undefined,
+      cacheDir: join(root, "cache"),
+      compileYaml,
+      packages: await named({ name: "recipes-docker", include: ["docker-base-pinned", "node.docker-base-pinned", "docker-*-signed"] }),
+    });
+    expect(slipped.issues.map((issue) => [issue.code, issue.message])).toEqual([
+      [
+        "package_part",
+        'catalog.packages: include of "recipes-docker" names "node.docker-base-pinned", and the package has no such recipe. It has: docker-base-pinned.',
+      ],
+      [
+        "package_part",
+        'catalog.packages: include of "recipes-docker" names "docker-*-signed", and the package has no such recipe. It has: docker-base-pinned.',
+      ],
+    ]);
+
+    // Both at once say two things.
+    const both = await resolveCatalogPackages(root, [{ name: "recipes-docker", include: ["a"], exclude: ["b"] }]);
+    expect(both.packages).toEqual([]);
+    expect(both.issues.map((issue) => [issue.code, issue.message])).toEqual([
+      [
+        "package_part",
+        'catalog.packages: "recipes-docker" has both include and exclude. Name the recipes that enter the catalog, or those that stay out.',
+      ],
+    ]);
+  });
+
+  test("a qualified recipe is the recipe its package wrote, under another name", async () => {
+    const calls: string[] = [];
+    const written = defineRecipe({
+      id: "second",
+      version: "1.0.0",
+      title: "t",
+      description: "d",
+      severity: "low",
+      dependsOn: ["first", "other.thing"],
+      appliesTo: (ctx) => ctx.dep("first").status === "pass",
+      check: (ctx) => {
+        calls.push(ctx.dep("first").status, ctx.dep("other.thing").status);
+        return pass();
+      },
+      fix: () => ({ title: "t", body: "b" }),
+    });
+    const qualified = qualifyRecipe(written, "pack");
+    expect([qualified.id, qualified.dependsOn, qualified.title, qualified.fix !== undefined]).toEqual([
+      "pack.second",
+      ["pack.first", "other.thing"],
+      "t",
+      true,
+    ]);
+    // What the catalog asks of it by qualified ids, it asks of its context by its own.
+    const asked: string[] = [];
+    const ctx = { dep: (id: string) => (asked.push(id), { status: "pass" as const, data: undefined }) };
+    expect(await (qualified.appliesTo as (ctx: unknown) => unknown)(ctx)).toBe(true);
+    await qualified.check(ctx as never);
+    expect(asked).toEqual(["pack.first", "pack.first", "other.thing"]);
+    expect(calls).toEqual(["pass", "pass"]);
+    // The recipe as written is untouched.
+    expect([written.id, written.dependsOn]).toEqual(["second", ["first", "other.thing"]]);
   });
 
   test("a template of one name in two packages is an error", async () => {

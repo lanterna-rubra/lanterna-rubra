@@ -190,7 +190,8 @@ Notes:
   limits of a run; `maxOpenPerRepository` holds for everybody. See
   [Auto mode](fixes.md#auto-mode).
 - **`catalog.packages`** names packages of recipes, each a dependency in the control repo's
-  `package.json`. See [Recipes from packages](#recipes-from-packages).
+  `package.json`. An entry is a name, or a name with the namespace of its recipes and the part
+  of the package to take. See [Recipes from packages](#recipes-from-packages).
 - **A change to `schedule`** is read when a run builds the catalog version that contains it, so
   it applies from the run after the one that picks it up.
 - **A repository that is excluded** stays in the inventory, marked with the reason. It is not
@@ -228,6 +229,27 @@ catalog:
 Commit all three files. From the next run the package's recipes are in the catalog, and the
 Recipes page says of each which package it came from and at which version.
 
+In the catalog a package's recipe has its package's **namespace** before its id: the recipe
+`engines-set` of `@lanterna-rubra/recipes-node` is `node.engines-set`, and that is the name a
+policy, an exemption and `lr run --recipe` use. The namespace is the last part of the
+package's name, without its scope and a leading `recipes-`. Your own recipes have none.
+
+An entry may also say which namespace to use, and which of the package's recipes to take:
+
+```yaml
+catalog:
+  packages:
+    - "@lanterna-rubra/recipes-docs"
+    - name: "@lanterna-rubra/recipes-node"
+      exclude: [engines-set]             # every recipe but these; or include: [...] for only those
+    - name: recipes-node                 # another package whose name gives "node"
+      as: plain-node                     # its recipes are plain-node.<id>
+```
+
+`include` and `exclude` hold the package's own ids, without the namespace, or globs of them
+(`version-*`). A pattern that matches nothing is an error that lists what the package has, so
+a recipe that was renamed is not left out, or let in, by accident.
+
 - **Nothing is applied yet.** A package's recipe is evaluated only where a
   [policy](policies.md) names it — also in a control repo that has no policies, where every
   other recipe is enforced everywhere. Naming a package changes no score by itself.
@@ -235,9 +257,12 @@ Recipes page says of each which package it came from and at which version.
   runs no package scripts. A new version of a package is a change to the control repo —
   `bun update`, a commit, a review — and never happens by itself. It re-evaluates the recipes
   the new version changed and no others.
-- **One set of ids.** Two named packages that define the same recipe id fail the build of the
-  catalog; the error names both. A recipe of your own with the id of a package's recipe
-  replaces it, and `lr validate` says so.
+- **Every package has its own namespace.** Two named packages whose names give the same one
+  fail the build of the catalog; the error names both, and `as` on one of them settles it.
+  Your own recipe and a package's never share an id, so neither replaces the other: to use
+  yours in place of a package's, `exclude` the package's and name yours in your policies.
+- **What is left out is not there.** A policy or an exemption that names a recipe you left out
+  fails validation, and so does a recipe that depends on it.
 - **A name must be a dependency.** A package that is named and is not in `package.json`, is
   not installed, or has no `recipes/` fails the build, and the catalog in use stays.
 - **A package is held to the versions it was written for.** One that says it works with other
@@ -267,7 +292,7 @@ $ cd recipes-node
 $ bun install
 $ lr test
 $ lr validate
-Valid. 1 recipe in the package @your-scope/recipes-node@0.1.0.
+Valid. 1 recipe in the package @your-scope/recipes-node@0.1.0 (in a catalog: node.<id>).
 ```
 
 `lr init --package` writes a `package.json` that says what the directory is —
@@ -280,15 +305,18 @@ the tests, `lr run --repo <checkout>` evaluates a repository with the package's 
 
 `lr validate` checks the recipes, the templates their fixes render, and the package itself: a
 name it can be published under, a version, at least one recipe, a `files` list that leaves
-out neither `recipes/` nor `templates/`, and no recipe id or template name that the standard
-catalog already has. Each of these would otherwise show only later, as a failed build in the
-control repo that names the package.
+out neither `recipes/` nor `templates/`, and a name that gives its recipes a namespace. Each
+of these would otherwise show only later, as a failed build in the control repo that names the
+package.
 
 Two things to keep in mind when writing for others:
 
-- **Names are shared.** Recipe ids and template names are one set across every package a
-  control repo names. Begin each with what the package is about — `node-engines-set`,
-  `node-changelog.md.hbs` — as the scaffold does.
+- **Ids are yours; template names are shared.** A catalog puts your package's namespace before
+  each id, so an id need not say what the package is about: `engines-set`, not
+  `node-engines-set`. Inside the package — in `dependsOn`, in `ctx.dep`, in tests — a recipe is
+  named by its own id; a name with a dot in it is another package's recipe. Template names are
+  one set across every package a control repo names: begin each with what the package is about
+  — `node-changelog.md.hbs` — as the scaffold does.
 - **A version is a promise.** A change that can turn a passing repository into a failing one is
   a major version of the recipe, and of the package: whoever updates should have to decide to.
 - **Say which versions of the SDK you tested with.** An installation at a version your peer

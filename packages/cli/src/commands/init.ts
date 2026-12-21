@@ -11,14 +11,13 @@ import {
   GITIGNORE,
   type LocalSdk,
   packageJson,
-  packageSubject,
   packageTemplate,
   policyFile,
   readme,
   recipeFiles,
   recipePackageJson,
   recipePackageReadme,
-  STARTER_PACKAGES,
+  starterRecipes,
   tsconfigJson,
 } from "../scaffold.ts";
 import { CONFIG_FILE } from "../workspace.ts";
@@ -96,7 +95,7 @@ export async function initCommand(
       priority: 0,
       description: "What every repository is held to.",
       entries: [
-        ...Object.values(STARTER_PACKAGES).flatMap(({ recipes }) => recipes.map((id) => ({ id, enforcement: "enforced" }))),
+        ...starterRecipes().map((id) => ({ id, enforcement: "enforced" })),
         { id: "changelog-exists", enforcement: "advisory" },
       ].sort((a, b) => a.id.localeCompare(b.id)),
     }),
@@ -124,10 +123,10 @@ async function initPackage(root: string, name: string, sdk: LocalSdk | undefined
       `${JSON.stringify(name)} is not a name a package can be published under. Give one with --name, for example --name @your-scope/recipes-node`,
     );
   }
-  // What the package is about begins every id and template in it: they share their names with
-  // every other package a control repo names.
-  const subject = packageSubject(name);
-  const example = subject === "" ? "changelog-exists" : `${subject}-changelog-exists`;
+  // An id says nothing of the package: a catalog puts the package's namespace before it. A
+  // template's name begins with what the package is about, since templates share their names
+  // with every other package a control repo names.
+  const example = "changelog-exists";
   const template = packageTemplate(name);
   const files: Record<string, string> = {
     "package.json": recipePackageJson(name, sdk),

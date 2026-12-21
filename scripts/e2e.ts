@@ -142,8 +142,8 @@ try {
     out: [
       /FAIL\s+e2e-code.*\(advisory\)/,
       /FAIL\s+e2e-yaml.*\(advisory\)/,
-      /pass\s+docs-readme-exists/,
-      /skipped\s+settings-default-branch-protected/,
+      /pass\s+docs\.docs-readme-exists/,
+      /skipped\s+settings\.settings-default-branch-protected/,
       /Score: \d/,
     ],
   });
@@ -167,13 +167,15 @@ try {
   must([process.execPath, "install", "--ignore-scripts"], pack);
   if (realpathSync(join(pack, "node_modules", "@lanterna-rubra", "sdk")).startsWith(repoRoot))
     throw new Error("the SDK resolves into the workspace");
-  lr(pack, ["recipe", "new", "node-e2e-code"], { out: ["Created recipe node-e2e-code (TypeScript)", "part of the package"] });
+  // Its recipes have the ids the control repo's own have, on purpose: in a package an id says
+  // nothing of the package, and in a catalog the package's namespace keeps the two apart.
+  lr(pack, ["recipe", "new", "e2e-code"], { out: ["Created recipe e2e-code (TypeScript)", "part of the package"] });
   lr(pack, ["test"], { out: ["4 pass", "0 fail"] });
-  lr(pack, ["validate"], { out: ["Valid. 2 recipes in the package @e2e/recipes-node@0.1.0."] });
+  lr(pack, ["validate"], { out: ["Valid. 2 recipes in the package @e2e/recipes-node@0.1.0 (in a catalog: node.<id>)."] });
   const bare = join(work, "bare");
-  cpSync(join(pack, "recipes/node-e2e-code/fixtures/failing"), bare, { recursive: true });
-  lr(pack, ["run", "--repo", bare], { code: 1, out: [/FAIL\s+node-changelog-exists/, /FAIL\s+node-e2e-code/, "package of recipes"] });
-  lr(pack, ["fix", "--repo", bare, "--recipe", "node-e2e-code", "--dry-run"], { out: ["+++ b/CHANGELOG.md"] });
+  cpSync(join(pack, "recipes/e2e-code/fixtures/failing"), bare, { recursive: true });
+  lr(pack, ["run", "--repo", bare], { code: 1, out: [/FAIL\s+changelog-exists/, /FAIL\s+e2e-code/, "package of recipes"] });
+  lr(pack, ["fix", "--repo", bare, "--recipe", "e2e-code", "--dry-run"], { out: ["+++ b/CHANGELOG.md"] });
 
   must([process.execPath, "pm", "pack", "--destination", work], pack);
   const packed = readdirSync(work).find((entry) => entry.endsWith(".tgz"));
@@ -189,7 +191,7 @@ try {
   must([process.execPath, "install", "--ignore-scripts"], control);
   // The package as installed is what was published: its recipes and templates, and no tests' leftovers.
   const installedPack = join(control, "node_modules", "@e2e", "recipes-node");
-  for (const wanted of ["recipes/node-e2e-code/recipe.ts", "recipes/node-changelog-exists/recipe.yml", "templates/node-changelog.md.hbs"]) {
+  for (const wanted of ["recipes/e2e-code/recipe.ts", "recipes/changelog-exists/recipe.yml", "templates/node-changelog.md.hbs"]) {
     if (!existsSync(join(installedPack, wanted))) throw new Error(`the installed package has no ${wanted}`);
   }
   if (existsSync(join(installedPack, "node_modules", "@lanterna-rubra")))
@@ -197,13 +199,24 @@ try {
   lr(control, ["validate"], { out: ["Valid. 3 recipes in", "@e2e/recipes-node@0.1.0", "@lanterna-rubra/recipes-docs@"] });
   // Installed is not applied: the policy of the control repo names none of the package's recipes.
   const quiet = lr(control, ["run", "--repo", bare], { code: 1 });
-  if (quiet.includes("node-e2e-code")) throw new Error("a recipe of a package was applied without a policy naming it");
-  lr(control, ["policy", "new", "node", "--recipe", "node-e2e-code", "--recipe", "node-changelog-exists"], { out: ["node"] });
+  if (quiet.includes("node.e2e-code")) throw new Error("a recipe of a package was applied without a policy naming it");
+  // A policy names a package's recipe by its namespace and its id.
+  lr(control, ["policy", "new", "node", "--recipe", "node.e2e-code", "--recipe", "node.changelog-exists"], { out: ["node"] });
   lr(control, ["run", "--repo", bare], {
     code: 1,
-    out: [/FAIL\s+node-e2e-code.*\(advisory\)/, /FAIL\s+node-changelog-exists.*\(advisory\)/],
+    out: [/FAIL\s+node\.e2e-code.*\(advisory\)/, /FAIL\s+node\.changelog-exists.*\(advisory\)/, /FAIL\s+e2e-code\s/],
   });
-  lr(control, ["fix", "--repo", bare, "--recipe", "node-e2e-code", "--dry-run"], { out: ["+++ b/CHANGELOG.md", "+# Changelog"] });
+  lr(control, ["fix", "--repo", bare, "--recipe", "node.e2e-code", "--dry-run"], { out: ["+++ b/CHANGELOG.md", "+# Changelog"] });
+
+  // Part of a package: what the control repo leaves out is not in its catalog, and a policy that names it is refused.
+  const whole = readFileSync(join(control, "lanterna-rubra.yml"), "utf8");
+  writeFileSync(
+    join(control, "lanterna-rubra.yml"),
+    whole.replace('    - "@e2e/recipes-node"\n', '    - name: "@e2e/recipes-node"\n      exclude: [changelog-exists]\n'),
+  );
+  lr(control, ["validate"], { code: 1, out: ['names recipe "node.changelog-exists", which is not in the catalog'] });
+  writeFileSync(join(control, "lanterna-rubra.yml"), whole);
+  lr(control, ["validate"], { out: ["Valid."] });
 
   // 4. The example control repo from this repository, installed the same way.
   console.log("\nexamples/control-repo");
@@ -257,7 +270,7 @@ try {
   console.log("\nNo control repo");
   lr(checkout, ["run"], { code: 3, out: ["No recipes to evaluate with", "`lr init` creates a control repo."] });
   // The fix of a recipe that came from the registry, with the template its package brought.
-  lr(control, ["fix", "--repo", checkout, "--recipe", "contents-gitignore-exists"], { out: ["+++ b/.gitignore"] });
+  lr(control, ["fix", "--repo", checkout, "--recipe", "contents.contents-gitignore-exists"], { out: ["+++ b/.gitignore"] });
 
   console.log(`\nEnd-to-end: ${step} commands behaved as expected.`);
 } finally {

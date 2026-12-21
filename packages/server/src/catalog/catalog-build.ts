@@ -67,8 +67,11 @@ export function manifestOf(entry: CatalogEntry): RecipeManifestRecord {
  * with the engine version means an upgrade of the server re-evaluates every pair once — the
  * engine is part of what produces a result.
  */
-export function storedDigest(entry: Pick<CatalogEntry, "kind" | "digest">): string {
-  return sha256Hex(`${ENGINE_VERSION}\n${entry.kind}\n${entry.digest}`);
+export function storedDigest(entry: Pick<CatalogEntry, "kind" | "digest"> & { package?: { namespace?: string } }): string {
+  // A package's recipe goes by the namespace its package has in this catalog: the same file
+  // under another namespace is another recipe, with other ids for what it depends on.
+  const namespace = entry.package?.namespace;
+  return sha256Hex(`${ENGINE_VERSION}\n${entry.kind}\n${entry.digest}${namespace === undefined ? "" : `\n${namespace}`}`);
 }
 
 const INSTALL_ENV = [
@@ -160,8 +163,9 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
   }
   // `format` changes when a build starts storing something it did not before: policies, in 2;
   // the templates fixes render, in 3; in 4 it stopped storing recipes of the product's own, so
-  // that a catalog built with them is built again.
-  const key = { engine: ENGINE_VERSION, control: snapshot.key, format: 4 };
+  // that a catalog built with them is built again; in 5 a package's recipes are stored under
+  // their namespace.
+  const key = { engine: ENGINE_VERSION, control: snapshot.key, format: 5 };
   const sourceKey = hashOf(options.preview ? { ...key, preview: true } : key);
   const result = (id: number, built: boolean): CatalogBuildResult =>
     snapshot.commit === undefined ? { id, built } : { id, built, commit: snapshot.commit };
@@ -236,7 +240,7 @@ export async function buildCatalog(deps: CoreDeps, source: ControlSource, option
         origin: entry.origin,
         manifest: manifestOf(entry),
       };
-      if (entry.package !== undefined) stored.package = entry.package;
+      if (entry.package !== undefined) stored.package = { name: entry.package.name, version: entry.package.version };
       if (entry.file !== undefined) stored.file = entry.file;
       if (entry.source !== undefined) stored.source = entry.source;
       return stored;

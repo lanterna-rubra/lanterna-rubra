@@ -11,6 +11,7 @@ import {
   linkSdk,
   lr,
   tempDir,
+  testId,
   write,
   yamlRecipe,
 } from "./helpers.ts";
@@ -354,18 +355,20 @@ describe("lr run", () => {
     expect(bare.stdout).toBe("");
   });
 
-  test("a recipe of the control repo replaces a package's recipe of the same id", async () => {
+  test("a recipe of the control repo with the id a package's recipe was written with is another recipe", async () => {
     const repo = tempDir("lr-repo-");
     write(repo, { "docs/README.md": "# r" });
-    const packaged = await lr(["run", "--repo", repo, "--recipe", "readme-exists"], controlRepoWithTestRecipes());
+    const root = controlRepoWithTestRecipes(
+      { "recipes/readme-exists.yml": yamlRecipe("readme-exists", "  check:\n    fileExists: docs/README.md") },
+      ["readme-exists"],
+    );
+    // The package's recipe goes by its package's namespace, and is the one it was.
+    const packaged = await lr(["run", "--repo", repo, "--recipe", testId("readme-exists")], root);
     expect(packaged.code).toBe(1);
-
-    const root = controlRepoWithTestRecipes({
-      "recipes/readme-exists.yml": yamlRecipe("readme-exists", "  check:\n    fileExists: docs/README.md"),
-    });
     const local = await lr(["run", "--repo", repo, "--recipe", "readme-exists"], root);
     expect(local.stdout).toContain("Recipe readme-exists");
     expect(local.code).toBe(0);
+    expect((await lr(["validate"], root)).code).toBe(0);
   });
 
   test("a recipe that fails to load is reported, the rest still run, and the exit code is 2", async () => {
@@ -560,11 +563,11 @@ describe("lr fix", () => {
   test("the fix of a package's recipe renders the package's template, and the organization can override it", async () => {
     const repo = tempDir("billing-api-");
     write(repo, { "main.go": "package main\n" });
-    const packaged = await lr(["fix", "--repo", repo, "--recipe", "readme-exists"], controlRepoWithTestRecipes());
+    const packaged = await lr(["fix", "--repo", repo, "--recipe", testId("readme-exists")], controlRepoWithTestRecipes());
     expect(packaged.stdout).toContain("+> **TODO:** one paragraph");
 
     const root = controlRepoWithTestRecipes({ "templates/readme.md.hbs": "# {{repo.name}} (ACME)\n" });
-    const overridden = await lr(["fix", "--repo", repo, "--recipe", "readme-exists"], root);
+    const overridden = await lr(["fix", "--repo", repo, "--recipe", testId("readme-exists")], root);
     expect(overridden.stdout).toMatch(/\+# billing-api-\w+ \(ACME\)/);
   });
 });

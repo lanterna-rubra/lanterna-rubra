@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 
 import { FakeGitHub } from "@lanterna-rubra/provider-github/fake";
 
-import { controlRepoWithTestRecipes, lr, tempDir, yamlRecipe } from "./helpers.ts";
+import { controlRepoWithTestRecipes, lr, tempDir, testId, yamlRecipe } from "./helpers.ts";
 
 const leftovers = () => readdirSync(tmpdir()).filter((name) => name.startsWith("lr-remote-")).length;
 
@@ -75,12 +75,12 @@ describe("lr run --repo <url>", () => {
     expect(json.skipped).toEqual([]);
     const status = Object.fromEntries(json.results.map((item: { recipeId: string; status: string }) => [item.recipeId, item.status]));
     expect(status).toMatchObject({
-      "readme-exists": "pass",
-      "default-branch-protected": "pass",
-      "default-branch-requires-review": "pass",
-      "default-branch-name": "pass",
-      "repo-has-description": "pass",
-      "codeowners-members-valid": "pass",
+      [testId("readme-exists")]: "pass",
+      [testId("default-branch-protected")]: "pass",
+      [testId("default-branch-requires-review")]: "pass",
+      [testId("default-branch-name")]: "pass",
+      [testId("repo-has-description")]: "pass",
+      [testId("codeowners-members-valid")]: "pass",
       "tier-one-has-owners": "pass",
     });
     expect(result.code).toBe(json.summary.fail > 0 ? 1 : 0);
@@ -93,9 +93,9 @@ describe("lr run --repo <url>", () => {
     const result = await lr(["run", "--repo", "https://github.com/acme/messy"], root, env);
     expect(result.code).toBe(1);
     expect(result.stdout).toContain("messy  https://github.com/acme/messy  (master @ ");
-    expect(result.stdout).toMatch(/FAIL\s+default-branch-protected/);
-    expect(result.stdout).toMatch(/FAIL\s+default-branch-name/);
-    expect(result.stdout).toMatch(/FAIL\s+codeowners-members-valid/);
+    expect(result.stdout).toMatch(/FAIL\s+standard-catalog\.default-branch-protected/);
+    expect(result.stdout).toMatch(/FAIL\s+standard-catalog\.default-branch-name/);
+    expect(result.stdout).toMatch(/FAIL\s+standard-catalog\.codeowners-members-valid/);
     expect(result.stdout).toContain("@gone");
     expect(result.stdout).toMatch(/n\/a\s+tier-one-has-owners/);
     expect(result.stdout).not.toContain("Skipped");
@@ -104,7 +104,7 @@ describe("lr run --repo <url>", () => {
   test("an empty repository has no files and is still evaluated on what it has", async () => {
     const json = (await lr(["run", "--repo", "https://github.com/acme/hollow", "--format", "json"], root, env)).json();
     const status = Object.fromEntries(json.results.map((item: { recipeId: string; status: string }) => [item.recipeId, item.status]));
-    expect(status["readme-exists"]).toBe("fail");
+    expect(status[testId("readme-exists")]).toBe("fail");
     expect(json.repository.headSha ?? null).toBeNull();
   });
 
@@ -123,7 +123,7 @@ describe("lr run --repo <url>", () => {
     fake.failNext(/\/orgs\/acme\/members/, 403);
     const result = await lr(["run", "--repo", "https://github.com/acme/tidy"], root, env);
     expect(result.stdout).toContain("Skipped — needs data the token could not read:");
-    expect(result.stdout).toMatch(/skipped\s+codeowners-members-valid\s+needs org/);
+    expect(result.stdout).toMatch(/skipped\s+standard-catalog\.codeowners-members-valid\s+needs org/);
     fake.clearFailures();
   });
 
@@ -168,7 +168,7 @@ describe("lr run --repo <url>", () => {
 
   test("a local path still works as before", async () => {
     const repo = tempDir("lr-repo-");
-    const result = await lr(["run", "--repo", repo, "--recipe", "readme-exists"], root, env);
+    const result = await lr(["run", "--repo", repo, "--recipe", testId("readme-exists")], root, env);
     expect(result.code).toBe(1);
     expect(fake.log.length).toBeGreaterThan(0);
   });

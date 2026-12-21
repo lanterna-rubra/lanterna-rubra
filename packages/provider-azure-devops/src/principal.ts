@@ -1,4 +1,4 @@
-import { createHash, createSign, X509Certificate } from "node:crypto";
+import { constants, createHash, sign, X509Certificate } from "node:crypto";
 
 import { ProviderError, withoutTrailingSlashes } from "@lanterna-rubra/core";
 
@@ -56,12 +56,13 @@ export function clientAssertion(options: { clientId: string; audience: string; c
     );
   let thumbprint: Buffer;
   try {
-    thumbprint = createHash("sha1").update(new X509Certificate(certificate).raw).digest();
+    thumbprint = createHash("sha256").update(new X509Certificate(certificate).raw).digest();
   } catch {
     throw new ProviderError("The certificate of the Azure DevOps service principal could not be read: it is not a certificate in PEM");
   }
   const seconds = Math.floor(options.now / 1000);
-  const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT", x5t: base64url(thumbprint) }));
+  // As the directory documents it: PS256, and the certificate named by the SHA-256 of its DER encoding.
+  const header = base64url(JSON.stringify({ alg: "PS256", typ: "JWT", "x5t#S256": base64url(thumbprint) }));
   const claims = base64url(
     JSON.stringify({
       aud: options.audience,
@@ -73,7 +74,11 @@ export function clientAssertion(options: { clientId: string; audience: string; c
     }),
   );
   try {
-    const signature = createSign("RSA-SHA256").update(`${header}.${claims}`).sign(key);
+    const signature = sign("sha256", Buffer.from(`${header}.${claims}`), {
+      key,
+      padding: constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: constants.RSA_PSS_SALTLEN_DIGEST,
+    });
     return `${header}.${claims}.${base64url(signature)}`;
   } catch {
     throw new ProviderError("The certificate of the Azure DevOps service principal cannot sign: its private key has to be an RSA key");

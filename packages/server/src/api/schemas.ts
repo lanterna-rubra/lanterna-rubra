@@ -778,6 +778,7 @@ export const remediationStatus = z.object({
   connections: z.array(
     z.object({
       id: z.string(),
+      provider: z.string().describe("The provider the connection is at: `github`, `azure-devops`."),
       declared: z.enum(["read-only", "read-write"]),
       mode: z
         .enum(["read-only", "read-write"])
@@ -785,7 +786,9 @@ export const remediationStatus = z.object({
       code: z.string().nullable().describe("Why it is read-only: `not_declared`, `not_granted`, `no_remediator`, `removed`."),
       reason: z.string().nullable(),
       missing: z.array(z.string()).describe("Permissions the provider would have to grant."),
-      workflows: z.boolean().describe("Whether a fix may change workflow files there."),
+      workflows: z
+        .boolean()
+        .describe("Whether a fix may change workflow files there. GitHub's: Azure DevOps sets no files apart, and it is false there."),
       checkedAt: nullableTimestamp.describe("When the provider was last asked what it grants."),
     }),
   ),

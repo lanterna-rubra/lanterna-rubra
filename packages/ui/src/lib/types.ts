@@ -371,6 +371,7 @@ export interface RemediationStatus {
   dryRun: boolean;
   connections: Array<{
     id: string;
+    provider: string;
     declared: "read-only" | "read-write";
     mode: "read-only" | "read-write";
     code: string | null;

@@ -438,14 +438,22 @@ what the plan says. The record of the trial is
 
 - AX8's "closed by another account": the test organization has one account.
 - AX10's "installed once": the chart was rendered and linted with the tokens, not installed.
-- WI6: the UI was not looked at with a connection of this provider.
 - AX13, the trial of SP5: the test organization is connected to no directory.
+
+**WI6, as done**
+
+The UI was looked at over a stand-in for the service, not over the service: the overview, the
+repositories of a project under their `<project>/<repository>` names, a repository's page and
+its link to the provider, a fix proposed from its page and its pull request's link, and the
+remediation page. One thing was wrong and is changed: a connection's "Workflow files" said
+"Never changed", which is GitHub's rule. The status now names each connection's provider, and
+the page says of a connection elsewhere that such a file is changed as any other.
 
 **The service principal (SP), as built**
 
 - SP1: `servicePrincipal()` of the provider's package — the client-credentials grant of the
-  directory, with a secret or with a statement signed by a certificate's key (RS256, the
-  certificate named by its SHA-1 thumbprint). A token is kept until five minutes before it
+  directory, with a secret or with a statement signed by a certificate's key (PS256, the
+  certificate named by the SHA-256 of its DER encoding, as the directory documents it). A token is kept until five minutes before it
   runs out; several requests at once wait for one answer; a failure is not kept.
 - SP2: the four variables, and the same after `LR_AZURE_DEVOPS_WRITE_`; `_CERTIFICATE_FILE`
   holds the certificate and its key in one PEM. A token and a principal for the same purpose

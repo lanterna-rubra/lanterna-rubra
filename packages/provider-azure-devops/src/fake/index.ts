@@ -3,7 +3,7 @@
  * and one project of it, served over HTTP as the service serves them. It keeps repositories
  * with commits, refs and pull requests in memory, and records what was written.
  */
-import { createHash, createVerify, X509Certificate } from "node:crypto";
+import { constants, createHash, verify, X509Certificate } from "node:crypto";
 
 import { gitBlobSha } from "@lanterna-rubra/core";
 
@@ -600,20 +600,23 @@ export class FakeAzureDevOps {
       let good: boolean;
       try {
         const said = read<{ aud?: string; iss?: string; sub?: string; exp?: number; nbf?: number }>(claims);
-        const how = read<{ alg?: string; x5t?: string }>(header);
+        const how = read<{ alg?: string; "x5t#S256"?: string }>(header);
         const certificate = new X509Certificate(principal.certificate ?? "");
         good =
           form.get("client_assertion_type") === "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" &&
-          how.alg === "RS256" &&
-          how.x5t === createHash("sha1").update(certificate.raw).digest().toString("base64url") &&
+          how.alg === "PS256" &&
+          how["x5t#S256"] === createHash("sha256").update(certificate.raw).digest().toString("base64url") &&
           said.iss === clientId &&
           said.sub === clientId &&
           said.aud === `${url.origin}${url.pathname}` &&
           (said.exp ?? 0) * 1000 > Date.now() &&
           (said.nbf ?? 0) * 1000 <= Date.now() &&
-          createVerify("RSA-SHA256")
-            .update(`${header}.${claims}`)
-            .verify(certificate.publicKey, Buffer.from(signature ?? "", "base64url"));
+          verify(
+            "sha256",
+            Buffer.from(`${header}.${claims}`),
+            { key: certificate.publicKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST },
+            Buffer.from(signature ?? "", "base64url"),
+          );
       } catch {
         good = false;
       }

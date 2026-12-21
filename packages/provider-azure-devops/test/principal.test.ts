@@ -137,8 +137,9 @@ describe("a service principal of Microsoft Entra ID", () => {
       .split(".")
       .slice(0, 2)
       .map((part) => JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<string, unknown>);
-    expect(header).toMatchObject({ alg: "RS256", typ: "JWT" });
-    expect(typeof header?.["x5t"]).toBe("string");
+    expect(header).toMatchObject({ alg: "PS256", typ: "JWT" });
+    expect(typeof header?.["x5t#S256"]).toBe("string");
+    expect(header?.["x5t"]).toBeUndefined();
     expect(claims).toMatchObject({
       aud: "https://login.example/tenant/oauth2/v2.0/token",
       iss: CLIENT,

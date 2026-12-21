@@ -346,13 +346,14 @@ describe("an installation with a connection at each provider", () => {
     const [ado, gh] = await w.connections();
     expect(ado).toMatchObject({
       id: "ado",
+      provider: "azure-devops",
       declared: "read-write",
       mode: "read-only",
       code: "not_granted",
       reason: NO_WRITE_TOKEN,
       missing: [],
     });
-    expect(gh).toMatchObject({ id: "gh", mode: "read-write" });
+    expect(gh).toMatchObject({ id: "gh", provider: "github", mode: "read-write" });
     const refused = await w.propose("ado", "ledger");
     expect(refused.status).toBe(409);
     expect(refused.body.error).toEqual({ code: "read_only", message: NO_WRITE_TOKEN });

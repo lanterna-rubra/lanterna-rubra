@@ -257,6 +257,50 @@ describe("start-up settings", () => {
     }
   });
 
+  test("Azure DevOps: a token that reads for the scheduler, one that writes for the remediator, and neither for anybody else", () => {
+    const base = { LR_DATABASE_URL: DB };
+    const scheduler = { ...base, LR_CONTROL_REPO: "/control", LR_INTERNAL_TOKEN: TOKEN };
+    const directory = mkdtempSync(join(tmpdir(), "lr-settings-"));
+    writeFileSync(join(directory, "read"), "read-token\n");
+    writeFileSync(join(directory, "write"), "write-token\n");
+
+    const reads = readSettings("scheduler", { ...scheduler, LR_AZURE_DEVOPS_TOKEN_FILE: join(directory, "read") });
+    expect(reads.azureDevOps).toEqual({ token: "read-token" });
+    expect(reads.azureDevOpsWrite).toBeUndefined();
+    expect(reads.azureDevOpsRequestsPerMinute).toBe(300);
+    expect(reads.azureDevOpsUrl).toBeUndefined();
+    expect(readSettings("scheduler", { ...scheduler, LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE: "0" }).azureDevOpsRequestsPerMinute).toBe(0);
+
+    // The token that writes is enough for a remediator that writes to Azure DevOps alone.
+    const writes = readSettings("remediator", { ...base, LR_AZURE_DEVOPS_WRITE_TOKEN_FILE: join(directory, "write") });
+    expect(writes.azureDevOpsWrite).toEqual({ token: "write-token" });
+    expect(writes.azureDevOps).toBeUndefined();
+    // The token that reads is not one that writes.
+    expect(problems("remediator", { ...base, LR_AZURE_DEVOPS_TOKEN: "read-token" }).join(" ")).toContain("LR_AZURE_DEVOPS_WRITE_TOKEN");
+    // One process for everything holds both.
+    const all = readSettings("all", {
+      ...base,
+      LR_CONTROL_REPO: "/control",
+      LR_API_TOKENS: `ci:${TOKEN}`,
+      LR_AZURE_DEVOPS_TOKEN: "read-token",
+      LR_AZURE_DEVOPS_WRITE_TOKEN: "write-token",
+    });
+    expect([all.azureDevOps?.token, all.azureDevOpsWrite?.token]).toEqual(["read-token", "write-token"]);
+
+    // No other role may hold the one that writes, and neither a worker nor the API holds any.
+    for (const role of ["scheduler", "worker", "api"] as const) {
+      expect(problems(role, { ...base, LR_AZURE_DEVOPS_WRITE_TOKEN: "write-token" }).join(" ")).toContain(
+        `The ${role} role must not be given the token that writes to Azure DevOps (LR_AZURE_DEVOPS_WRITE_TOKEN): only the remediator writes.`,
+      );
+    }
+    expect(
+      problems("worker", { ...base, LR_BROKER_URL: "http://scheduler:8080", LR_INTERNAL_TOKEN: TOKEN, LR_AZURE_DEVOPS_TOKEN: "x" }),
+    ).toEqual(["A worker must not be given provider credentials (LR_AZURE_DEVOPS_TOKEN): it gets a token per job from the scheduler."]);
+    expect(problems("api", { ...base, LR_API_TOKENS: `ci:${TOKEN}`, LR_AZURE_DEVOPS_TOKEN: "x" })).toEqual([
+      "The api role must not be given provider credentials (LR_AZURE_DEVOPS_TOKEN): it never reads from the provider.",
+    ]);
+  });
+
   test("sign-in through GitHub: the App's client id and secret, and the address people use", () => {
     const base = { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}` };
     // Nothing set: only tokens, a week at most, half a day idle, members allowed.

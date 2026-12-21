@@ -283,7 +283,10 @@ export class RateLimitedError extends EngineError {
 
 /** Where repository attributes come from (SPEC §5.4, §15). */
 export interface AttributeSource {
-  resolve(repository: ProviderRepository, connection: { id: string; organization?: string }): Record<string, AttributeValue>;
+  resolve(
+    repository: ProviderRepository,
+    connection: { id: string; organization?: string; project?: string | null },
+  ): Record<string, AttributeValue>;
 }
 
 /**
@@ -295,6 +298,8 @@ export const providerMetadataAttributes: AttributeSource = {
     const attributes: Record<string, AttributeValue> = { ...repository.properties };
     attributes.connection = connection.id;
     attributes.org = connection.organization ?? repository.owner;
+    // Where a connection covers one project of an organization, as at Azure DevOps.
+    if (connection.project !== undefined && connection.project !== null) attributes.project = connection.project;
     attributes.archived = repository.archived;
     attributes.fork = repository.fork;
     // The moment of creation never changes; the moment of the last push is not an attribute a

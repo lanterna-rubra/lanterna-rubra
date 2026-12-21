@@ -26,6 +26,12 @@ export interface ServerSettings {
   /** A second GitHub App, for writing alone. Read by the remediator and by nothing else. */
   githubWrite?: Extract<GitHubCredentials, { kind: "app" }>;
   githubApiUrl?: string;
+  /** The token Azure DevOps is read with. */
+  azureDevOps?: { token: string };
+  /** The token that writes to Azure DevOps. Read by the remediator and by nothing else. */
+  azureDevOpsWrite?: { token: string };
+  /** Where Azure DevOps is, when it is not `https://dev.azure.com`: a stand-in, for a test. */
+  azureDevOpsUrl?: string;
   apiTokens: ApiToken[];
   /** The address people reach the server at, e.g. https://lanterna.example.com. */
   publicUrl?: string;
@@ -59,6 +65,8 @@ export interface ServerSettings {
   workerStopSeconds: number;
   /** Provider rate-limit points the installation may spend per minute and connection on repository content. 0: no pacing. */
   providerPointsPerMinute: number;
+  /** Requests for repository content the installation may make per minute and connection at Azure DevOps. 0: no pacing. */
+  azureDevOpsRequestsPerMinute: number;
   /** Requests that create content the remediator makes on one connection, at most: in a minute and in an hour. */
   writeRequestsPerMinute: number;
   writeRequestsPerHour: number;
@@ -144,6 +152,7 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     workerConcurrency: integer("LR_WORKER_CONCURRENCY", 4, 1, 256),
     workerStopSeconds: integer("LR_WORKER_STOP_SECONDS", 90, 1, 86_400),
     providerPointsPerMinute: integer("LR_PROVIDER_POINTS_PER_MINUTE", 700, 0, 100_000),
+    azureDevOpsRequestsPerMinute: integer("LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE", 300, 0, 100_000),
     // GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; the defaults stay under both.
     writeRequestsPerMinute: integer("LR_WRITE_REQUESTS_PER_MINUTE", 60, 5, 1_000_000),
     writeRequestsPerHour: integer("LR_WRITE_REQUESTS_PER_HOUR", 400, 5, 1_000_000),
@@ -237,9 +246,29 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
       if (installationId !== undefined) settings.githubWrite.installationId = installationId;
     }
   }
-  if (role === "remediator" && settings.githubWrite === undefined && settings.github?.kind !== "app")
+
+  // Azure DevOps: a token that reads, and one that writes, which the remediator alone is given.
+  const azureToken = secret("LR_AZURE_DEVOPS_TOKEN");
+  if (azureToken !== undefined) settings.azureDevOps = { token: azureToken };
+  const azureWriteToken = secret("LR_AZURE_DEVOPS_WRITE_TOKEN");
+  if (azureWriteToken !== undefined) {
+    if (!remediates)
+      problems.push(
+        `The ${role} role must not be given the token that writes to Azure DevOps (LR_AZURE_DEVOPS_WRITE_TOKEN): only the remediator writes.`,
+      );
+    else settings.azureDevOpsWrite = { token: azureWriteToken };
+  }
+  const azureDevOpsUrl = plain("LR_AZURE_DEVOPS_URL");
+  if (azureDevOpsUrl !== undefined) settings.azureDevOpsUrl = withoutTrailingSlashes(azureDevOpsUrl);
+
+  if (
+    role === "remediator" &&
+    settings.githubWrite === undefined &&
+    settings.github?.kind !== "app" &&
+    settings.azureDevOpsWrite === undefined
+  )
     problems.push(
-      "The remediator needs a GitHub App that may write: LR_GITHUB_WRITE_APP_ID and LR_GITHUB_WRITE_PRIVATE_KEY, or LR_GITHUB_APP_ID and LR_GITHUB_PRIVATE_KEY. A personal token never writes.",
+      "The remediator needs a GitHub App that may write: LR_GITHUB_WRITE_APP_ID and LR_GITHUB_WRITE_PRIVATE_KEY, or LR_GITHUB_APP_ID and LR_GITHUB_PRIVATE_KEY. A personal token never writes. Or, where it writes to Azure DevOps alone, the token that writes there: LR_AZURE_DEVOPS_WRITE_TOKEN.",
     );
 
   const tokens = secret("LR_API_TOKENS");
@@ -320,11 +349,15 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     if (internalToken === undefined) problems.push("LR_INTERNAL_TOKEN: required. The secret workers and schedulers share.");
     if (settings.github !== undefined)
       problems.push("A worker must not be given provider credentials (LR_GITHUB_*): it gets a token per job from the scheduler.");
+    if (settings.azureDevOps !== undefined)
+      problems.push("A worker must not be given provider credentials (LR_AZURE_DEVOPS_TOKEN): it gets a token per job from the scheduler.");
   }
   if (role === "api" && settings.github !== undefined)
     problems.push(
       "The api role must not be given provider credentials (LR_GITHUB_*): it never reads from the provider. Sign-in has its own, LR_SIGNIN_GITHUB_*, which can read nothing.",
     );
+  if (role === "api" && settings.azureDevOps !== undefined)
+    problems.push("The api role must not be given provider credentials (LR_AZURE_DEVOPS_TOKEN): it never reads from the provider.");
   if (role === "scheduler" && internalToken === undefined)
     problems.push("LR_INTERNAL_TOKEN: required. The secret workers and schedulers share.");
 

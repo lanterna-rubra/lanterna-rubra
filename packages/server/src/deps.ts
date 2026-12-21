@@ -1,6 +1,7 @@
 import type {
   MaterializeLimits,
   MaterializeResult,
+  ObservedRequest,
   OwnershipResolver,
   ProviderTraits,
   RepositoryToken,
@@ -111,3 +112,15 @@ export interface CoreDeps {
   /** What the process measures and traces. Nothing, unless it was handed something. */
   telemetry?: Telemetry;
 }
+
+/** What is told of the requests a kit makes: each one, and each wait for a limit of the provider. */
+export interface ProviderObserver {
+  onRequest(connectionId: string, request: ObservedRequest): void;
+  onWait(connectionId: string, wait: { resource: string; ms: number }): void;
+}
+
+/**
+ * What the requests for the control repo are counted under, where a connection's are counted
+ * under its id: they are made before there is any connection, and this is no id a connection can have.
+ */
+export const CONTROL_REQUESTS = "(control)";

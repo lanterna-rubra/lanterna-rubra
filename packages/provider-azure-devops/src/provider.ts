@@ -351,9 +351,10 @@ export class AzureDevOpsProvider implements ScmProvider {
 /**
  * `<project>/<repository>` and the organization, from the address of a repository at Azure
  * DevOps Services — `https://dev.azure.com/<organization>/<project>/_git/<repository>`, with
- * or without a user before the host; undefined when it is not one.
+ * or without a user before the host; undefined when it is not one. `baseUrl` is where the
+ * service is when it is somewhere else, as it is for a test.
  */
-export function parseRepositoryReference(reference: string): { organization: string; fullName: string } | undefined {
+export function parseRepositoryReference(reference: string, baseUrl?: string): { organization: string; fullName: string } | undefined {
   let url: URL;
   try {
     url = new URL(reference);
@@ -371,7 +372,7 @@ export function parseRepositoryReference(reference: string): { organization: str
   const host = url.hostname.toLowerCase();
   let organization: string | undefined;
   let rest: string[];
-  if (host === "dev.azure.com") {
+  if (host === "dev.azure.com" || (baseUrl !== undefined && sameOrigin(url, baseUrl))) {
     organization = decoded[0];
     rest = decoded.slice(1);
   } else if (host.endsWith(".visualstudio.com")) {
@@ -392,9 +393,18 @@ export function parseRepositoryReference(reference: string): { organization: str
   return { organization, fullName: `${project}/${repository}` };
 }
 
-/** Whether an address is at Azure DevOps Services at all: what decides which provider a URL is for. */
-export function isAzureDevOpsUrl(reference: string): boolean {
+const sameOrigin = (url: URL, other: string): boolean => {
   try {
+    return new URL(other).origin === url.origin;
+  } catch {
+    return false;
+  }
+};
+
+/** Whether an address is at Azure DevOps Services at all: what decides which provider a URL is for. */
+export function isAzureDevOpsUrl(reference: string, baseUrl?: string): boolean {
+  try {
+    if (baseUrl !== undefined && sameOrigin(new URL(reference), baseUrl)) return true;
     const host = new URL(reference).hostname.toLowerCase();
     return host === "dev.azure.com" || host.endsWith(".visualstudio.com");
   } catch {

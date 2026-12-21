@@ -19,6 +19,7 @@
   "dependencies": {
     "@lanterna-rubra/core": "workspace:*",
     "@lanterna-rubra/declarative": "workspace:*",
+    "@lanterna-rubra/provider-azure-devops": "workspace:*",
     "@lanterna-rubra/provider-github": "workspace:*",
     "@lanterna-rubra/sdk": "workspace:*",
     "yaml": "^2.9.1"

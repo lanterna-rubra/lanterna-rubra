@@ -20,6 +20,7 @@
   "dependencies": {
     "@lanterna-rubra/core": "workspace:*",
     "@lanterna-rubra/declarative": "workspace:*",
+    "@lanterna-rubra/provider-azure-devops": "workspace:*",
     "@lanterna-rubra/provider-github": "workspace:*",
     "@lanterna-rubra/store": "workspace:*",
     "@lanterna-rubra/ui": "workspace:*",

@@ -25,6 +25,9 @@ value — the way container platforms mount secrets.
 | `LR_GITHUB_WRITE_PRIVATE_KEY` *(secret)* | `all`, `remediator` | The private key of that App, in PEM. |
 | `LR_GITHUB_WRITE_INSTALLATION_ID` | `all`, `remediator` | Optional. Skips looking its installation up. |
 | `LR_GITHUB_API_URL` | any | Overrides the GitHub API address for every connection. For testing against a stand-in; a GitHub Enterprise Server is named per connection in `lanterna-rubra.yml`. |
+| `LR_AZURE_DEVOPS_TOKEN` *(secret)* | `all`, `scheduler`, `remediator` | The personal access token Azure DevOps is read with: inventory, policies, teams and content, for every connection of that provider. A worker is handed it for the job it holds. |
+| `LR_AZURE_DEVOPS_WRITE_TOKEN` *(secret)* | `all`, `remediator` | The personal access token that writes to Azure DevOps: branches and pull requests. Without it a connection there is read-only, whatever it declares. No other role may be given it. |
+| `LR_AZURE_DEVOPS_URL` | any | Where Azure DevOps is, in place of `https://dev.azure.com`. For testing against a stand-in. |
 | `LR_API_TOKENS` *(secret)* | `all`, `api` | **Required.** The tokens the API accepts: `name:token`, separated by commas or line breaks. Each token has at least 16 characters. The name appears in the audit log. |
 | `LR_PUBLIC_URL` | `all`, `api` | The address people reach the server at, without a path: `https://lanterna.example.com`. **Required** for sign-in through GitHub. Behind a proxy it is also what tells the server which origin its own pages have. |
 | `LR_SIGNIN_GITHUB_CLIENT_ID` | `all`, `api` | Switches sign-in through GitHub on: the GitHub App's *Client ID* — not its App ID. See [Signing in](sign-in.md). |
@@ -42,6 +45,7 @@ value — the way container platforms mount secrets.
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by this process. Default `4`. |
 | `LR_WORKER_STOP_SECONDS` | `all`, `worker` | How long a worker that is asked to stop goes on with the repositories and fixes in its hands. What has not ended by then is given back, with its attempt, for another worker to take. Default `90`; set it some thirty seconds under the time the process is given before it is killed. See [scaling workers](operations.md#scaling-workers). |
 | `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace at which repositories are fetched from the provider, per connection, in the provider's rate-limit points per minute. Default `700`; `0` turns pacing off. See [the provider's rate limits](operations.md#the-providers-rate-limits). |
+| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | The same pace for a connection at Azure DevOps, which counts in requests: fetching one repository takes three. Default `300`; `0` turns pacing off. Whatever is set, a pause the service asks for is kept. |
 | `LR_WRITE_REQUESTS_PER_MINUTE` | `all`, `remediator` | The most requests that create content — a commit, a branch, a pull request, a comment — the remediator makes on one connection in a minute. Default `60`: GitHub refuses more than 80. See [Remediation](operations.md#remediation). |
 | `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The same, in an hour. Default `400`: GitHub refuses more than 500. |
 | `LR_ISOLATION` | `all`, `worker` | How recipe code is confined: `process` (default) or `sandbox`, which adds the operating system's sandbox. See [isolation levels](operations.md#isolation-levels). |

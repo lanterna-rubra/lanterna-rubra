@@ -30,12 +30,14 @@ export function splitRecipeId(id: string): { namespace?: string; local: string }
  * when nothing of the name can be a namespace.
  */
 export function packageNamespace(name: string): string | undefined {
-  const namespace = name
-    .replace(/^@[^/]+\//, "")
-    .replace(/^(lanterna-rubra-)?recipes-/, "")
+  const subject = name.slice(name.startsWith("@") ? name.indexOf("/") + 1 : 0).replace(/^(lanterna-rubra-)?recipes-/, "");
+  // Its words, joined by single dashes: no pattern here has to look for where a run of dashes ends.
+  const words = subject
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^[^a-z]+|-+$/g, "");
+    .split(/[^a-z0-9]/)
+    .filter((word) => word !== "");
+  // A namespace begins with a letter: `3d-models` is `d-models`.
+  const namespace = words.join("-").replace(/^[^a-z]+/, "");
   return ID_PATTERN.test(namespace) ? namespace : undefined;
 }
 

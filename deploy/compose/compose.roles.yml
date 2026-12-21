@@ -65,6 +65,8 @@ services:
       LR_CONTROL_REPO: ${LR_CONTROL_REPO:?Set LR_CONTROL_REPO in .env}
       LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
       LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
+      # With a connection at Azure DevOps: the token that reads (docs/azure-devops.md).
+      LR_AZURE_DEVOPS_TOKEN: ${LR_AZURE_DEVOPS_TOKEN:-}
       LR_INTERNAL_TOKEN: ${LR_INTERNAL_TOKEN:?Set LR_INTERNAL_TOKEN in .env}
     secrets:
       - github_private_key
@@ -102,6 +104,8 @@ services:
       LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
       LR_GITHUB_WRITE_APP_ID: ${LR_GITHUB_WRITE_APP_ID:-}
       LR_GITHUB_WRITE_PRIVATE_KEY_FILE: ${LR_GITHUB_WRITE_APP_ID:+/run/secrets/github_write_private_key}
+      # The token that writes to Azure DevOps: in this container and in no other.
+      LR_AZURE_DEVOPS_WRITE_TOKEN: ${LR_AZURE_DEVOPS_WRITE_TOKEN:-}
     secrets:
       - github_private_key
       - github_write_private_key

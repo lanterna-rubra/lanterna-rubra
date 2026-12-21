@@ -1,4 +1,4 @@
-{{ include "lanterna-rubra.deployment" (dict "root" . "role" "scheduler" "keys" (list "github-private-key")) }}
+{{ include "lanterna-rubra.deployment" (dict "root" . "role" "scheduler" "keys" (include "lanterna-rubra.keys" (dict "root" .) | fromJsonArray)) }}
 ---
 # Where workers ask for tokens. Not for anything outside the namespace.
 apiVersion: v1

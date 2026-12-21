@@ -379,6 +379,52 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
     expect(render("minimal", "migration.beforeUpgrade=false").some((one) => one.kind === "Job")).toBe(false);
   });
 
+  test("Azure DevOps: the token that reads goes to the scheduler, the one that writes to the remediator, and neither to anybody else", () => {
+    const ado = ["azureDevOps.enabled=true", "azureDevOps.write=true", "azureDevOps.requestsPerMinute=120"];
+    const tokens = ["secrets.azureDevOpsToken=not-a-token", "secrets.azureDevOpsWriteToken=not-a-token"];
+    const manifests = render("full", ...ado, ...tokens);
+    const azure = (name: string) => secretKeysOf(manifests, name).filter((key) => key.startsWith("azure-devops"));
+    expect(azure("scheduler")).toEqual(["azure-devops-token"]);
+    expect(azure("remediator")).toEqual(["azure-devops-write-token"]);
+    expect(azure("worker")).toEqual([]);
+    expect(azure("api")).toEqual([]);
+    const settings = (name: string) => envOf(role(manifests, name)).filter((one) => one.startsWith("LR_AZURE_DEVOPS"));
+    expect(settings("scheduler")).toEqual(["LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE", "LR_AZURE_DEVOPS_TOKEN_FILE"]);
+    expect(settings("remediator")).toEqual(["LR_AZURE_DEVOPS_WRITE_TOKEN_FILE"]);
+    expect([...settings("worker"), ...settings("api")]).toEqual([]);
+    expect(Object.keys(named(manifests, "Secret", "lr-lanterna-rubra").stringData ?? {})).toEqual(
+      expect.arrayContaining(["azure-devops-token", "azure-devops-write-token", "github-private-key"]),
+    );
+
+    // Read only: nothing anywhere holds a token that writes there.
+    const reads = render("full", "azureDevOps.enabled=true", "secrets.azureDevOpsToken=not-a-token");
+    for (const name of ["scheduler", "worker", "remediator", "api"])
+      expect(secretKeysOf(reads, name)).not.toContain("azure-devops-write-token");
+    expect(Object.keys(named(reads, "Secret", "lr-lanterna-rubra").stringData ?? {})).not.toContain("azure-devops-write-token");
+
+    // Every connection there: no App is asked for, and no key of one is mounted.
+    const alone = helm(
+      "template",
+      "lr",
+      CHART,
+      ...["controlRepo.url=https://dev.azure.com/example/standards/_git/control", "existingSecret=lanterna-rubra", ...ado].flatMap(
+        (one) => ["--set", one],
+      ),
+    );
+    expect(alone.err).toBe("");
+    const only = (Bun.YAML.parse(alone.out) as (Manifest | null)[]).filter((one): one is Manifest => one !== null);
+    expect(secretKeysOf(only, "scheduler")).toEqual(["azure-devops-token", "database-url", "internal-token"]);
+    expect(secretKeysOf(only, "remediator")).toEqual(["azure-devops-write-token", "database-url"]);
+    for (const name of ["scheduler", "remediator"]) expect(envOf(role(only, name)).filter((one) => one.includes("GITHUB"))).toEqual([]);
+
+    // Unless told, nothing of it is there at all.
+    const without = render("full");
+    for (const name of ["scheduler", "worker", "remediator", "api"]) {
+      expect(envOf(role(without, name)).filter((one) => one.includes("AZURE"))).toEqual([]);
+      expect(secretKeysOf(without, name).filter((key) => key.startsWith("azure"))).toEqual([]);
+    }
+  });
+
   test("without a remediator nothing holds a key that writes", () => {
     const manifests = render("full", "remediator.enabled=false");
     expect(manifests.some((one) => one.metadata.name === "lr-lanterna-rubra-remediator")).toBe(false);
@@ -471,6 +517,22 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
       "github.appId is required",
     );
     expect(refused("-f", join(CHART, "ci/minimal-values.yaml"), "--set", "isolation=jail")).toContain("isolation");
+    const azure = ["-f", join(CHART, "ci/full-values.yaml"), "--set", "azureDevOps.enabled=true"];
+    expect(refused(...azure)).toContain("secrets.azureDevOpsToken is required with azureDevOps.enabled");
+    expect(refused(...azure, "--set", "secrets.azureDevOpsToken=x", "--set", "azureDevOps.write=true")).toContain(
+      "secrets.azureDevOpsWriteToken is required with azureDevOps.write",
+    );
+    // A remediator with nothing to write with would not start: said here, not in a pod's log.
+    expect(
+      refused(
+        "--set",
+        "existingSecret=x",
+        "--set",
+        "controlRepo.url=https://dev.azure.com/o/p/_git/c",
+        "--set",
+        "azureDevOps.enabled=true",
+      ),
+    ).toContain("remediator.enabled needs credentials that write");
     expect(refused("-f", join(CHART, "ci/minimal-values.yaml"), "--set", "wokrer.replicas=3")).toContain("wokrer");
     expect(refused("-f", join(CHART, "ci/full-values.yaml"), "--set", "secrets.githubWritePrivateKey=")).toContain(
       "secrets.githubWritePrivateKey is required",

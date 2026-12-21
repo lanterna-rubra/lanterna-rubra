@@ -37,6 +37,15 @@
       "additionalProperties": false,
       "properties": { "url": { "type": "string" }, "ref": { "type": "string" } }
     },
+    "azureDevOps": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "write": { "type": "boolean" },
+        "requestsPerMinute": { "$ref": "#/definitions/count" }
+      }
+    },
     "github": {
       "type": "object",
       "additionalProperties": false,
@@ -82,6 +91,8 @@
         "internalToken": { "type": "string" },
         "apiTokens": { "type": "string" },
         "githubPrivateKey": { "type": "string" },
+        "azureDevOpsToken": { "type": "string" },
+        "azureDevOpsWriteToken": { "type": "string" },
         "githubWritePrivateKey": { "type": "string" },
         "signinGithubClientSecret": { "type": "string" },
         "otlpHeaders": { "type": "string" }

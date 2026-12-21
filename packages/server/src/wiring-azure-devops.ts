@@ -60,7 +60,9 @@ export function azureDevOpsKit(options: AzureDevOpsKitOptions): ProviderKit {
     traits: () => AZURE_DEVOPS_TRAITS,
     provider(connection) {
       requireAzureDevOps(connection);
-      if (options.token === undefined) throw new ProviderError("This process holds no Azure DevOps credentials (LR_AZURE_DEVOPS_TOKEN)");
+      // A process that was told why it does not write can say so without a token to ask with.
+      if (options.token === undefined && options.readOnly === undefined)
+        throw new ProviderError("This process holds no Azure DevOps credentials (LR_AZURE_DEVOPS_TOKEN)");
       if (connection.project === undefined || connection.project === null || connection.project === "")
         throw new ProviderError(
           `Connection "${connection.id}" names no project: a connection to Azure DevOps covers one project of an organization`,
@@ -71,7 +73,7 @@ export function azureDevOpsKit(options: AzureDevOpsKitOptions): ProviderKit {
         const real = new AzureDevOpsProvider({
           organization: connection.organization,
           project: connection.project,
-          credential: personalAccessToken(options.token),
+          credential: options.token === undefined ? NO_TOKEN : personalAccessToken(options.token),
           ...hooks(connection.id),
         });
         provider = options.readOnly === undefined ? real : readOnly(real, options.readOnly);
@@ -97,6 +99,13 @@ export function azureDevOpsKit(options: AzureDevOpsKitOptions): ProviderKit {
     },
   };
 }
+
+/** What a process that was given no token asks with: nothing, and it says so where it is asked to. */
+const NO_TOKEN = {
+  token: (): string => {
+    throw new ProviderError("This process holds no Azure DevOps credentials (LR_AZURE_DEVOPS_WRITE_TOKEN)");
+  },
+};
 
 /** The same provider, which says it cannot write and why — without asking the service anything. */
 function readOnly(provider: ScmProvider, reason: string): ScmProvider {

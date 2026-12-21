@@ -57,6 +57,10 @@ spec:
                 configMapKeyRef: { name: lanterna-rubra, key: LR_GITHUB_APP_ID }
             - name: LR_GITHUB_PRIVATE_KEY_FILE
               value: /run/secrets/lanterna-rubra/github-private-key
+            # With a connection at Azure DevOps: the token that reads, `azure-devops-token` in the Secret.
+            - name: LR_AZURE_DEVOPS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: lanterna-rubra, key: azure-devops-token, optional: true }
             - name: LR_INTERNAL_TOKEN
               valueFrom:
                 secretKeyRef: { name: lanterna-rubra, key: internal-token }

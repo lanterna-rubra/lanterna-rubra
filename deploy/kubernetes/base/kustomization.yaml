@@ -7,6 +7,8 @@
 #     --from-literal=internal-token="$(openssl rand -hex 24)" \
 #     --from-literal=api-tokens="admin:$(openssl rand -hex 24)" \
 #     --from-file=github-private-key=./github-app.pem
+#   # with a connection at Azure DevOps, two keys more (docs/azure-devops.md):
+#   #   --from-literal=azure-devops-token=... --from-literal=azure-devops-write-token=...
 #   # edit config.yaml: the control repo and the GitHub App's ID at least
 #   kubectl apply -k deploy/kubernetes/base
 #

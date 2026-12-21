@@ -1,7 +1,8 @@
 {{- if .Values.remediator.enabled }}
-{{- $keys := list "github-private-key" }}
-{{- if .Values.github.write.appId }}
-{{- $keys = append $keys "github-write-private-key" }}
+{{- if not (or .Values.github.appId (and .Values.azureDevOps.enabled .Values.azureDevOps.write)) }}
+{{- if .Values.azureDevOps.enabled }}
+{{- fail "remediator.enabled needs credentials that write: github.appId, or azureDevOps.write. Where nothing is to be written, set remediator.enabled=false." }}
 {{- end }}
-{{ include "lanterna-rubra.deployment" (dict "root" . "role" "remediator" "keys" $keys) }}
+{{- end }}
+{{ include "lanterna-rubra.deployment" (dict "root" . "role" "remediator" "keys" (include "lanterna-rubra.keys" (dict "root" . "write" true) | fromJsonArray)) }}
 {{- end }}

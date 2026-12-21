@@ -19,6 +19,11 @@ helm install lanterna oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra \
   --set existingSecret=lanterna-rubra
 ```
 
+With a connection at Azure DevOps, the Secret holds its two tokens — `azure-devops-token`,
+which the scheduler reads with, and `azure-devops-write-token`, which the remediator alone is
+given — and the chart is told so: `--set azureDevOps.enabled=true --set azureDevOps.write=true`.
+Where every connection is there, `github.appId` and the App's key are left out.
+
 Metrics for Prometheus and traces for an OpenTelemetry collector are off until asked for:
 `--set metrics.enabled=true` — and `metrics.serviceMonitor.enabled=true` where the Prometheus
 operator runs — and `--set tracing.endpoint=http://otel-collector.observability:4318`.

@@ -147,15 +147,37 @@ capabilities: { drop: [ALL] }
 {{- end }}
 {{- end }}
 
+{{/* The App is required, unless every connection is at Azure DevOps. */}}
 {{- define "lanterna-rubra.env.githubApp" -}}
+{{- if or .Values.github.appId (not .Values.azureDevOps.enabled) -}}
 - name: LR_GITHUB_APP_ID
-  value: {{ include "lanterna-rubra.id" (required "github.appId is required: the ID of the GitHub App" .Values.github.appId) | quote }}
+  value: {{ include "lanterna-rubra.id" (required "github.appId is required: the ID of the GitHub App (or azureDevOps.enabled, where every connection is at Azure DevOps)" .Values.github.appId) | quote }}
 {{- with .Values.github.installationId }}
 - name: LR_GITHUB_INSTALLATION_ID
   value: {{ include "lanterna-rubra.id" . | quote }}
 {{- end }}
 - name: LR_GITHUB_PRIVATE_KEY_FILE
   value: /run/secrets/lanterna-rubra/github-private-key
+{{- end }}
+{{- end }}
+
+{{/* The files of the Secret a role mounts: the scheduler's, and with "write" the remediator's. */}}
+{{- define "lanterna-rubra.keys" -}}
+{{- $keys := list }}
+{{- if or .root.Values.github.appId (not .root.Values.azureDevOps.enabled) }}
+{{- $keys = append $keys "github-private-key" }}
+{{- end }}
+{{- if .write }}
+{{- if .root.Values.github.write.appId }}
+{{- $keys = append $keys "github-write-private-key" }}
+{{- end }}
+{{- if and .root.Values.azureDevOps.enabled .root.Values.azureDevOps.write }}
+{{- $keys = append $keys "azure-devops-write-token" }}
+{{- end }}
+{{- else if .root.Values.azureDevOps.enabled }}
+{{- $keys = append $keys "azure-devops-token" }}
+{{- end }}
+{{- toJson $keys }}
 {{- end }}
 
 {{- define "lanterna-rubra.env.scheduler" -}}
@@ -172,6 +194,14 @@ capabilities: { drop: [ALL] }
 {{- with .Values.scheduler.providerPointsPerMinute }}
 - name: LR_PROVIDER_POINTS_PER_MINUTE
   value: {{ . | quote }}
+{{- end }}
+{{- if .Values.azureDevOps.enabled }}
+- name: LR_AZURE_DEVOPS_TOKEN_FILE
+  value: /run/secrets/lanterna-rubra/azure-devops-token
+{{- with .Values.azureDevOps.requestsPerMinute }}
+- name: LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE
+  value: {{ . | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
 
@@ -201,6 +231,10 @@ capabilities: { drop: [ALL] }
 {{- end }}
 - name: LR_GITHUB_WRITE_PRIVATE_KEY_FILE
   value: /run/secrets/lanterna-rubra/github-write-private-key
+{{- end }}
+{{- if and .Values.azureDevOps.enabled .Values.azureDevOps.write }}
+- name: LR_AZURE_DEVOPS_WRITE_TOKEN_FILE
+  value: /run/secrets/lanterna-rubra/azure-devops-write-token
 {{- end }}
 {{- with .Values.remediator.writeRequestsPerMinute }}
 - name: LR_WRITE_REQUESTS_PER_MINUTE

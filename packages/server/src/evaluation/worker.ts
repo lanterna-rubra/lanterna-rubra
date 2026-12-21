@@ -36,7 +36,7 @@ import {
   type TrustedRecipeInfo,
   verifyFix,
 } from "@lanterna-rubra/core";
-import { type Configuration, configurationDocument } from "@lanterna-rubra/declarative";
+import { type Configuration, storedConfiguration } from "@lanterna-rubra/declarative";
 import {
   buryJob,
   claimFix,
@@ -465,7 +465,7 @@ export class Worker {
           trusted.set(recipe.id, info);
         }
         const templates = mapTemplates(version.templates);
-        return { plan, config: configurationDocument.parse(version.config), trusted, templates };
+        return { plan, config: storedConfiguration(version.config), trusted, templates };
       })();
       this.catalogs.set(id, loaded);
       loaded.catch(() => this.catalogs.delete(id));

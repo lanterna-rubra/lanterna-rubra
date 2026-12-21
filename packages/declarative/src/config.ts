@@ -242,6 +242,35 @@ const RETIRED_FIELDS: Readonly<Record<string, string>> = {
     "no longer a field: since 0.5 the product ships no recipes of its own. Remove it, and name the packages of recipes you use under catalog.packages (docs/upgrading.md)",
 };
 
+/**
+ * A configuration as a catalog version holds it: what `parseConfiguration` gave when the version
+ * was built, by the version of the product that built it. A field that has left the schema since
+ * is left out — every version until 0.4 stored `catalog.standard` — so that what an older version
+ * stored is still read. Whatever else does not fit is an error, as it is in a file.
+ */
+export function storedConfiguration(stored: unknown): Configuration {
+  const first = configurationDocument.safeParse(stored);
+  if (first.success) return first.data;
+  if (!first.error.issues.every((issue) => issue.code === "unrecognized_keys")) throw first.error;
+  const copy: unknown = structuredClone(stored);
+  for (const issue of first.error.issues as z.core.$ZodIssueUnrecognizedKeys[]) {
+    let holder: unknown = copy;
+    for (const segment of issue.path) holder = (holder as Record<PropertyKey, unknown> | undefined)?.[segment];
+    if (holder === null || typeof holder !== "object") continue;
+    for (const key of issue.keys) delete (holder as Record<string, unknown>)[key];
+  }
+  return configurationDocument.parse(copy);
+}
+
+/** `storedConfiguration`, or nothing where what is stored cannot be read at all. */
+export function storedConfigurationOrNone(stored: unknown): Configuration | undefined {
+  try {
+    return storedConfiguration(stored);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Parse and validate `lanterna-rubra.yml`. Throws `ConfigurationError` listing every problem. */
 export function parseConfiguration(text: string, file = "lanterna-rubra.yml"): Configuration {
   let raw: unknown;

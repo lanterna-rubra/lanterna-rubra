@@ -588,7 +588,10 @@ the server carries a recipe or a template.
 - Versions up to 0.4 carried fourteen recipes, the standard catalog, and a setting,
   `catalog.standard`. A configuration that still has the setting is refused, and the message
   says to remove it. A catalog version built by those versions may hold standard recipes: it
-  stays readable, its recipes are recorded as `standard`, and no build makes one again.
+  stays readable, its recipes are recorded as `standard`, and no build makes one again. The
+  configuration such a version stored has the setting too, and is read without it: where a
+  stored configuration has a field the schema no longer has, the field is left out, and
+  whatever else does not fit is an error as it is in a file.
 
 ### 4.14 Recipes from packages
 

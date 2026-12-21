@@ -24,7 +24,7 @@
  * twice.
  */
 import { DEFAULT_SCORING, type ScoredResult, scoreRepository, type ScoringRules, type Severity, type Status } from "@lanterna-rubra/core";
-import { configurationDocument } from "@lanterna-rubra/declarative";
+import { storedConfigurationOrNone } from "@lanterna-rubra/declarative";
 import {
   chunks,
   type Db,
@@ -153,10 +153,10 @@ async function deriveHistory(db: Db, options: BackfillOptions): Promise<Backfill
     .orderBy("id", "desc")
     .limit(1)
     .executeTakeFirst();
-  const config = version ? configurationDocument.safeParse(version.config) : undefined;
-  const timeZone = config?.success ? config.data.schedule.timezone : "UTC";
-  const scoring: ScoringRules = config?.success ? config.data.scoring : DEFAULT_SCORING;
-  const dimensions = config?.success ? config.data.rollups.dimensions : [];
+  const config = version ? storedConfigurationOrNone(version.config) : undefined;
+  const timeZone = config?.schedule.timezone ?? "UTC";
+  const scoring: ScoringRules = config?.scoring ?? DEFAULT_SCORING;
+  const dimensions = config?.rollups.dimensions ?? [];
 
   let state: State;
   if (existing && "cutoff" in existing.state) {

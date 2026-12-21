@@ -16,6 +16,8 @@ export {
   ConfigurationError,
   type ConfigurationIssue,
   configurationDocument,
+  storedConfiguration,
+  storedConfigurationOrNone,
   configurationJsonSchema,
   cronProblem,
   isValidCron,

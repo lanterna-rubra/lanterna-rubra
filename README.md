@@ -24,7 +24,7 @@ You'll need [Bun](https://bun.sh) 1.5 or later and Git. The CLI creates a **cont
 for your standards, complete with a sample check, tests, and a fix. You can run it without a server.
 
 ```sh
-bun add --global @lanterna-rubra/cli@0.5
+bun add --global @lanterna-rubra/cli@0.6
 lr init acme-standards
 cd acme-standards
 bun install
@@ -114,7 +114,7 @@ keep write credentials separate from the web UI and recipe workers.
 - **Release verification.** Check [checksums, signed attestations, and the server SBOM](docs/operations.md#checking-a-release)
   to verify the artifacts and inspect their dependencies. The npm packages include provenance.
 
-## Documentation for v0.5
+## Documentation for v0.6
 
 | Task | Guides |
 | --- | --- |

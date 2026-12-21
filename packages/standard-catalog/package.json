@@ -1,6 +1,6 @@
 {
   "name": "@lanterna-rubra/standard-catalog",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Recipes the engine's own tests, scale trials and examples run with. Not part of the product and not published: recipes for use live in packages of recipes, such as those of the community library.",
   "type": "module",

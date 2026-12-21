@@ -13,6 +13,7 @@ const samples: Record<string, string> = {
   "Slack token": join("xoxb", "-123456789012-", "a".repeat(24)),
   "Stripe key": join("sk", "_live_", "a".repeat(24)),
   "Google API key": join("AIza", "S".repeat(35)),
+  "Azure DevOps personal access token": join("a1B2".repeat(19), "AZ", "DO", "x9Yz"),
   "JSON web token": join("eyJhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", "s".repeat(43)),
   "private key": join("-----BEGIN RSA ", "PRIVATE KEY-----\nMIIEow", "A".repeat(60), "\n-----END RSA ", "PRIVATE KEY-----"),
 };

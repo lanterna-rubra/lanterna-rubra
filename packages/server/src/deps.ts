@@ -1,4 +1,11 @@
-import type { MaterializeLimits, MaterializeResult, OwnershipResolver, RepositoryToken, ScmProvider } from "@lanterna-rubra/core";
+import type {
+  MaterializeLimits,
+  MaterializeResult,
+  OwnershipResolver,
+  ProviderTraits,
+  RepositoryToken,
+  ScmProvider,
+} from "@lanterna-rubra/core";
 import type { Db } from "@lanterna-rubra/store";
 
 import type { Logger } from "./log.ts";
@@ -9,6 +16,8 @@ export interface ConnectionRef {
   id: string;
   provider: string;
   organization: string;
+  /** The project of the organization the connection covers, where the provider has projects. */
+  project?: string | null;
   apiUrl?: string | null;
 }
 
@@ -40,6 +49,13 @@ export interface ProviderKit {
    * token included, in the provider's own points. Default 1.
    */
   contentCost?(connection: ConnectionRef): number;
+  /**
+   * How many of those points a minute may see for the connection, where the provider's own
+   * number is not the installation's `LR_PROVIDER_POINTS_PER_MINUTE`. 0: no pacing.
+   */
+  contentBudget?(connection: ConnectionRef): number | undefined;
+  /** What is true of the connection's provider whatever credentials this process holds. */
+  traits(connection: ConnectionRef): ProviderTraits;
 }
 
 /** What a worker holds when it asks for a token: a scan job, or a fix it is generating. */

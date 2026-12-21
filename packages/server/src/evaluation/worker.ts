@@ -76,7 +76,7 @@ import {
   type PlanRecipe,
   repoInfoFromRow,
 } from "../catalog/plan.ts";
-import type { CoreDeps, ProviderKit, TokenBroker } from "../deps.ts";
+import type { ConnectionRef, CoreDeps, ProviderKit, TokenBroker } from "../deps.ts";
 import { changeSetLimits, fixBasis, whyNotFixable } from "../remediation/fixes.ts";
 import { BrokerRefusedError, BrokerUnreachableError, PACED } from "../run/broker.ts";
 import { OFF, type Span, SpanBuffer, stageContext, type Telemetry } from "../telemetry/index.ts";
@@ -159,6 +159,20 @@ const errorKind = (kind: string | undefined): string => (kind !== undefined && E
 /** Errors a recipe is responsible for. Only these count toward its circuit breaker. */
 const RECIPE_ERRORS: ReadonlySet<ErrorKind> = new Set(["exception", "timeout", "invalid_result", "invalid_params"]);
 const MB = 1024 * 1024;
+
+const refOf = (connection: {
+  id: string;
+  provider: string;
+  organization: string;
+  project: string | null;
+  api_url: string | null;
+}): ConnectionRef => ({
+  id: connection.id,
+  provider: connection.provider,
+  organization: connection.organization,
+  project: connection.project,
+  apiUrl: connection.api_url,
+});
 
 class LeaseLostError extends Error {}
 
@@ -619,16 +633,13 @@ export class Worker {
           workspace = directory;
           requests["content.archive"] = 1;
           const materialized = await this.step("download", async (step) => {
-            const written = await this.deps.kit.fetchContent(
-              { id: connection.id, provider: connection.provider, organization: connection.organization, apiUrl: connection.api_url },
-              {
-                fullName: repository.full_name,
-                sha: headSha,
-                directory,
-                token: token.token,
-                limits: { maxBytes: limits.maxArchiveMb * MB },
-              },
-            );
+            const written = await this.deps.kit.fetchContent(refOf(connection), {
+              fullName: repository.full_name,
+              sha: headSha,
+              directory,
+              token: token.token,
+              limits: { maxBytes: limits.maxArchiveMb * MB },
+            });
             step.set({ "lr.download.bytes": written.bytes, "lr.download.files": written.files });
             return written;
           });
@@ -968,16 +979,13 @@ export class Worker {
         const directory = await mkdtemp(join(this.deps.workDir, `fix-${attempt.id}-`));
         workspace = directory;
         const materialized = await this.step("download", () =>
-          this.deps.kit.fetchContent(
-            { id: connection.id, provider: connection.provider, organization: connection.organization, apiUrl: connection.api_url },
-            {
-              fullName: repository.full_name,
-              sha: headSha,
-              directory,
-              token: token.token,
-              limits: { maxBytes: limits.maxArchiveMb * MB },
-            },
-          ),
+          this.deps.kit.fetchContent(refOf(connection), {
+            fullName: repository.full_name,
+            sha: headSha,
+            directory,
+            token: token.token,
+            limits: { maxBytes: limits.maxArchiveMb * MB },
+          }),
         );
         this.telemetry.metrics.downloadBytes.inc({}, materialized.bytes);
         executables = new Set(materialized.executables ?? []);
@@ -1098,7 +1106,7 @@ export class Worker {
       if (produced.status === "threw") return end("rejected", produced.reason ?? "The fix threw.", known, "threw");
 
       // From here on everything is checked on this side: the sandbox's word counts for nothing.
-      const allowWorkflows = effectiveMode(connection, true).workflows;
+      const guarded = { paths: this.deps.kit.traits(refOf(connection)).guardedPaths, allowed: effectiveMode(connection, true).workflows };
       let sandboxFailure: string | undefined;
       const verified = await verifyFix({
         recipeId,
@@ -1107,7 +1115,7 @@ export class Worker {
         title: produced.title,
         body: produced.body,
         operations: produced.operations,
-        limits: changeSetLimits(config.remediation, allowWorkflows),
+        limits: changeSetLimits(config.remediation, guarded),
         evaluate: async (over) => {
           const second = await sandbox(over, false);
           sandboxFailure = second.failure;

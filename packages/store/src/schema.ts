@@ -19,6 +19,8 @@ export interface ConnectionTable {
   id: string;
   provider: string;
   organization: string;
+  /** The project of the organization that the connection covers, at a provider that has projects. */
+  project: string | null;
   api_url: string | null;
   directory: Json<{ members: string[]; teams?: Record<string, string[]> }> | null;
   directory_hash: string | null;
@@ -1417,6 +1419,12 @@ export const MIGRATIONS: Record<string, Migration> = {
   "0010_run_trace": {
     async up(db: Kysely<unknown>) {
       await sql`alter table run add column trace text`.execute(db);
+    },
+  },
+  // Azure DevOps: a connection there is an organization and one project of it.
+  "0011_connection_project": {
+    async up(db: Kysely<unknown>) {
+      await sql`alter table connection add column project text`.execute(db);
     },
   },
 };

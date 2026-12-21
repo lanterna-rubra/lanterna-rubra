@@ -52,6 +52,7 @@ export const connection = z.object({
   id: z.string(),
   provider: z.string(),
   organization: z.string(),
+  project: z.string().nullable().describe("The project of the organization the connection covers, at a provider that has projects."),
   apiUrl: z.string().nullable(),
   lastSyncedAt: nullableTimestamp,
   lastSyncError: z.string().nullable(),

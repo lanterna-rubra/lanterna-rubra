@@ -7,6 +7,7 @@ export interface ConnectionConfig {
   id: string;
   provider: string;
   organization: string;
+  project?: string;
   apiUrl?: string;
   mode?: "read-only" | "read-write";
   allowWorkflows?: boolean;
@@ -22,6 +23,7 @@ export async function syncConnections(db: Db, configured: readonly ConnectionCon
           id: item.id,
           provider: item.provider,
           organization: item.organization,
+          project: item.project ?? null,
           api_url: item.apiUrl ?? null,
           mode: item.mode ?? "read-only",
           allow_workflows: item.allowWorkflows ?? false,
@@ -30,6 +32,7 @@ export async function syncConnections(db: Db, configured: readonly ConnectionCon
           conflict.column("id").doUpdateSet({
             provider: item.provider,
             organization: item.organization,
+            project: item.project ?? null,
             api_url: item.apiUrl ?? null,
             mode: item.mode ?? "read-only",
             allow_workflows: item.allowWorkflows ?? false,

@@ -34,7 +34,7 @@ import type { Selectable } from "kysely";
 import { type PlanCatalog, planCatalog, repoInfoFromRow } from "../catalog/plan.ts";
 import type { ConnectionRef, CoreDeps, ProviderKit } from "../deps.ts";
 import { OFF, type Span, type SpanContext, stageContext, type Telemetry } from "../telemetry/index.ts";
-import { branchFor, commitHash, commitMessage, fixBasis, pullRequestText, readFooter, whyNotFixable, WORKFLOWS } from "./fixes.ts";
+import { branchFor, commitHash, commitMessage, fixBasis, isGuarded, pullRequestText, readFooter, whyNotFixable } from "./fixes.ts";
 
 export interface RemediatorDeps extends CoreDeps {
   /** The provider, with credentials that may write. Nothing else in the installation holds them. */
@@ -88,6 +88,7 @@ const refOf = (connection: ConnectionRow): ConnectionRef => ({
   id: connection.id,
   provider: connection.provider,
   organization: connection.organization,
+  project: connection.project,
   apiUrl: connection.api_url,
 });
 
@@ -363,8 +364,14 @@ export class Remediator {
 
     const mode = effectiveMode(connection, true);
     if (mode.mode !== "read-write") return end("failed", mode.reason ?? "The connection is read-only.");
-    const workflows = files.some((file) => file.path.startsWith(WORKFLOWS));
+    const traits = this.deps.kit.traits(refOf(connection));
+    const workflows = files.some((file) => isGuarded(file.path, traits.guardedPaths));
     if (workflows && !mode.workflows) return end("failed", "The fix changes a workflow file, and the connection does not allow that.");
+    // A provider that takes no file mode would deliver the file without it, and the check that
+    // passed on the fix would not pass on what was merged.
+    const executable = files.find((file) => file.mode === "100755" && file.action === "create");
+    if (executable && !traits.fileModes)
+      return end("failed", `The fix adds an executable file (${executable.path}), and the provider's API cannot make a file executable.`);
 
     // What was true when the fix was asked for may not be any more.
     const state = await db
@@ -398,6 +405,7 @@ export class Remediator {
       files,
       recipe: recipe?.manifest ?? { title: attempt.recipe_id },
       remediation: config.remediation,
+      maxBody: traits.pullRequestBodyLimit,
     });
     const message = commitMessage(text.title, attempt.recipe_id, attempt.change_set_hash);
     const before = async () => {
@@ -472,6 +480,11 @@ export class Remediator {
         try {
           pull = await writer.openPullRequest({ branch, base: repository.default_branch ?? "main", title: text.title, body: text.body });
           await after("pull_request");
+          if (text.rest !== undefined) {
+            await before();
+            await writer.comment(pull.number, text.rest);
+            await after("comment");
+          }
         } catch (error) {
           // Opened by the process that held this delivery before us, between our look and our request.
           const again = error instanceof ProviderError && error.status === 422 ? await writer.findPullRequest(branch) : null;
@@ -480,7 +493,7 @@ export class Remediator {
         }
       } else if (readFooter(pull.body ?? "")?.changeSet !== attempt.change_set_hash) {
         await before();
-        await writer.updatePullRequest(pull.number, text);
+        await writer.updatePullRequest(pull.number, { title: text.title, body: text.body });
         await after("update");
         await before();
         await writer.comment(

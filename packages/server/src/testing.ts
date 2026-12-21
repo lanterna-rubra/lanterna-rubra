@@ -30,6 +30,7 @@ export function providerKit(providers: Record<string, ScmProvider>): ProviderKit
   };
   return {
     provider: (connection) => find(connection.id),
+    traits: (connection) => find(connection.id).capabilities,
     fetchContent: (connection, request) => {
       const options: Parameters<MemoryProvider["materialize"]>[2] = { token: request.token };
       if (request.limits !== undefined) options.limits = request.limits;

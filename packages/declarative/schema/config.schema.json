@@ -35,8 +35,13 @@
             "minLength": 1,
             "description": "The organization (or user) whose repositories are evaluated."
           },
+          "project": {
+            "description": "Azure DevOps: the project of the organization whose repositories are evaluated. Required there; GitHub has none.",
+            "type": "string",
+            "minLength": 1
+          },
           "apiUrl": {
-            "description": "API base URL. Set for GitHub Enterprise Server; defaults to https://api.github.com.",
+            "description": "API base URL. Set for GitHub Enterprise Server; defaults to https://api.github.com. Azure DevOps takes none.",
             "type": "string",
             "format": "uri"
           },
@@ -51,7 +56,7 @@
           },
           "allowWorkflows": {
             "default": false,
-            "description": "Whether a fix may change a workflow file (.github/workflows/). Needs the provider's permission for it as well.",
+            "description": "GitHub: whether a fix may change a workflow file (.github/workflows/). Needs the provider's permission for it as well. Azure DevOps has no such permission, and takes no such setting.",
             "type": "boolean"
           }
         },

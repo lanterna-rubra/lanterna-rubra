@@ -7,6 +7,7 @@ import {
   apiUrlForHost,
   contentClient,
   downloadRepository,
+  GITHUB_TRAITS,
   type GitHubClient,
   GitHubProvider,
   githubSignIn,
@@ -90,6 +91,26 @@ export interface GitHubKitOptions {
   fetch?: typeof fetch;
 }
 
+/**
+ * One kit for an installation whose connections are at more than one provider: each is served by
+ * the kit of its provider, and a connection whose provider has none is refused where it is used.
+ */
+export function kitsByProvider(kits: Readonly<Record<string, ProviderKit>>): ProviderKit {
+  const of = (connection: ConnectionRef): ProviderKit => {
+    const kit = Object.hasOwn(kits, connection.provider) ? kits[connection.provider] : undefined;
+    if (!kit)
+      throw new ProviderError(`Connection "${connection.id}" uses provider "${connection.provider}", which this server does not support`);
+    return kit;
+  };
+  return {
+    provider: (connection) => of(connection).provider(connection),
+    fetchContent: (connection, request) => of(connection).fetchContent(connection, request),
+    contentCost: (connection) => of(connection).contentCost?.(connection) ?? 1,
+    contentBudget: (connection) => of(connection).contentBudget?.(connection),
+    traits: (connection) => of(connection).traits(connection),
+  };
+}
+
 export function githubKit(options: GitHubKitOptions): ProviderKit {
   const providers = new Map<string, ScmProvider>();
   const clients = new Map<string, GitHubClient>();
@@ -101,6 +122,7 @@ export function githubKit(options: GitHubKitOptions): ProviderKit {
       );
   };
   return {
+    traits: () => GITHUB_TRAITS,
     provider(connection) {
       requireGitHub(connection);
       if (!options.credentials)

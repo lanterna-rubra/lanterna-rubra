@@ -102,3 +102,53 @@ describe("a configuration as a catalog version stores it", () => {
     expect(storedConfigurationOrNone({ ...structuredClone(read), catalog: { standard: false } })).toEqual(read);
   });
 });
+
+describe("a connection, by its provider", () => {
+  const connection = (lines: string) =>
+    `apiVersion: lanterna-rubra/v1\nkind: Config\nconnections:\n  - id: main\n${lines
+      .split("\n")
+      .map((line) => `    ${line}`)
+      .join("\n")}\n`;
+  const problems = (lines: string): string[] => {
+    try {
+      parseConfiguration(connection(lines));
+      return [];
+    } catch (error) {
+      return (error as ConfigurationError).issues.map((issue) => `${issue.path}: ${issue.message}`);
+    }
+  };
+
+  test("Azure DevOps: an organization and one project of it", () => {
+    const read = parseConfiguration(connection("provider: azure-devops\norganization: acme\nproject: Payments Platform"));
+    expect(read.connections).toEqual([
+      {
+        id: "main",
+        provider: "azure-devops",
+        organization: "acme",
+        project: "Payments Platform",
+        mode: "read-only",
+        allowWorkflows: false,
+      },
+    ]);
+    expect(problems("provider: azure-devops\norganization: acme")).toEqual([
+      expect.stringMatching(/^connections\[0\]\.project: .*one project/),
+    ]);
+    expect(problems("provider: azure-devops\norganization: acme\nproject: a/b")).toEqual([expect.stringMatching(/project: .*no \//)]);
+    expect(problems("provider: azure-devops\norganization: acme/payments\nproject: p")).toEqual([
+      expect.stringMatching(/organization: .*organization alone/),
+    ]);
+  });
+
+  test("what is one provider's is refused at the other, and the message says whose it is", () => {
+    expect(problems("provider: azure-devops\norganization: acme\nproject: p\napiUrl: https://tfs.example.com/acme")).toEqual([
+      expect.stringMatching(/apiUrl: .*Azure DevOps Services/),
+    ]);
+    expect(problems("provider: azure-devops\norganization: acme\nproject: p\nallowWorkflows: true")).toEqual([
+      expect.stringMatching(/allowWorkflows: is GitHub's/),
+    ]);
+    // Said as false it is what it would be anyway.
+    expect(problems("provider: azure-devops\norganization: acme\nproject: p\nallowWorkflows: false")).toEqual([]);
+    expect(problems("provider: github\norganization: acme\nproject: p")).toEqual([expect.stringMatching(/project: is Azure DevOps'/)]);
+    expect(problems("provider: github\norganization: acme\napiUrl: https://github.example.com/api/v3\nallowWorkflows: true")).toEqual([]);
+  });
+});

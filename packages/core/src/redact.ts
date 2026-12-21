@@ -14,6 +14,8 @@ const PATTERNS: Array<[RegExp, string?]> = [
   [/\bgh[pousr]_[A-Za-z0-9]{20,255}\b/g],
   [/\bgithub_pat_[A-Za-z0-9_]{20,255}\b/g],
   [/\bglpat-[A-Za-z0-9_-]{20,64}\b/g],
+  // A personal access token of Azure DevOps: 84 characters, with the service's mark near the end.
+  [/\b[A-Za-z0-9]{76}AZDO[A-Za-z0-9]{4}\b/g],
   [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g],
   [/\bxox[abposr]-[A-Za-z0-9-]{10,200}\b/g],
   [/\bsk_(?:live|test)_[A-Za-z0-9]{16,128}\b/g],

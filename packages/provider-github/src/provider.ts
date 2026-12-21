@@ -7,6 +7,7 @@ import {
   type ProviderCapabilities,
   ProviderError,
   type ProviderRepository,
+  type ProviderTraits,
   type ProviderUsage,
   type PullRequest,
   type RepositoryToken,
@@ -27,6 +28,17 @@ import {
 } from "./inventory.ts";
 import { extractTarGz } from "./tar.ts";
 import { GitHubWriter, PULL_REQUESTS_QUERY, pullOfNode, type PullRequestNode } from "./writer.ts";
+
+/**
+ * What is GitHub's whatever the credentials. A workflow file is changed only with a permission
+ * of its own; a body may be 65,536 characters, and the engine keeps well under it.
+ */
+export const GITHUB_TRAITS: ProviderTraits = {
+  guardedPaths: [".github/workflows/"],
+  pullRequestBodyLimit: 60_000,
+  fileModes: true,
+  labels: "listed",
+};
 
 export interface GitHubProviderOptions {
   /** The organization (or user) whose repositories the connection covers. */
@@ -103,7 +115,7 @@ export class GitHubProvider implements ScmProvider {
     });
     this.app = auth.kind === "app" ? new AppTokens(auth, options.owner, this.client) : undefined;
     // A personal token's commits would be a person's, and every job would hold a token that can write (T4).
-    this.capabilities = { scopedTokens: auth.kind === "app", customProperties: true, pullRequests: auth.kind === "app" };
+    this.capabilities = { ...GITHUB_TRAITS, scopedTokens: auth.kind === "app", customProperties: true, pullRequests: auth.kind === "app" };
   }
 
   /** Custom property values of every repository, by repository id. One request per hundred repositories. */

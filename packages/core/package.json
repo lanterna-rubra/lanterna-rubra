@@ -1,6 +1,6 @@
 {
   "name": "@lanterna-rubra/core",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Lanterna Rubra engine core: recipe model, catalog, executor, change sets",
   "license": "MIT",
   "repository": {

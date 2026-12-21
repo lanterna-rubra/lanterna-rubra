@@ -96,6 +96,21 @@ export interface RateLimit {
   resetAt: string;
 }
 
+/** One request as it was sent: what kind, when, how long, and what answered. Never its address, its body or its token. */
+export interface ObservedRequest {
+  kind: string;
+  method: string;
+  resource: string;
+  /** Milliseconds since the epoch. */
+  startedAt: number;
+  durationMs: number;
+  /** Absent when no answer came. */
+  status?: number;
+  /** What is left of the budget the answer reported, if it reported one. */
+  remaining?: number;
+  error?: string;
+}
+
 export interface ProviderUsage {
   /** Requests sent since the provider object was created, by kind. */
   requests: Record<string, number>;

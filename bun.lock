@@ -53,6 +53,13 @@
         "zod": "^4.6.7",
       },
     },
+    "packages/provider-azure-devops": {
+      "name": "@lanterna-rubra/provider-azure-devops",
+      "version": "0.6.1",
+      "dependencies": {
+        "@lanterna-rubra/core": "workspace:*",
+      },
+    },
     "packages/provider-github": {
       "name": "@lanterna-rubra/provider-github",
       "version": "0.6.1",
@@ -160,6 +167,8 @@
     "@lanterna-rubra/core": ["@lanterna-rubra/core@workspace:packages/core"],
 
     "@lanterna-rubra/declarative": ["@lanterna-rubra/declarative@workspace:packages/declarative"],
+
+    "@lanterna-rubra/provider-azure-devops": ["@lanterna-rubra/provider-azure-devops@workspace:packages/provider-azure-devops"],
 
     "@lanterna-rubra/provider-github": ["@lanterna-rubra/provider-github@workspace:packages/provider-github"],
 

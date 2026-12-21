@@ -1,0 +1,23 @@
+{
+  "name": "@lanterna-rubra/provider-azure-devops",
+  "version": "0.6.1",
+  "description": "Lanterna Rubra Azure DevOps provider: inventory, settings, directory and content of the repositories of a project, and fixes as pull requests",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanterna-rubra/lanterna-rubra.git",
+    "directory": "packages/provider-azure-devops"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fake": "./src/fake/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@lanterna-rubra/core": "workspace:*"
+  }
+}

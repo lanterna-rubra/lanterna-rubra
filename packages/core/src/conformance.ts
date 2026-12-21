@@ -38,6 +38,8 @@ export interface ConformanceHarness {
    * disabled there instead. Custom properties and labels are asked about through `capabilities`.
    */
   lacks?: ReadonlyArray<"topics" | "description" | "archive">;
+  /** Teams the provider has besides the estate's, because it makes them itself: a project's own team at Azure DevOps. */
+  ownTeams?: Record<string, string[]>;
   /** A new commit on the default branch. Returns its SHA. */
   push(name: string, changes: Record<string, string | null>): Promise<string> | string;
   rename(from: string, to: string): Promise<void> | void;
@@ -153,7 +155,7 @@ export function providerConformance(name: string, setup: (estate: ConformanceEst
     test("the directory snapshot has members and teams, and a stable hash", async () => {
       const directory = await provider.getDirectorySnapshot();
       expect([...directory.members].sort()).toEqual(["alice", "bob"]);
-      expect(directory.teams).toEqual({ platform: ["alice"] });
+      expect(directory.teams).toEqual({ ...harness.ownTeams, platform: ["alice"] });
       expect(directoryHash(directory)).toBe(directoryHash(await provider.getDirectorySnapshot()));
     });
 
@@ -375,7 +377,9 @@ export function writeConformance(name: string, setup: () => Promise<WriteConform
         await Bun.sleep(1000);
         state = (await provider.pullRequests([opened.id])).get(opened.id);
       }
-      expect(state).toMatchObject({ number: opened.number, status: "open", headSha: sha, branchExists: true, mergeable: true });
+      expect(state).toMatchObject({ number: opened.number, status: "open", headSha: sha, mergeable: true });
+      // Its branch is in place — or, of an open pull request, the provider was not asked: never "gone".
+      expect(state?.branchExists ?? true).toBe(true);
 
       // Closed by these credentials: the provider says it was us.
       await writer.closePullRequest(opened.number);

@@ -667,26 +667,24 @@ export class Remediator {
         const head = await writer.readBranch(pull.branch);
         if (head?.sha === attempt.pushed_sha) await writer.deleteBranch(pull.branch);
       };
+      // Somebody said no. The finding is left alone for a while; only a person may ask again before then.
+      const declined = async (closedAt: Date, cause: string) => {
+        const days = current?.config.remediation.declineCooldownDays ?? 30;
+        const until = new Date(closedAt.getTime() + days * 86_400_000);
+        await change("declined", cause, `Declined; nothing is proposed by itself before ${until.toISOString().slice(0, 10)}.`, {
+          closed_at: closedAt,
+        });
+        if (attempt.finding_id !== null) await declineFinding(db, attempt.finding_id, until);
+        result.declined++;
+      };
       if (pull.status === "closed") {
         const closedAt = pull.closedAt ? new Date(pull.closedAt) : at;
         if (pull.closedBySelf === true) {
           await change("obsolete", `pull request #${pull.number} was closed by the engine`, attempt.reason, { closed_at: closedAt });
           result.obsolete++;
         } else {
-          // Somebody said no — by closing it, or by deleting its branch, which closes it too. The
-          // finding is left alone for a while; only a person may ask again before then.
-          const days = current?.config.remediation.declineCooldownDays ?? 30;
-          const until = new Date(closedAt.getTime() + days * 86_400_000);
-          await change(
-            "declined",
-            `pull request #${pull.number} was closed without merging`,
-            `Declined; nothing is proposed by itself before ${until.toISOString().slice(0, 10)}.`,
-            {
-              closed_at: closedAt,
-            },
-          );
-          if (attempt.finding_id !== null) await declineFinding(db, attempt.finding_id, until);
-          result.declined++;
+          // By closing it, or by deleting its branch where that closes it too.
+          await declined(closedAt, `pull request #${pull.number} was closed without merging`);
         }
         await removeBranch().catch((error) =>
           this.deps.log.debug("the branch was not removed", { fix: attempt.id, error: (error as Error).message }),
@@ -698,6 +696,23 @@ export class Remediator {
       if (!repository || !connection || repository.deleted_at !== null || repository.archived) {
         await change("abandoned", "the repository is gone", "The repository was archived, deleted or left the scope.");
         result.abandoned++;
+        continue;
+      }
+      // Open, and its branch is gone: a provider that does not close a pull request when its
+      // branch is deleted — Azure DevOps — leaves it standing with nothing behind it. It is the
+      // refusal it is elsewhere, and the engine closes what is its own.
+      if (pull.branchExists === false) {
+        if (paused) {
+          result.held++;
+          continue;
+        }
+        const writer = await this.writer(connection, repository.full_name);
+        await writer.comment(
+          pull.number,
+          "The branch of this pull request was deleted, so it is closed. Nothing is proposed here again for a while.",
+        );
+        await writer.closePullRequest(pull.number);
+        await declined(at, `the branch of pull request #${pull.number} was deleted`);
         continue;
       }
       let takenOver = attempt.taken_over;

@@ -267,7 +267,7 @@ describe("start-up settings", () => {
     const reads = readSettings("scheduler", { ...scheduler, LR_AZURE_DEVOPS_TOKEN_FILE: join(directory, "read") });
     expect(reads.azureDevOps).toEqual({ token: "read-token" });
     expect(reads.azureDevOpsWrite).toBeUndefined();
-    expect(reads.azureDevOpsRequestsPerMinute).toBe(300);
+    expect(reads.azureDevOpsRequestsPerMinute).toBe(600);
     expect(reads.azureDevOpsUrl).toBeUndefined();
     expect(readSettings("scheduler", { ...scheduler, LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE: "0" }).azureDevOpsRequestsPerMinute).toBe(0);
 

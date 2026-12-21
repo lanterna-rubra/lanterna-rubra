@@ -377,9 +377,7 @@ export function writeConformance(name: string, setup: () => Promise<WriteConform
         await Bun.sleep(1000);
         state = (await provider.pullRequests([opened.id])).get(opened.id);
       }
-      expect(state).toMatchObject({ number: opened.number, status: "open", headSha: sha, mergeable: true });
-      // Its branch is in place — or, of an open pull request, the provider was not asked: never "gone".
-      expect(state?.branchExists ?? true).toBe(true);
+      expect(state).toMatchObject({ number: opened.number, status: "open", headSha: sha, branchExists: true, mergeable: true });
 
       // Closed by these credentials: the provider says it was us.
       await writer.closePullRequest(opened.number);

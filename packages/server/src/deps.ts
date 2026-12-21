@@ -51,6 +51,11 @@ export interface ProviderKit {
    */
   contentCost?(connection: ConnectionRef): number;
   /**
+   * What fetching one repository's content is, in requests by kind, as a run counts them — where
+   * it is not GitHub's one token and one archive. Azure DevOps mints no token, and asks three times.
+   */
+  contentRequests?(connection: ConnectionRef): Record<string, number>;
+  /**
    * How many of those points a minute may see for the connection, where the provider's own
    * number is not the installation's `LR_PROVIDER_POINTS_PER_MINUTE`. 0: no pacing.
    */

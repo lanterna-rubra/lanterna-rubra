@@ -263,6 +263,32 @@ describe("an installation with a connection at each provider", () => {
     expect((await w.api(`/repositories/${await w.idOf("ado", "Billing API")}`)).body.score).toMatchObject({ score: 100 });
   }, 180_000);
 
+  test("a branch deleted at Azure DevOps leaves its pull request open there: the engine closes it, and takes it as the refusal it is", async () => {
+    const w = await both();
+    await w.night("full");
+    await until(async () => (await w.connections()).every((connection) => connection.checkedAt !== null));
+    const made = await w.fix("ado", "ledger");
+    const [ledger] = w.azure.pulls("ledger");
+    w.azure.removeBranch("ledger", "lanterna-rubra/has-license", "bob");
+    expect(ledger?.status).toBe("active");
+    const mark = w.azure.writes.length;
+    const after = await w.night();
+    expect(after.health.remediation.reconciled).toMatchObject({ checked: 1, declined: 1, obsolete: 0, abandoned: 0 });
+    const read = (await w.api(`/fixes/${made.id}`)).body;
+    expect(read.state).toBe("declined");
+    expect(read.reason).toMatch(/^Declined; nothing is proposed by itself before \d{4}-\d\d-\d\d\.$/);
+    // Said in the pull request, which is closed; and no branch is made again for it.
+    expect(w.azure.pulls("ledger")[0]).toMatchObject({ status: "abandoned" });
+    expect(w.azure.pulls("ledger")[0]?.threads.some((thread) => thread.content?.includes("was deleted"))).toBe(true);
+    expect(w.azure.writes.slice(mark).map((write) => write.kind)).toEqual(["pull.comment", "pull.close"]);
+    expect(Object.keys(w.azure.branches("ledger"))).toEqual(["main"]);
+    expect((await w.propose("ado", "ledger")).body.error?.code).toBe("declined");
+    // A night later there is nothing left to do.
+    const later = w.azure.writes.length;
+    await w.night();
+    expect(w.azure.writes.length).toBe(later);
+  }, 120_000);
+
   test("without a token that writes, the Azure DevOps connection is read-only and says which variable is missing; GitHub's is not touched by it", async () => {
     const w = await both({ writeToken: null });
     await w.night("full");
@@ -315,7 +341,10 @@ describe("an installation with a connection at each provider", () => {
     expect(paused.gh?.paused_until).toBeNull();
     expect(paused.ado?.rate_limits.tstu).toMatchObject({ limit: 40 });
     // Each provider's requests are counted under its own connection, by its own kinds.
-    expect(run.health.apiCalls.ado?.["content.archive"]).toBe(20);
+    // A download there is three requests, and no token is asked for: counted as what it is.
+    expect(run.health.apiCalls.ado).toMatchObject({ "content.commit": 20, "content.tree": 20, "content.archive": 20 });
+    expect(run.health.apiCalls.ado?.token).toBeUndefined();
+    expect(run.health.apiCalls.gh).toMatchObject({ token: 3, "content.archive": 3 });
     expect(run.health.apiCalls.gh?.["content.archive"]).toBe(3);
   }, 180_000);
 

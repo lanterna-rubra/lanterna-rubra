@@ -169,9 +169,12 @@ async function abandonedBy(client: AzureDevOpsClient, fullName: string, number: 
  * The state of many pull requests. Those that are still open come a hundred to a request, with
  * their labels and whether they merge: the pull requests the token's owner created and that are
  * active, across the project. One that is no longer among them is asked for by itself — once,
- * since the engine asks only about those it holds open — with who closed it and whether its
- * branch is still there.
+ * since the engine asks only about those it holds open — with who closed it. Whether its
+ * branch is still there is asked of every one, open or not: the service leaves a pull request
+ * active when its branch is deleted, and says nothing of it in the pull request.
  */
+const BRANCH_QUESTIONS_AT_ONCE = 6;
+
 export async function pullRequestsOf(
   client: AzureDevOpsClient,
   project: string,
@@ -182,40 +185,50 @@ export async function pullRequestsOf(
   if (wanted.size === 0) return out;
   const self = await selfOf(client);
   const base = `/${enc(project)}/_apis/git/pullrequests`;
+  const fullNameOf = (raw: RawPullRequest) => `${raw.repository?.project?.name ?? project}/${raw.repository?.name ?? ""}`;
+  // Asked of the refs: a pull request keeps the name of its branch after the branch is gone.
+  const branchOf = async (raw: RawPullRequest, pull: PullRequest): Promise<void> => {
+    if (raw.repository?.name === undefined) return;
+    const refs = await client.request(
+      "repository.ref",
+      `${repositoryPath(fullNameOf(raw))}/refs?filter=${enc(raw.sourceRefName.replace(/^refs\//, ""))}`,
+      { expect: [404] },
+    );
+    if (refs.status !== 200) return;
+    const { value } = await refs.json<{ value?: Array<{ name: string }> }>();
+    pull.branchExists = value?.some((item) => item.name === raw.sourceRefName) ?? false;
+  };
+  const open: Array<[RawPullRequest, PullRequest]> = [];
   for await (const page of client.paged<RawPullRequest>(
     "pulls.state",
     `${base}?searchCriteria.creatorId=${self}&searchCriteria.status=active`,
   )) {
     for (const raw of page) {
       const id = String(raw.pullRequestId);
-      if (wanted.has(id)) out.set(id, pullOf(raw, client.url));
+      if (!wanted.has(id)) continue;
+      const pull = pullOf(raw, client.url);
+      out.set(id, pull);
+      open.push([raw, pull]);
     }
     if (out.size === wanted.size) break;
   }
+  // A few at a time: one small request for each open pull request.
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(BRANCH_QUESTIONS_AT_ONCE, open.length) }, async () => {
+      for (let item = open[next++]; item !== undefined; item = open[next++]) await branchOf(item[0], item[1]);
+    }),
+  );
   for (const id of wanted) {
     if (out.has(id)) continue;
     const response = await client.request("pulls.one", `${base}/${id}`, { expect: [404] });
     if (response.status !== 200) continue;
     const raw = await response.json<RawPullRequest>();
     const pull = pullOf(raw, client.url);
-    const fullName = `${raw.repository?.project?.name ?? project}/${raw.repository?.name ?? ""}`;
-    if (pull.status !== "open" && raw.repository?.name !== undefined) {
-      // Asked of the refs: a pull request keeps the name of its branch after the branch is gone.
-      const refs = await client.request(
-        "repository.ref",
-        `${repositoryPath(fullName)}/refs?filter=${enc(raw.sourceRefName.replace(/^refs\//, ""))}`,
-        {
-          expect: [404],
-        },
-      );
-      if (refs.status === 200) {
-        const { value } = await refs.json<{ value?: Array<{ name: string }> }>();
-        pull.branchExists = value?.some((item) => item.name === raw.sourceRefName) ?? false;
-      }
-      if (pull.status === "closed") {
-        const by = raw.closedBy?.id?.toLowerCase() ?? (await abandonedBy(client, fullName, raw.pullRequestId).catch(() => undefined));
-        if (by !== undefined) pull.closedBySelf = by === self;
-      }
+    await branchOf(raw, pull);
+    if (pull.status === "closed" && raw.repository?.name !== undefined) {
+      const by = raw.closedBy?.id?.toLowerCase() ?? (await abandonedBy(client, fullNameOf(raw), raw.pullRequestId).catch(() => undefined));
+      if (by !== undefined) pull.closedBySelf = by === self;
     }
     out.set(id, pull);
   }

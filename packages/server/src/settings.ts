@@ -152,7 +152,7 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     workerConcurrency: integer("LR_WORKER_CONCURRENCY", 4, 1, 256),
     workerStopSeconds: integer("LR_WORKER_STOP_SECONDS", 90, 1, 86_400),
     providerPointsPerMinute: integer("LR_PROVIDER_POINTS_PER_MINUTE", 700, 0, 100_000),
-    azureDevOpsRequestsPerMinute: integer("LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE", 300, 0, 100_000),
+    azureDevOpsRequestsPerMinute: integer("LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE", 600, 0, 100_000),
     // GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; the defaults stay under both.
     writeRequestsPerMinute: integer("LR_WRITE_REQUESTS_PER_MINUTE", 60, 5, 1_000_000),
     writeRequestsPerHour: integer("LR_WRITE_REQUESTS_PER_HOUR", 400, 5, 1_000_000),

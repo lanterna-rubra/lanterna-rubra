@@ -662,14 +662,14 @@ describe("writing", () => {
 
     let before = fake.requests.length;
     let state = await provider.pullRequests(opened);
-    // Who the token is, once; and one request for all four.
-    expect(fake.requests.length - before).toBe(2);
+    // Who the token is, once; one request for all four; and of each, whether its branch is there.
+    expect(fake.requests.length - before).toBe(2 + 4);
     expect(state.get(a)).toMatchObject({ status: "open", mergeable: null, labels: ["standards"] });
     before = fake.requests.length;
     state = await provider.pullRequests(opened);
-    expect(fake.requests.length - before).toBe(1);
+    expect(fake.requests.length - before).toBe(1 + 4);
     expect([...state.values()].map((pull) => pull.mergeable)).toEqual([true, true, true, true]);
-    expect(state.get(a)?.branchExists).toBeUndefined();
+    expect([...state.values()].map((pull) => pull.branchExists)).toEqual([true, true, true, true]);
 
     // One is merged by a person, one closed by a person, one closed by the engine; the base moves under the fourth.
     fake.merge("api", Number(a), "alice");
@@ -686,6 +686,9 @@ describe("writing", () => {
     await provider.pullRequests([d]);
     expect((await provider.pullRequests([d])).get(d)).toMatchObject({ status: "open", mergeable: false });
     expect((await provider.pullRequests(["0", "abc", "999999"])).size).toBe(0);
+    // A branch that is deleted leaves its pull request open at the service: the provider says the branch is gone.
+    fake.removeBranch("api", "lanterna-rubra/d");
+    expect((await provider.pullRequests([d])).get(d)).toMatchObject({ status: "open", branchExists: false });
   });
 
   test("the files a pull request changes are named as Git names them, a removed one by where it was", async () => {

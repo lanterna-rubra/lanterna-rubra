@@ -82,6 +82,8 @@ export function azureDevOpsKit(options: AzureDevOpsKitOptions): ProviderKit {
       return provider;
     },
     contentCost: () => CONTENT_REQUESTS,
+    // The token is the connection's own, handed over without asking the service anything.
+    contentRequests: () => ({ "content.commit": 1, "content.tree": 1, "content.archive": 1 }),
     contentBudget: () => options.requestsPerMinute,
     fetchContent(connection, request) {
       requireAzureDevOps(connection);

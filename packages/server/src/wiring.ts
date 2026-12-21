@@ -87,6 +87,7 @@ export function kitsByProvider(kits: Readonly<Record<string, ProviderKit>>): Pro
     provider: (connection) => of(connection).provider(connection),
     fetchContent: (connection, request) => of(connection).fetchContent(connection, request),
     contentCost: (connection) => of(connection).contentCost?.(connection) ?? 1,
+    contentRequests: (connection) => of(connection).contentRequests?.(connection) ?? { token: 1, "content.archive": 1 },
     contentBudget: (connection) => of(connection).contentBudget?.(connection),
     traits: (connection) => of(connection).traits(connection),
   };

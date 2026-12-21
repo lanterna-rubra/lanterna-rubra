@@ -628,10 +628,11 @@ export class Worker {
           const token = await this.step("token", () =>
             this.deps.broker.tokenFor({ id: job.id, workerId: this.id, signal: this.leaving.signal }),
           );
-          requests.token = 1;
+          const counted = this.deps.kit.contentRequests?.(refOf(connection)) ?? { token: 1, "content.archive": 1 };
+          if (counted.token !== undefined) requests.token = counted.token;
           const directory = await mkdtemp(join(this.deps.workDir, `job-${job.id}-`));
           workspace = directory;
-          requests["content.archive"] = 1;
+          for (const [kind, count] of Object.entries(counted)) if (kind !== "token") requests[kind] = count;
           const materialized = await this.step("download", async (step) => {
             const written = await this.deps.kit.fetchContent(refOf(connection), {
               fullName: repository.full_name,

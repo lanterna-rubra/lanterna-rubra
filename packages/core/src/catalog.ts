@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { sha256Hex } from "./canonical.ts";
 import { errorMessage } from "./errors.ts";
 import { findCycle } from "./graph.ts";
-import { defineRecipe, type Recipe } from "./model/index.ts";
+import { defineRecipe, ID_PATTERN, packageNamespace, qualifyRecipe, type Recipe } from "./model/index.ts";
 
 export type RecipeKind = "code" | "yaml";
 
@@ -14,8 +14,11 @@ export interface CatalogEntry {
   kind: RecipeKind;
   /** Where the recipe came from: the organization's control repo, or a package it names. */
   origin: "local" | "package";
-  /** The package a recipe of origin `package` came from, at the version that is installed. */
-  package?: { name: string; version: string };
+  /**
+   * The package a recipe of origin `package` came from, at the version that is installed, and
+   * the namespace its recipes have in this catalog.
+   */
+  package?: { name: string; version: string; namespace?: string };
   /**
    * Path of the source file: relative to the control repo root, or — for a package's recipe —
    * the package's name followed by the path inside it. Absent for a recipe that was not
@@ -36,8 +39,9 @@ export interface CatalogIssue {
     | "unknown_dependency"
     | "dependency_cycle"
     | "invalid_param_defaults"
-    | "shadows_package"
     | "package_unavailable"
+    | "package_namespace"
+    | "package_part"
     | "package_incompatible"
     | "package_engine_unstated"
     | "duplicate_template";
@@ -61,14 +65,30 @@ export interface CatalogPackage {
   root: string;
   /** The versions of the recipe SDK the package says it works with, as it states them. */
   sdk?: string;
+  /**
+   * What the ids of its recipes are qualified by in the catalog: `docs`, for `docs.readme-exists`.
+   * Absent only where a caller builds the value by hand; the loader then takes it from the name.
+   */
+  namespace?: string;
+  /** The recipes of the package that enter the catalog, by their own ids or globs of them. Absent: all. */
+  include?: readonly string[];
+  /** The recipes of the package that stay out, by their own ids or globs of them. */
+  exclude?: readonly string[];
 }
+
+/**
+ * A package as a control repo names it in `catalog.packages`: its name alone, or its name with
+ * the namespace to give its recipes in place of the one its name gives, and the part of it
+ * that enters the catalog.
+ */
+export type CatalogPackageRequest = string | { name: string; as?: string; include?: readonly string[]; exclude?: readonly string[] };
 
 export interface LoadCatalogOptions {
   /** Control repo root. Recipes are discovered under `<root>/recipes`. */
   root?: string;
   /**
    * The packages the control repo names (`resolveCatalogPackages`). Their recipes enter the
-   * catalog; a local recipe with the same id shadows one of them.
+   * catalog, each under the namespace of its package.
    */
   packages?: readonly CatalogPackage[];
   /** Compiler for declarative recipes. Injected so that the engine does not depend on it. */
@@ -237,12 +257,20 @@ function whereToLook(range: string, version: string): "newer" | "older" | undefi
  */
 export async function resolveCatalogPackages(
   root: string,
-  names: readonly string[],
+  named: readonly CatalogPackageRequest[],
   options: { engine?: string } = {},
 ): Promise<{ packages: CatalogPackage[]; issues: CatalogIssue[] }> {
   const packages: CatalogPackage[] = [];
   const issues: CatalogIssue[] = [];
-  if (names.length === 0) return { packages, issues };
+  if (named.length === 0) return { packages, issues };
+  const requests = new Map<string, Exclude<CatalogPackageRequest, string>>();
+  for (const request of named) {
+    const entry = typeof request === "string" ? { name: request } : request;
+    if (!requests.has(entry.name)) requests.set(entry.name, entry);
+  }
+  const names = [...requests.keys()];
+  /** Who has each namespace: two packages with one would give two recipes one id. */
+  const namespaces = new Map<string, string>();
   const unavailable = (message: string): void => {
     issues.push({ severity: "error", code: "package_unavailable", file: "lanterna-rubra.yml", message: `catalog.packages: ${message}` });
   };
@@ -310,9 +338,73 @@ export async function resolveCatalogPackages(
         continue;
       }
     }
-    packages.push({ name, version: installed.version, root: directory, ...(sdk === undefined ? {} : { sdk }) });
+    const request = requests.get(name) ?? { name };
+    const namespace = request.as ?? packageNamespace(name);
+    const misnamed = (message: string): void => {
+      issues.push({ severity: "error", code: "package_namespace", file: "lanterna-rubra.yml", message: `catalog.packages: ${message}` });
+    };
+    if (namespace === undefined) {
+      misnamed(`nothing in the name "${name}" can be the namespace of its recipes. Give it one: { name: "${name}", as: <namespace> }.`);
+      continue;
+    }
+    if (!ID_PATTERN.test(namespace)) {
+      misnamed(`"${name}" is given the namespace ${JSON.stringify(namespace)}, which is not one: lowercase letters, digits and dashes.`);
+      continue;
+    }
+    const taken = namespaces.get(namespace);
+    if (taken !== undefined) {
+      misnamed(
+        `"${taken}" and "${name}" both give their recipes the namespace "${namespace}". Give one of them another: { name: "${name}", as: <namespace> }.`,
+      );
+      continue;
+    }
+    namespaces.set(namespace, name);
+    if (request.include !== undefined && request.exclude !== undefined) {
+      issues.push({
+        severity: "error",
+        code: "package_part",
+        file: "lanterna-rubra.yml",
+        message: `catalog.packages: "${name}" has both include and exclude. Name the recipes that enter the catalog, or those that stay out.`,
+      });
+      continue;
+    }
+    packages.push({
+      name,
+      version: installed.version,
+      root: directory,
+      namespace,
+      ...(sdk === undefined ? {} : { sdk }),
+      ...(request.include === undefined ? {} : { include: request.include }),
+      ...(request.exclude === undefined ? {} : { exclude: request.exclude }),
+    });
   }
   return { packages, issues };
+}
+
+/**
+ * The part of a package a control repo asks for: which of its recipes enter the catalog, by
+ * their own ids. A pattern that matches no recipe of the package is a mistake, and is reported.
+ */
+function partOf(item: CatalogPackage, ids: readonly string[]): { kept: Set<string>; issues: CatalogIssue[] } {
+  const issues: CatalogIssue[] = [];
+  const patterns = item.include ?? item.exclude;
+  if (patterns === undefined) return { kept: new Set(ids), issues };
+  const field = item.include === undefined ? "exclude" : "include";
+  const matched = new Set<string>();
+  for (const pattern of patterns) {
+    const glob = new Bun.Glob(pattern);
+    const found = ids.filter((id) => id === pattern || glob.match(id));
+    if (found.length === 0) {
+      issues.push({
+        severity: "error",
+        code: "package_part",
+        file: "lanterna-rubra.yml",
+        message: `catalog.packages: ${field} of "${item.name}" names ${JSON.stringify(pattern)}, and the package has no such recipe. It has: ${ids.join(", ") || "none"}.`,
+      });
+    }
+    for (const id of found) matched.add(id);
+  }
+  return { kept: field === "include" ? matched : new Set(ids.filter((id) => !matched.has(id))), issues };
 }
 
 /**
@@ -349,27 +441,36 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
     byId.set(entry.recipe.id, entry);
   }
 
-  // The recipes of the packages the control repo names. A local recipe may deliberately shadow
-  // one of them; two packages may not define the same id, because nothing says which of them
-  // was meant.
+  // The recipes of the packages the control repo names. Each enters the catalog under the
+  // namespace of its package, so an id of one package is never an id of another, nor of the
+  // organization's own. What the control repo leaves out of a package is not loaded into it.
   const packages = [...(options.packages ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  /** The recipes a control repo left out of a package, and the package of each: for the message a dependency on one gets. */
+  const leftOut = new Map<string, string>();
   for (const item of packages) {
     if (cacheDir === undefined) break;
-    const from = { origin: "package" as const, package: { name: item.name, version: item.version } };
+    const namespace = item.namespace ?? packageNamespace(item.name);
+    if (namespace === undefined) {
+      issues.push({
+        severity: "error",
+        code: "package_namespace",
+        file: "lanterna-rubra.yml",
+        message: `catalog.packages: nothing in the name "${item.name}" can be the namespace of its recipes`,
+      });
+      continue;
+    }
+    const from = { origin: "package" as const, package: { name: item.name, version: item.version, namespace } };
     const loaded = await loadSource(item.root, cacheDir, options, from, (file) => `${item.name}/${file}`);
     issues.push(...loaded.issues);
-    for (const entry of loaded.entries) {
-      const existing = byId.get(entry.recipe.id);
-      if (existing?.origin === "local") {
-        issues.push({
-          severity: "warning",
-          code: "shadows_package",
-          recipeId: entry.recipe.id,
-          file: existing.file,
-          message: `${existing.file} replaces the recipe "${entry.recipe.id}" of the package ${item.name}`,
-        });
+    const part = partOf(item, [...new Set(loaded.entries.map((entry) => entry.recipe.id))].sort());
+    issues.push(...part.issues);
+    for (const loadedEntry of loaded.entries) {
+      const entry: CatalogEntry = { ...loadedEntry, recipe: qualifyRecipe(loadedEntry.recipe, namespace) };
+      if (!part.kept.has(loadedEntry.recipe.id)) {
+        leftOut.set(entry.recipe.id, item.name);
         continue;
       }
+      const existing = byId.get(entry.recipe.id);
       if (existing) {
         issues.push({
           severity: "error",
@@ -384,7 +485,7 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
     }
   }
 
-  // Templates have one set of names, as recipes have one set of ids. The control repo's own
+  // Templates have one set of names: they are not qualified as ids are. The control repo's own
   // template replaces any other of its name; between packages, nothing says which was meant.
   const templateOwner = new Map<string, string>();
   for (const item of packages) {
@@ -404,7 +505,19 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
   }
 
   const entries = [...byId.values()].sort((a, b) => a.recipe.id.localeCompare(b.recipe.id));
-  issues.push(...validateCatalog(entries));
+  for (const issue of validateCatalog(entries)) {
+    // A dependency the control repo itself left out reads as a mistake of the package's otherwise.
+    const missing = issue.code === "unknown_dependency" ? /depends on "([^"]+)"/.exec(issue.message)?.[1] : undefined;
+    const owner = missing === undefined ? undefined : leftOut.get(missing);
+    issues.push(
+      owner === undefined
+        ? issue
+        : {
+            ...issue,
+            message: `Recipe "${issue.recipeId}" depends on "${missing}", which catalog.packages leaves out of "${owner}". Let it in, or leave out "${issue.recipeId}" as well.`,
+          },
+    );
+  }
 
   // Recipes involved in a structural error cannot be evaluated; everything else can.
   const broken = new Set(

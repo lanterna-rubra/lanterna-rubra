@@ -86,11 +86,11 @@ some-service  /Users/you/code/some-service  (main @ 4f2a91c)
 15 recipes — control repo /Users/you/acme-standards
 policies: baseline
 
-  FAIL     changelog-exists     Repository has a changelog  (advisory)
+  FAIL     changelog-exists         Repository has a changelog  (advisory)
            No CHANGELOG.md found at the repository root.
            CHANGELOG.md  not found
            fix available: lr fix --repo ~/code/some-service --recipe changelog-exists
-  pass     docs-readme-exists   Repository has a README
+  pass     docs.docs-readme-exists  Repository has a README
   ...
 
 3 passed, 5 failed, 0 errored, 1 blocked, 0 not applicable, 6 skipped
@@ -225,9 +225,10 @@ lr recipe new readme-has-sections
 ```
 
 This recipe requires certain headings in the README. Which headings is a **parameter**, so that
-one recipe can serve teams with different conventions. It **depends on** `docs-readme-exists`,
-a recipe of the package `@lanterna-rubra/recipes-docs`: there is no point reporting missing
-sections in a README that does not exist.
+one recipe can serve teams with different conventions. It **depends on** `docs.docs-readme-exists`,
+the recipe `docs-readme-exists` of the package `@lanterna-rubra/recipes-docs` — a package's
+recipe goes by its package's namespace, a dot, and its own id. There is no point reporting
+missing sections in a README that does not exist.
 
 ```ts title="recipes/readme-has-sections/recipe.ts"
 import { defineRecipe, fail, pass, z } from "@lanterna-rubra/sdk";
@@ -241,8 +242,8 @@ export default defineRecipe({
   severity: "low",
   category: "documentation",
 
-  // Evaluated only when docs-readme-exists passed; reported as "blocked" otherwise.
-  dependsOn: ["docs-readme-exists"],
+  // Evaluated only when docs.docs-readme-exists passed; reported as "blocked" otherwise.
+  dependsOn: ["docs.docs-readme-exists"],
 
   // Every parameter needs a default: the recipe must be able to run unconfigured.
   params: z.object({
@@ -281,7 +282,7 @@ Its test supplies the dependency's result instead of running that recipe:
 import { testRecipe } from "@lanterna-rubra/sdk/testing";
 import recipe from "./recipe.ts";
 
-const readmeExists = { "docs-readme-exists": { status: "pass" as const } };
+const readmeExists = { "docs.docs-readme-exists": { status: "pass" as const } };
 
 testRecipe(recipe, {
   "passes when every section is there": {
@@ -303,7 +304,7 @@ testRecipe(recipe, {
   },
   "is blocked without a README": {
     files: {},
-    deps: { "docs-readme-exists": { status: "fail" } },
+    deps: { "docs.docs-readme-exists": { status: "fail" } },
     expect: "blocked",
   },
 });

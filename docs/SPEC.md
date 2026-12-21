@@ -323,7 +323,7 @@ lives in the same places under the package's own `recipes/`.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `id` | yes | Stable, unique, kebab-case. |
+| `id` | yes | Stable, unique, kebab-case. In a catalog, a package's recipe has the namespace of its package before it (§4.14). |
 | `version` | yes | Semver. |
 | `title`, `description` | yes | What must be true, and why it matters. Shown to the owner of a failing repository and in fix pull requests. |
 | `severity` | yes | `critical`, `high`, `medium` or `low`. Decides the default weight in the score and the order of fixes. |
@@ -407,7 +407,8 @@ Attribute values are compared as strings.
 - Within a repository, recipes execute in dependency order.
 - `ctx.dep(id)` returns the dependency's `{ status, data }`. Asking for a recipe that is not in
   `dependsOn` is an error.
-- A recipe may depend on a recipe of a package the control repo names.
+- A recipe may depend on a recipe of a package the control repo names, by the id the catalog
+  has for it: `<namespace>.<id>` (§4.14).
 - A recipe that an applied recipe depends on is evaluated even where no policy applies it,
   and then counts nowhere (§7.2).
 
@@ -592,7 +593,7 @@ the server carries a recipe or a template.
 ### 4.14 Recipes from packages
 
 A control repo may name packages of recipes: `catalog.packages` in `lanterna-rubra.yml` lists
-them by name. A package is an npm package laid out like a control repo — `recipes/` as in
+them, each by name or as a name with a namespace and the part of the package to take. A package is an npm package laid out like a control repo — `recipes/` as in
 §4.1, and `templates/`.
 
 **What is loaded.** Each named package must be a dependency in the control repo's
@@ -618,21 +619,49 @@ npm writes one. The recipe SDK and the engine have one version.
 
 A version on the way to a release — `0.4.0-rc.1` — is held to what the release will be.
 
-**One set of ids.**
+**Namespaces.** Every named package has a namespace, and in the catalog the id of each of its
+recipes is `<namespace>.<id>`: the recipe `readme-exists` of a package whose namespace is `docs`
+is `docs.readme-exists`. That is the id everywhere outside the package — in a policy, an
+exemption, a result, the API, the UI and `lr`. The recipes of the control repo have no
+namespace.
 
-| The same id in | |
+- The namespace is the last part of the package's name, without its scope and without a leading
+  `recipes-` or `lanterna-rubra-recipes-`: `@acme/recipes-node` and `recipes-node` both give
+  `node`. Whatever is not a lowercase letter, a digit or a dash becomes a dash.
+- An entry of `catalog.packages` may give the namespace itself: `{ name: "recipes-node", as: plain-node }`.
+- Two named packages with one namespace fail the build; the message names both and says to give
+  one of them another. So does a name that gives no namespace, and an `as` that is not one.
+- Inside a package nothing changes: its recipes are written with their own ids, name each other
+  in `dependsOn` and `ctx.dep` by those ids, and are tested by them. A name with a dot in it is
+  the recipe of another package, by the namespace the control repo knows that package under.
+- A recipe of the control repo and a package's recipe never share an id, so neither replaces
+  the other. To use a recipe of its own in place of a package's, a control repo leaves the
+  package's out (below) and names its own in its policies.
+
+Templates are not in a namespace: they have one set of names. A template of one name in two
+packages fails the build, and a template of the control repo's own replaces a package's of the
+same name.
+
+**Part of a package.** An entry of `catalog.packages` is a name, or a name with what to take:
+
+| Entry | What enters the catalog |
 |---|---|
-| two named packages | The build fails and names both files. |
-| the control repo and a named package | The control repo's recipe replaces the package's, and validation reports that as a warning. |
+| `"@acme/recipes-node"` | Every recipe of the package. |
+| `{ name, include: [...] }` | Only the recipes named. |
+| `{ name, exclude: [...] }` | Every recipe but those named. |
 
-Templates have one set of names in the same way: a template of one name in two packages fails
-the build, and a template of the control repo's own replaces a package's of the same name.
+`include` and `exclude` hold the package's own ids — without the namespace — or globs of them
+(`node-version-*`). An entry with both is refused; so is a pattern that matches no recipe of the
+package, and the message lists the recipes it has. A recipe that is left out is not in the
+catalog: a policy that names it fails validation, and a recipe that depends on it fails the
+build with a message that says the control repo left it out.
 
 **Where a recipe came from.** A catalog version records, for each of its recipes, whether it
 is the control repo's own or a package's, and for a package's recipe the package and its
 version. The API, a recipe's page and `lr validate` show it. A recipe's digest
-is computed from what runs, as for any recipe (§6.3): a new version of a package re-evaluates
-the recipes it changed and no others.
+is computed from what runs, as for any recipe (§6.3), and for a package's recipe from its
+namespace as well: a new version of a package re-evaluates the recipes it changed and no
+others, and a package given another namespace is evaluated anew.
 
 **Installed is not applied.** A package's recipe is evaluated only where a policy names it,
 or where a recipe that is applied depends on it (§7.2). The implicit policy of a control repo
@@ -656,14 +685,15 @@ In a package of recipes:
 | `lr init --package [--name <name>]` | Creates one: a `package.json` with the statement, a name and a version, `files` that publish `recipes/` and `templates/`, the versions of the recipe SDK it works with — those compatible with the `lr` that made it — and one worked example. |
 | `lr recipe new` | Scaffolds a recipe as in a control repo, and writes to no policy. |
 | `lr test` | Runs the recipes' tests. |
-| `lr validate` | Checks the recipes as in a control repo, the templates their fixes render, and the package: a name it can be published under, a version, at least one recipe, and `files` that leaves out neither `recipes/` nor a `templates/` that exists. A statement of SDK versions that is missing, or that leaves out this `lr`, is reported as a warning; so are `policies/` or `exemptions/`, which are not read. |
-| `lr run`, `lr fix` | Evaluate a checkout with the package's own recipes, each enforced, and with no others unless `--recipe` or `--all-recipes` asks for them. |
+| `lr validate` | Checks the recipes as in a control repo, the templates their fixes render, and the package: a name it can be published under, a version, at least one recipe, and `files` that leaves out neither `recipes/` nor a `templates/` that exists. A statement of SDK versions that is missing, or that leaves out this `lr`, is reported as a warning; so are `policies/` or `exemptions/`, which are not read, and a name that gives no namespace. It says which namespace the package's name gives its recipes. |
+| `lr run`, `lr fix` | Evaluate a checkout with the package's own recipes, each enforced and under its own id, and with no others unless `--recipe` or `--all-recipes` asks for them. |
 | `lr policy new` | Refused: it needs a control repo. |
 
-What `lr init --package` and `lr recipe new` scaffold in a package begins with the package's
-subject — for a package named `@scope/recipes-node`, the id `node-changelog-exists` and the
-template `node-changelog.md.hbs` — since ids and template names are one set across every
-package a control repo names. Nothing requires an id to begin so.
+The ids `lr init --package` and `lr recipe new` scaffold in a package say nothing of the
+package — `changelog-exists` — since a catalog puts the namespace before them. The template
+they scaffold begins with the package's subject — for a package named `@scope/recipes-node`,
+`node-changelog.md.hbs` — since template names are one set across every package a control repo
+names. Nothing requires a template's name to begin so.
 
 ---
 
@@ -705,7 +735,7 @@ control-repo/
 | | `timezone` | `UTC` | An IANA time zone. Also the zone in which a day is a day. |
 | | `fullRunEveryDays` | `7` | A scheduled run re-evaluates everything when the last full run is this old. `0` turns it off. |
 | `scope.exclude` | `archived`, `disabled`, `empty`, `forks` | all `true` | Which repositories are left out. |
-| `catalog` | `packages` | none | Packages of recipes that are part of the catalog, by name (§4.14). |
+| `catalog` | `packages` | none | Packages of recipes that are part of the catalog: each a name, or `{ name, as, include, exclude }` — the namespace of its recipes, and which of them enter the catalog (§4.14). |
 | `execution` | `isolation` | — | The least isolation recipes may run at. A requirement, not a switch (§12.3). |
 | | `recipeTimeoutSeconds` | `60` | One recipe on one repository. |
 | | `jobTimeoutSeconds` | `600` | All recipes on one repository. |
@@ -1277,7 +1307,7 @@ A request for a fix that cannot be carried out is refused at once, with one of t
 
 | | |
 |---|---|
-| Branch | `lanterna-rubra/<recipe-id>`. One branch and at most one open pull request per recipe and repository. |
+| Branch | `lanterna-rubra/<recipe-id>`; for a package's recipe the dot is written as two dashes, `lanterna-rubra/<namespace>--<id>`. One branch and at most one open pull request per recipe and repository. |
 | Commit | One commit holding exactly the change, on top of the exact commit the fix was verified on. It is made as the App through the provider's Git data API, and GitHub shows it as verified. |
 | Title | The fix's title, behind `remediation.titlePrefix`. |
 | Body | What is wrong (the check's message), why the standard exists (the recipe's description and link), what the pull request changes, and what to do if the change is not wanted — with the installation's own words from `remediation.exemptionHelp`. |

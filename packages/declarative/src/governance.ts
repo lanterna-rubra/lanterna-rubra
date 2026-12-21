@@ -17,6 +17,7 @@ import {
   type Policy,
   type PolicyEntry,
   type Recipe,
+  RECIPE_REFERENCE,
   type Selector,
 } from "@lanterna-rubra/core";
 import { isMap, isScalar, LineCounter, type Node, parseAllDocuments } from "yaml";
@@ -25,7 +26,8 @@ import { z } from "zod";
 import { API_VERSION } from "./schema.ts";
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const RECIPE_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+/** A recipe as a policy or an exemption names it: one of the control repo's own by its id, a package's by its namespace as well. */
+const RECIPE_ID = RECIPE_REFERENCE;
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 
 const selector = z

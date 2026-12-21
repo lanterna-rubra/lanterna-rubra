@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 const timestamp = z.iso.datetime().describe("ISO 8601 timestamp, UTC");
+/** A recipe id as a request names it: one of the control repo's own, or a package's after its namespace and a dot. */
+const recipeId = z.string().regex(/^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)?$/);
 const nullableTimestamp = timestamp.nullable();
 export const STATUS_VALUES = ["pass", "fail", "not_applicable", "blocked", "exempt", "error"] as const;
 const status = z.enum(STATUS_VALUES);
@@ -371,7 +373,7 @@ export const serverStatus = z.object({
 });
 
 export const idParam = z.object({ id: z.coerce.number().int().positive() });
-export const recipeIdParam = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) });
+export const recipeIdParam = z.object({ id: recipeId });
 
 export const repositoryQuery = z.object({
   ...pagination,
@@ -743,7 +745,7 @@ export const fixQuery = z.object({
   order: z.enum(["newest", "oldest"]).default("newest").describe("`oldest`: the fix asked for longest ago first."),
 });
 
-export const fixParams = z.object({ id: z.coerce.number().int().positive(), recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) });
+export const fixParams = z.object({ id: z.coerce.number().int().positive(), recipeId });
 
 export const proposeFixBody = z
   .object({
@@ -881,12 +883,12 @@ export const campaignQuery = z.object({
   recipe: z.string().optional(),
 });
 export const newCampaignBody = z.object({
-  recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  recipeId,
   name: z.string().max(120).optional(),
   selector: selector.default({}),
   rate: z.number().int().min(1).max(500).describe("New pull requests per run."),
 });
-export const coverageBody = z.object({ recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/), selector: selector.default({}) });
+export const coverageBody = z.object({ recipeId, selector: selector.default({}) });
 export const coverageAnswer = z.object({
   recipeId: z.string(),
   covered: z.number().int(),
@@ -964,7 +966,7 @@ export const preview = z.object({
   report: previewReport.nullable().describe("Null until it has finished."),
 });
 export const newPreviewBody = z.object({
-  recipeId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  recipeId,
   ref: z
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/)

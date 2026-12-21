@@ -41,11 +41,7 @@ export async function recipeNewCommand(flags: { yaml?: boolean; "control-repo"?:
   const { catalog, governance } = await loadWorkspace(root);
   const existing = catalog.entries.find((entry) => entry.recipe.id === id);
   if (existing) {
-    throw new UsageError(
-      existing.origin === "package"
-        ? `"${id}" is already a recipe of the package ${existing.package?.name}. Choose another id — or, to replace the package's recipe on purpose, create recipes/${id}/ by hand.`
-        : `Recipe "${id}" already exists (${existing.file})`,
-    );
+    throw new UsageError(`Recipe "${id}" already exists (${existing.file})`);
   }
   for (const taken of [`recipes/${id}`, `recipes/${id}.yml`, `recipes/${id}.yaml`, `recipes/${id}.ts`]) {
     if (existsSync(join(root, taken))) throw new UsageError(`${taken} already exists`);

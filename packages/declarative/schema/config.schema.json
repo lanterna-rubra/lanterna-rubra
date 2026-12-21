@@ -125,11 +125,53 @@
       "properties": {
         "packages": {
           "default": [],
-          "description": "Packages of recipes that are part of the catalog. Each is a dependency in the control repo's package.json.",
+          "description": "Packages of recipes that are part of the catalog. Each is a dependency in the control repo's package.json, named alone or with what to take of it.",
           "type": "array",
           "items": {
-            "type": "string",
-            "pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*$"
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*$"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*$"
+                  },
+                  "as": {
+                    "description": "The namespace its recipes get in the catalog, in place of the one the package's name gives.",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                  },
+                  "include": {
+                    "description": "The recipes of the package that enter the catalog. The others stay out.",
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A recipe of the package by its own id, or a glob of ids."
+                    }
+                  },
+                  "exclude": {
+                    "description": "The recipes of the package that stay out. The others enter the catalog.",
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A recipe of the package by its own id, or a glob of ids."
+                    }
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         }
       },

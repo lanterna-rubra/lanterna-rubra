@@ -100,12 +100,12 @@ describe("the command line and the server agree, with policies", () => {
           0,
           `  recipes:
     - { id: readme-short, enforcement: advisory }
-    - { id: license-exists, enforcement: enforced }
-    - { id: gitignore-exists, enforcement: enforced }
-    - { id: codeowners-exists, enforcement: enforced }
-    - { id: codeowners-syntax-valid, enforcement: advisory }
-    - { id: default-branch-protected, enforcement: enforced }
-    - { id: repo-has-description, enforcement: enforced, weight: 4 }`,
+    - { id: standard-catalog.license-exists, enforcement: enforced }
+    - { id: standard-catalog.gitignore-exists, enforcement: enforced }
+    - { id: standard-catalog.codeowners-exists, enforcement: enforced }
+    - { id: standard-catalog.codeowners-syntax-valid, enforcement: advisory }
+    - { id: standard-catalog.default-branch-protected, enforcement: enforced }
+    - { id: standard-catalog.repo-has-description, enforcement: enforced, weight: 4 }`,
         ) +
         "---\n" +
         policy(
@@ -113,8 +113,8 @@ describe("the command line and the server agree, with policies", () => {
           5,
           `  selector: { attributes: { visibility: public } }
   recipes:
-    - { id: license-exists, enforcement: enforced, weight: 9 }
-    - { id: security-policy-exists, enforcement: advisory }`,
+    - { id: standard-catalog.license-exists, enforcement: enforced, weight: 9 }
+    - { id: standard-catalog.security-policy-exists, enforcement: advisory }`,
         ) +
         "---\n" +
         policy(
@@ -123,14 +123,14 @@ describe("the command line and the server agree, with policies", () => {
           `  selector: { attributes: { tier: "1" } }
   recipes:
     - { id: readme-short, enforcement: enforced, params: { pattern: draft } }
-    - { id: gitignore-exists, enforcement: off }
-    - { id: default-branch-requires-review, enforcement: enforced }`,
+    - { id: standard-catalog.gitignore-exists, enforcement: off }
+    - { id: standard-catalog.default-branch-requires-review, enforcement: enforced }`,
         ),
       "exemptions/all.yml": `apiVersion: lanterna-rubra/v1
 kind: Exemption
 metadata: { name: wordy-owners }
 spec:
-  recipe: codeowners-exists
+  recipe: standard-catalog.codeowners-exists
   repos: ["github:acme/wordy", "github:acme/tid*"]
   reason: Owners are being agreed.
   expires: ${inDays(30)}
@@ -139,7 +139,7 @@ apiVersion: lanterna-rubra/v1
 kind: Exemption
 metadata: { name: gone }
 spec:
-  recipe: license-exists
+  recipe: standard-catalog.license-exists
   repos: { attributes: { tier: "1" } }
   reason: Was excused once.
   expires: ${inDays(-3)}
@@ -147,7 +147,7 @@ spec:
 apiVersion: lanterna-rubra/v1
 kind: Exemption
 spec:
-  recipe: repo-has-description
+  recipe: standard-catalog.repo-has-description
   repos: { attributes: { visibility: private } }
   reason: Internal repositories are found by name.
   permanent: true
@@ -258,30 +258,32 @@ spec:
     expect(wordy.results).toMatchObject({
       "has-readme": ["pass", null, null, null],
       "readme-short": ["fail", "enforced", 20, "tier-1"],
-      "license-exists": ["fail", "enforced", 9, "public"],
-      "codeowners-exists": ["exempt", "enforced", 6, "baseline"],
-      "security-policy-exists": ["fail", "advisory", 3, "public"],
-      "repo-has-description": ["fail", "enforced", 4, "baseline"],
+      "standard-catalog.license-exists": ["fail", "enforced", 9, "public"],
+      "standard-catalog.codeowners-exists": ["exempt", "enforced", 6, "baseline"],
+      "standard-catalog.security-policy-exists": ["fail", "advisory", 3, "public"],
+      "standard-catalog.repo-has-description": ["fail", "enforced", 4, "baseline"],
     });
-    expect(wordy.results["gitignore-exists"]).toBeUndefined();
+    expect(wordy.results["standard-catalog.gitignore-exists"]).toBeUndefined();
     // A failing critical recipe: whatever the number, no better than C — and here it is F anyway.
     expect(wordy.score).toMatchObject({ criticalFailures: 1, capped: false, grade: "F" });
 
     const tidy = await one("tidy");
     expect(tidy.results).toMatchObject({
       "readme-short": ["pass", "enforced", 20, "tier-1"],
-      "codeowners-exists": ["exempt", "enforced", 6, "baseline"],
-      "repo-has-description": ["exempt", "enforced", 4, "baseline"],
-      "default-branch-requires-review": ["pass", "enforced", 6, "tier-1"],
+      "standard-catalog.codeowners-exists": ["exempt", "enforced", 6, "baseline"],
+      "standard-catalog.repo-has-description": ["exempt", "enforced", 4, "baseline"],
+      "standard-catalog.default-branch-requires-review": ["pass", "enforced", 6, "tier-1"],
     });
     expect(tidy.score).toMatchObject({ score: 100, grade: "A", failedWeight: 0 });
 
     // The same through `lr server results`: scores, and marks on what does not count.
     const shown = await lr(["server", "results", "acme/wordy"], { LR_SERVER_URL: server.url, LR_API_TOKEN: API_TOKEN });
     expect(shown.stdout).toContain("policies: baseline, public, tier-1");
-    expect(shown.stdout).toMatch(/FAIL\s+security-policy-exists\s+since \d{4}-\d\d-\d\d {2}\(advisory\)/);
+    expect(shown.stdout).toMatch(/FAIL\s+standard-catalog\.security-policy-exists\s+since \d{4}-\d\d-\d\d {2}\(advisory\)/);
     expect(shown.stdout).toMatch(/pass\s+has-readme\s+since \d{4}-\d\d-\d\d {2}\(no policy applies it\)/);
-    expect(shown.stdout).toMatch(/exempt\s+codeowners-exists[^\n]*\n\s+exemption wordy-owners; the recipe itself still fails/);
+    expect(shown.stdout).toMatch(
+      /exempt\s+standard-catalog\.codeowners-exists[^\n]*\n\s+exemption wordy-owners; the recipe itself still fails/,
+    );
     expect(shown.stdout).toMatch(/Score: [\d.]+ — grade F/);
     expect(shown.code).toBe(1);
     const calm = await lr(["server", "results", "acme/tidy"], { LR_SERVER_URL: server.url, LR_API_TOKEN: API_TOKEN });

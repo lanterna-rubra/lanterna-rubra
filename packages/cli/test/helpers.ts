@@ -32,6 +32,9 @@ export function linkSdk(root: string): void {
  * `lr` has none of its own. It is laid out as any package of recipes is.
  */
 export const TEST_RECIPES = "@lanterna-rubra/standard-catalog";
+/** The namespace its name gives its recipes, and one of them as a catalog names it. */
+export const TEST_NAMESPACE = "standard-catalog";
+export const testId = (id: string): string => `${TEST_NAMESPACE}.${id}`;
 const TEST_RECIPES_DIR = resolve(import.meta.dir, "../../standard-catalog");
 
 /** Adds dependencies to a control repo's package.json, creating it if there is none. */
@@ -51,7 +54,7 @@ export function controlRepoWithTestRecipes(files: Record<string, string> = {}, o
   const root = controlRepo({
     "lanterna-rubra.yml": `apiVersion: lanterna-rubra/v1\nkind: Config\ncatalog:\n  packages:\n    - "${TEST_RECIPES}"\n`,
     "policies/test-recipes.yml": `apiVersion: lanterna-rubra/v1\nkind: Policy\nmetadata:\n  name: test-recipes\n  priority: 0\nspec:\n  recipes:\n${[
-      ...standardRecipes.map((recipe) => recipe.id),
+      ...standardRecipes.map((recipe) => testId(recipe.id)),
       ...own,
     ]
       .map((id) => `    - id: ${id}\n      enforcement: enforced\n`)
@@ -84,14 +87,17 @@ export const COUNTERPARTS: Readonly<Record<string, string>> = {
   "recently-active": "settings-recently-active",
 };
 
+/** A recipe of the library as a catalog names it: the namespace of its package, which its id begins with, before it. */
+const inCatalog = (id: string): string => `${id.slice(0, id.indexOf("-"))}.${id}`;
+
 /**
  * Recipes with the ids, severities and parameters of the library's, for what reads a catalog
- * without evaluating: the tests' own recipes, each under the id of its counterpart.
+ * without evaluating: the tests' own recipes, each under the id a catalog has for its counterpart.
  */
 export const libraryStandIns: readonly Recipe[] = standardRecipes.map((recipe) => ({
   ...recipe,
-  id: COUNTERPARTS[recipe.id] as string,
-  dependsOn: recipe.dependsOn?.map((id) => COUNTERPARTS[id] as string),
+  id: inCatalog(COUNTERPARTS[recipe.id] as string),
+  dependsOn: recipe.dependsOn?.map((id) => inCatalog(COUNTERPARTS[id] as string)),
 }));
 
 /**

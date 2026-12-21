@@ -1,4 +1,5 @@
 import { parseDuration } from "./duration.ts";
+import { ID_PATTERN, RECIPE_REFERENCE } from "./namespace.ts";
 import { secretNameProblem } from "./secret-name.ts";
 import {
   type CheckResult,
@@ -14,7 +15,6 @@ import {
   SEVERITIES,
 } from "./types.ts";
 
-const ID_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 const HOST_PATTERN = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d+)?$/i;
 
@@ -75,7 +75,8 @@ export function defineRecipe<const S extends ParamsSchema | undefined = undefine
 
   const dependsOn = [...new Set((def.dependsOn as string[] | undefined) ?? [])];
   for (const dep of dependsOn) {
-    if (!ID_PATTERN.test(dep)) throw bad("dependsOn", `contains an invalid recipe id ${JSON.stringify(dep)}`);
+    // A recipe of the same control repo or package by its id, or a package's by its namespace: `docs.readme-exists`.
+    if (!RECIPE_REFERENCE.test(dep)) throw bad("dependsOn", `contains an invalid recipe id ${JSON.stringify(dep)}`);
     if (dep === def.id) throw bad("dependsOn", "must not contain the recipe itself");
   }
 

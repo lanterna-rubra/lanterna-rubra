@@ -41,17 +41,21 @@ describe("lr init --package", () => {
     // No configuration and no policies: those are an organization's.
     expect(existsSync(join(root, "lanterna-rubra.yml"))).toBe(false);
     expect(existsSync(join(root, "policies"))).toBe(false);
-    // What it scaffolds begins with what the package is about: ids and templates share their names.
-    expect(existsSync(join(root, "recipes/node-changelog-exists/recipe.yml"))).toBe(true);
+    // An id says nothing of the package: a catalog puts the package's namespace before it. A template's
+    // name begins with what the package is about, since templates share their names.
+    expect(existsSync(join(root, "recipes/changelog-exists/recipe.yml"))).toBe(true);
     expect(existsSync(join(root, "templates/node-changelog.md.hbs"))).toBe(true);
+    expect(readFileSync(join(root, "README.md"), "utf8")).toContain("each after the package's namespace: `node.changelog-exists`");
 
     const tests = await lr(["test"], root);
     expect(tests.code, tests.stderr).toBe(0);
     const valid = await lr(["validate"], root);
     expect(valid.code, valid.stderr).toBe(0);
-    expect(valid.stdout).toBe(`Valid. 1 recipe in the package ${NAME}@0.1.0.`);
+    expect(valid.stdout).toBe(`Valid. 1 recipe in the package ${NAME}@0.1.0 (in a catalog: node.<id>).`);
     const json = (await lr(["validate", "--format", "json"], root)).json();
-    expect([json.kind, json.valid, json.controlRepo]).toEqual(["package", true, root]);
+    expect([json.kind, json.valid, json.controlRepo, json.namespace]).toEqual(["package", true, root, "node"]);
+    // In its own directory a package's recipes go by the ids it wrote.
+    expect((json.recipes as Array<{ id: string }>).map((item) => item.id)).toEqual(["changelog-exists"]);
   }, 60_000);
 
   test("refuses a name nothing can be published under, and --name without --package", async () => {
@@ -71,23 +75,23 @@ describe("working in a package of recipes", () => {
   test("lr recipe new adds a recipe that passes, touches no policy, and uses the package's template", async () => {
     const root = await newPackage();
     for (const [id, flags] of [
-      ["node-engines-set", ["--yaml"]],
-      ["node-version-pinned", []],
+      ["engines-set", ["--yaml"]],
+      ["version-pinned", []],
     ] as const) {
       const made = await lr(["recipe", "new", id, ...flags], root);
       expect(made.code, made.stderr).toBe(0);
       expect(made.stdout).toContain("It is part of the package from its next version.");
     }
-    expect(readFileSync(join(root, "recipes/node-engines-set/recipe.yml"), "utf8")).toContain("template: node-changelog.md.hbs");
-    expect(readFileSync(join(root, "recipes/node-version-pinned/recipe.ts"), "utf8")).toContain('render("node-changelog.md.hbs"');
+    expect(readFileSync(join(root, "recipes/engines-set/recipe.yml"), "utf8")).toContain("template: node-changelog.md.hbs");
+    expect(readFileSync(join(root, "recipes/version-pinned/recipe.ts"), "utf8")).toContain('render("node-changelog.md.hbs"');
     expect(existsSync(join(root, "policies"))).toBe(false);
     expect(existsSync(join(root, "templates/changelog.md.hbs"))).toBe(false);
 
     expect((await lr(["test"], root)).code).toBe(0);
-    expect((await lr(["test", "node-engines-set"], root)).code).toBe(0);
+    expect((await lr(["test", "engines-set"], root)).code).toBe(0);
     const valid = await lr(["validate"], root);
     expect(valid.code, valid.stderr).toBe(0);
-    expect(valid.stdout).toBe(`Valid. 3 recipes in the package ${NAME}@0.1.0.`);
+    expect(valid.stdout).toBe(`Valid. 3 recipes in the package ${NAME}@0.1.0 (in a catalog: node.<id>).`);
   }, 90_000);
 
   test("lr run and lr fix evaluate a checkout with the package's recipes, and no others", async () => {
@@ -97,9 +101,9 @@ describe("working in a package of recipes", () => {
     const run = await lr(["run", "--repo", repo, "--format", "json"], root);
     expect(run.code).toBe(1);
     const results = run.json().results as Array<{ recipeId: string; status: string; enforcement: string }>;
-    expect(results.map((row) => [row.recipeId, row.status, row.enforcement])).toEqual([["node-changelog-exists", "fail", "enforced"]]);
+    expect(results.map((row) => [row.recipeId, row.status, row.enforcement])).toEqual([["changelog-exists", "fail", "enforced"]]);
 
-    const fix = await lr(["fix", "--repo", repo, "--recipe", "node-changelog-exists"], root);
+    const fix = await lr(["fix", "--repo", repo, "--recipe", "changelog-exists"], root);
     expect(fix.code, fix.stderr).toBe(0);
     expect(fix.stdout).toContain("+++ b/CHANGELOG.md");
   }, 60_000);
@@ -113,8 +117,10 @@ describe("working in a package of recipes", () => {
     expect(missing.code).toBe(3);
     expect(missing.stderr).toContain(`The recipe SDK is not installed in ${root}`);
     linkSdk(workspace);
-    expect((await lr(["test"], join(root, "recipes", "node-changelog-exists"))).code).toBe(0);
-    expect((await lr(["validate"], join(root, "templates"))).stdout).toBe(`Valid. 1 recipe in the package ${NAME}@0.1.0.`);
+    expect((await lr(["test"], join(root, "recipes", "changelog-exists"))).code).toBe(0);
+    expect((await lr(["validate"], join(root, "templates"))).stdout).toBe(
+      `Valid. 1 recipe in the package ${NAME}@0.1.0 (in a catalog: node.<id>).`,
+    );
   }, 60_000);
 
   test("lr validate says what would make the package useless to whoever names it", async () => {
@@ -122,9 +128,9 @@ describe("working in a package of recipes", () => {
     setManifest(root, (data) => {
       data.name = "Recipes Node";
       delete data.version;
-      data.files = ["./recipes/node-changelog-exists/recipe.yml", "dist"];
+      data.files = ["./recipes/changelog-exists/recipe.yml", "dist"];
     });
-    write(root, { "policies/baseline.yml": policy("  recipes:\n    - { id: node-changelog-exists, enforcement: enforced }") });
+    write(root, { "policies/baseline.yml": policy("  recipes:\n    - { id: changelog-exists, enforcement: enforced }") });
     const result = await lr(["validate", "--format", "json"], root);
     expect(result.code).toBe(1);
     const issues = (result.json().issues as Array<{ severity: string; code: string; message: string }>).filter(
@@ -167,7 +173,7 @@ describe("working in a package of recipes", () => {
 
   test("what only a control repo has is refused, with the reason", async () => {
     const root = await newPackage();
-    const refused = await lr(["policy", "new", "tier-1", "--recipe", "node-changelog-exists"], root);
+    const refused = await lr(["policy", "new", "tier-1", "--recipe", "changelog-exists"], root);
     expect(refused.code).toBe(3);
     expect(refused.stderr).toContain(`${root} is a package of recipes, and this needs a control repo`);
 
@@ -187,7 +193,7 @@ describe("from a package to the control repo that names it", () => {
     const root = controlRepo({
       "lanterna-rubra.yml": `apiVersion: lanterna-rubra/v1\nkind: Config\ncatalog:\n  packages: ["${NAME}"]\n`,
       "package.json": JSON.stringify({ dependencies: { [NAME]: "^0.1.0" } }),
-      "policies/baseline.yml": policy("  recipes:\n    - { id: node-changelog-exists, enforcement: enforced, fix: { mode: manual } }"),
+      "policies/baseline.yml": policy("  recipes:\n    - { id: node.changelog-exists, enforcement: enforced, fix: { mode: manual } }"),
     });
     // What an install does: the package as it is published — its recipes and its templates.
     const installed = join(root, "node_modules", "@acme", "recipes-node");
@@ -196,20 +202,20 @@ describe("from a package to the control repo that names it", () => {
 
     const valid = await lr(["validate", "--format", "json"], root);
     expect(valid.code, valid.stderr).toBe(0);
-    const recipe = (valid.json().recipes as Array<Record<string, unknown>>).find((item) => item.id === "node-changelog-exists");
+    const recipe = (valid.json().recipes as Array<Record<string, unknown>>).find((item) => item.id === "node.changelog-exists");
     expect([recipe?.origin, recipe?.package, recipe?.file]).toEqual([
       "package",
-      { name: NAME, version: "0.1.0" },
-      `${NAME}/recipes/node-changelog-exists/recipe.yml`,
+      { name: NAME, version: "0.1.0", namespace: "node" },
+      `${NAME}/recipes/changelog-exists/recipe.yml`,
     ]);
 
     const repo = tempDir("lr-repo-");
     write(repo, { "README.md": "# repo\n" });
     const run = await lr(["run", "--repo", repo, "--format", "json"], root);
     expect((run.json().results as Array<{ recipeId: string; status: string }>).map((row) => `${row.recipeId} ${row.status}`)).toEqual([
-      "node-changelog-exists fail",
+      "node.changelog-exists fail",
     ]);
-    const fix = await lr(["fix", "--repo", repo, "--recipe", "node-changelog-exists"], root);
+    const fix = await lr(["fix", "--repo", repo, "--recipe", "node.changelog-exists"], root);
     expect(fix.code, fix.stderr).toBe(0);
     expect(fix.stdout).toContain("+++ b/CHANGELOG.md");
     expect(fix.stdout).toContain("+# Changelog");
@@ -228,7 +234,7 @@ describe("from a package to the control repo that names it", () => {
     const missing = await lr(["validate"], root);
     expect(missing.code).toBe(1);
     expect(missing.stderr + missing.stdout).toContain(
-      `${NAME}/recipes/node-changelog-exists/recipe.yml: the fix renders template "${template}", which is in neither the templates/ of the package ${NAME} nor those of this control repo`,
+      `${NAME}/recipes/changelog-exists/recipe.yml: the fix renders template "${template}", which is in neither the templates/ of the package ${NAME} nor those of this control repo`,
     );
     // The control repo's own template of that name serves the package's fix, as it does on the server.
     write(root, { [`templates/${template}`]: kept });

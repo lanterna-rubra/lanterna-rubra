@@ -45,17 +45,15 @@ What separates the product as built from a version 1.0.
 
 ## 2. Recipes from packages
 
-A control repo can name packages of recipes, and the recipes of a named package enter its
-catalog ([the specification](SPEC.md), §4.14). What that leaves is what would make packages,
-and the library they come from, easier to live with. `lr` works in a package's own
-repository as it does in a control repo, and `lr init --package` starts one.
+A control repo can name packages of recipes, take all of a package or part of it, and the
+recipes that enter its catalog go by their package's namespace ([the specification](SPEC.md),
+§4.14). `lr` works in a package's own repository as it does in a control repo, and
+`lr init --package` starts one. What that leaves follows from the namespaces.
 
 | Item | Status | What it is |
 |---|---|---|
-| **Part of a package** | Considered | Naming the recipes of a package that enter the catalog, or those that do not. Today a package's recipes are all in the catalog and a policy decides which count. |
-| **Namespaces for recipe ids** | Considered | Ids qualified by their package in the engine, in place of a prefix kept by convention. |
-| **An index of recipes** | Considered | A page built from the manifests of the library's packages: what each recipe checks, its severity and category, whether it has a fix. |
-| **Levels of maturity** | Considered | Marking a recipe of the library as experimental or stable. |
+| **The library's ids without their subject** | Planned | The recipes of the project's library were named before there were namespaces, and begin with what their package is about: in a catalog they read `docs.docs-readme-exists`. A release of the library that drops the prefix — `docs.readme-exists` — is a breaking one for whoever names its recipes, and `lr init` would then start a control repo from that release. |
+| **Templates in a namespace** | Considered | Template names are still one set across every package a control repo names, kept apart by a prefix by convention. A package's templates under its namespace would need a way for the control repo to replace one, as it can today by name. |
 
 ---
 

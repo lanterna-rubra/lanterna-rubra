@@ -1,5 +1,5 @@
 import { PACKAGE_NAME } from "@lanterna-rubra/core";
-import { PROVIDER_IDS } from "@lanterna-rubra/core/model";
+import { ID_PATTERN, PROVIDER_IDS } from "@lanterna-rubra/core/model";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
@@ -128,6 +128,24 @@ const scoring = z.strictObject({
     .describe('The best grade of a repository that fails a critical recipe. "none" turns the cap off.'),
 });
 
+const packageName = z.string().regex(PACKAGE_NAME, "must be the name of a package, as the control repo's package.json has it");
+const recipePattern = z.string().min(1).describe("A recipe of the package by its own id, or a glob of ids.");
+const packageEntry = z
+  .strictObject({
+    name: packageName,
+    as: z
+      .string()
+      .regex(ID_PATTERN, "must be lowercase letters, digits and dashes")
+      .optional()
+      .describe("The namespace its recipes get in the catalog, in place of the one the package's name gives."),
+    include: z.array(recipePattern).min(1).optional().describe("The recipes of the package that enter the catalog. The others stay out."),
+    exclude: z.array(recipePattern).min(1).optional().describe("The recipes of the package that stay out. The others enter the catalog."),
+  })
+  .refine(
+    (entry) => entry.include === undefined || entry.exclude === undefined,
+    "has both include and exclude: name what enters, or what stays out",
+  );
+
 export const configurationDocument = z.strictObject({
   apiVersion: z.literal(API_VERSION),
   kind: z.literal("Config"),
@@ -137,10 +155,15 @@ export const configurationDocument = z.strictObject({
   catalog: z
     .strictObject({
       packages: z
-        .array(z.string().regex(PACKAGE_NAME, "must be the name of a package, as the control repo's package.json has it"))
+        .array(z.union([packageName, packageEntry]))
         .default([])
-        .refine((names) => new Set(names).size === names.length, "names a package twice")
-        .describe("Packages of recipes that are part of the catalog. Each is a dependency in the control repo's package.json."),
+        .refine((entries) => {
+          const names = entries.map((entry) => (typeof entry === "string" ? entry : entry.name));
+          return new Set(names).size === names.length;
+        }, "names a package twice")
+        .describe(
+          "Packages of recipes that are part of the catalog. Each is a dependency in the control repo's package.json, named alone or with what to take of it.",
+        ),
     })
     .prefault({}),
   execution: execution.prefault({}),

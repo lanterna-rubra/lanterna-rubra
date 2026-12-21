@@ -58,7 +58,7 @@ export default defineRecipe({
 
 | Field | Required | Meaning |
 |---|---|---|
-| `id` | yes | Stable, unique, kebab-case. Never reuse one for a different rule. |
+| `id` | yes | Stable, unique, kebab-case. Never reuse one for a different rule. In a package it need not say what the package is about: a catalog puts the package's namespace before it. |
 | `version` | yes | Semver. Bump it when the rule changes meaning. |
 | `title` | yes | One line stating what must be true. |
 | `description` | yes | Why it matters, for the owner of a failing repository. |
@@ -177,7 +177,8 @@ for a recipe that is not in `dependsOn` is an error. Cycles and unknown ids are 
 `lr validate`.
 
 A recipe may depend on a recipe of a [package](configuration.md#recipes-from-packages) the
-control repo names.
+control repo names, by the id the catalog has for it: the package's namespace, a dot, and the
+recipe's own id — `docs.docs-readme-exists`.
 
 ## Parameters
 
@@ -826,6 +827,7 @@ document has `reason` and an empty `changes`. `action` is `create`, `modify` or 
   "command": "validate",
   "kind": "control-repo",
   "controlRepo": "/work/acme-standards",
+  "namespace": null,
   "valid": false,
   "recipes": [
     {
@@ -869,10 +871,14 @@ document has `reason` and an empty `changes`. `action` is `create`, `modify` or 
 }
 ```
 
-`kind` is `code`, `yaml` or `standard`; `origin` is `local` or `standard`. Issue codes:
-`invalid_config`, `load_failed`, `duplicate_id`, `unknown_dependency`, `dependency_cycle`,
-`invalid_param_defaults`, `missing_template`, `dependencies_not_installed`, and the warning
-`shadows_standard`. For policies and exemptions: `invalid_policy`, `invalid_exemption`,
+`kind` is `code` or `yaml`; `origin` is `local` or `package`, and the `package` of a package's
+recipe is `{ name, version, namespace }`. `namespace` at the top is the one a package's name
+gives its recipes when `lr validate` runs in a package, and `null` in a control repo. Issue
+codes: `invalid_config`, `load_failed`, `duplicate_id`, `duplicate_template`,
+`unknown_dependency`, `dependency_cycle`, `invalid_param_defaults`, `missing_template`,
+`dependencies_not_installed`, `package_unavailable`, `package_incompatible`,
+`package_namespace`, `package_part`, and the warning `package_engine_unstated`. For policies
+and exemptions: `invalid_policy`, `invalid_exemption`,
 `duplicate_policy`, `priority_tie`, `unknown_recipe`, `invalid_params`, `dependency_off`,
 `duplicate_exemption`, `exemption_too_long`, and the warnings `exemption_expired` and
 `recipe_not_applied`. `implicitPolicy` is `true` when the control repo has no `policies/`:

@@ -29,19 +29,19 @@ metadata:
   description: What every repository is held to.
 spec:
   recipes:
-    - id: docs-readme-exists
+    - id: docs.docs-readme-exists
       enforcement: enforced
-    - id: contents-gitignore-exists
+    - id: contents.contents-gitignore-exists
       enforcement: enforced
-    - id: contents-ci-pipeline-exists
+    - id: contents.contents-ci-pipeline-exists
       enforcement: enforced
-    - id: ownership-codeowners-exists
+    - id: ownership.ownership-codeowners-exists
       enforcement: enforced
-    - id: ownership-codeowners-syntax-valid
+    - id: ownership.ownership-codeowners-syntax-valid
       enforcement: enforced
-    - id: contents-no-large-files
+    - id: contents.contents-no-large-files
       enforcement: enforced
-    - id: docs-license-exists
+    - id: docs.docs-license-exists
       enforcement: enforced
 ```
 
@@ -62,12 +62,12 @@ spec:
     exclude:
       - repo: "github:acme/sandbox-*"
   recipes:
-    - id: docs-security-policy-exists
+    - id: docs.docs-security-policy-exists
       enforcement: enforced
       weight: 10
-    - id: docs-license-exists
+    - id: docs.docs-license-exists
       enforcement: advisory
-    - id: contents-no-large-files
+    - id: contents.contents-no-large-files
       enforcement: enforced
       params:
         maxSizeMb: 1
@@ -110,13 +110,13 @@ With the two policies above, a repository with the topic `service`:
 
 | Recipe | Decided by | Enforcement | Notes |
 |---|---|---|---|
-| `docs-readme-exists`, `contents-gitignore-exists`, `contents-ci-pipeline-exists`, `ownership-codeowners-exists`, `ownership-codeowners-syntax-valid` | `baseline` | enforced | `services` does not mention them |
-| `docs-security-policy-exists` | `services` | enforced | weighs 10 instead of 2 |
-| `docs-license-exists` | `services` | advisory | `baseline` enforces it; `services` has the higher priority |
-| `contents-no-large-files` | `services` | enforced | with `maxSizeMb: 1` |
+| `docs.docs-readme-exists`, `contents.contents-gitignore-exists`, `contents.contents-ci-pipeline-exists`, `ownership.ownership-codeowners-exists`, `ownership.ownership-codeowners-syntax-valid` | `baseline` | enforced | `services` does not mention them |
+| `docs.docs-security-policy-exists` | `services` | enforced | weighs 10 instead of 2 |
+| `docs.docs-license-exists` | `services` | advisory | `baseline` enforces it; `services` has the higher priority |
+| `contents.contents-no-large-files` | `services` | enforced | with `maxSizeMb: 1` |
 
 A repository without that topic gets `baseline` alone: seven enforced recipes with their
-defaults, and no `docs-security-policy-exists` at all.
+defaults, and no `docs.docs-security-policy-exists` at all.
 
 Two policies of the **same priority** may not mention the same recipe: nothing would say which
 one decides. `lr validate` reports it as `priority_tie`, together with every other problem — a
@@ -195,7 +195,7 @@ kind: Exemption
 metadata:
   name: billing-codeowners
 spec:
-  recipe: ownership-codeowners-exists
+  recipe: ownership.ownership-codeowners-exists
   repos:
     - "github:acme/billing-api"
     - "github:acme/billing-worker"
@@ -206,7 +206,7 @@ spec:
 apiVersion: lanterna-rubra/v1
 kind: Exemption
 spec:
-  recipe: docs-license-exists
+  recipe: docs.docs-license-exists
   repos:
     attributes:
       kind: fixture
@@ -261,19 +261,19 @@ over its **enforced** recipes only. A recipe's weight comes from its severity �
 high 5, medium 2, low 1 — unless the policy entry gives it one.
 
 A repository with the topic `service`, under the two policies above, with an exemption for
-`ownership-codeowners-exists`:
+`ownership.ownership-codeowners-exists`:
 
 <!-- score-example: 21.1 F -->
 | Recipe | Severity | Enforcement | Weight | Result | Passed | Failed |
 |---|---|---|---|---|---|---|
-| `docs-readme-exists` | medium | enforced | | pass | 2 | |
-| `contents-gitignore-exists` | low | enforced | | pass | 1 | |
-| `contents-no-large-files` | low | enforced | | pass | 1 | |
-| `contents-ci-pipeline-exists` | high | enforced | | fail | | 5 |
-| `docs-security-policy-exists` | medium | enforced | 10 | fail | | 10 |
-| `docs-license-exists` | medium | advisory | | fail | — | — |
-| `ownership-codeowners-exists` | high | enforced | | exempt | — | — |
-| `ownership-codeowners-syntax-valid` | medium | enforced | | blocked | — | — |
+| `docs.docs-readme-exists` | medium | enforced | | pass | 2 | |
+| `contents.contents-gitignore-exists` | low | enforced | | pass | 1 | |
+| `contents.contents-no-large-files` | low | enforced | | pass | 1 | |
+| `contents.contents-ci-pipeline-exists` | high | enforced | | fail | | 5 |
+| `docs.docs-security-policy-exists` | medium | enforced | 10 | fail | | 10 |
+| `docs.docs-license-exists` | medium | advisory | | fail | — | — |
+| `ownership.ownership-codeowners-exists` | high | enforced | | exempt | — | — |
+| `ownership.ownership-codeowners-syntax-valid` | medium | enforced | | blocked | — | — |
 
 100 × 4 ÷ (4 + 15) = **21.1**, grade **F**.
 

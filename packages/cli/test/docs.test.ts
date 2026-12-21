@@ -121,7 +121,7 @@ for (const name of ["getting-started.md", "reference.md"]) {
         const status = Object.fromEntries(
           run.json().results.map((result: { recipeId: string; status: string }) => [result.recipeId, result.status]),
         );
-        expect(status).toMatchObject({ "readme-has-sections": "pass", "settings-default-branch-protected": "pass" });
+        expect(status).toMatchObject({ "readme-has-sections": "pass", "settings.settings-default-branch-protected": "pass" });
         expect(run.json().skipped).toEqual([]);
       }
     });
@@ -260,22 +260,22 @@ describe("docs/policies.md", () => {
     };
     expect(service.matched).toEqual(["baseline", "services"]);
     for (const id of [
-      "docs-readme-exists",
-      "contents-gitignore-exists",
-      "contents-ci-pipeline-exists",
-      "ownership-codeowners-exists",
-      "ownership-codeowners-syntax-valid",
+      "docs.docs-readme-exists",
+      "contents.contents-gitignore-exists",
+      "contents.contents-ci-pipeline-exists",
+      "ownership.ownership-codeowners-exists",
+      "ownership.ownership-codeowners-syntax-valid",
     ])
       expect(row(id)).toEqual(["baseline", "enforced", undefined, undefined]);
-    expect(row("docs-security-policy-exists")).toEqual(["services", "enforced", 10, undefined]);
-    expect(row("docs-license-exists")).toEqual(["services", "advisory", undefined, undefined]);
-    expect(row("contents-no-large-files")).toEqual(["services", "enforced", undefined, { maxSizeMb: 1 }]);
+    expect(row("docs.docs-security-policy-exists")).toEqual(["services", "enforced", 10, undefined]);
+    expect(row("docs.docs-license-exists")).toEqual(["services", "advisory", undefined, undefined]);
+    expect(row("contents.contents-no-large-files")).toEqual(["services", "enforced", undefined, { maxSizeMb: 1 }]);
 
     const other = resolvePolicies(policies, repo(["library"]), libraryStandIns);
     expect(other.matched).toEqual(["baseline"]);
     expect(other.applied.size).toBe(7);
     expect([...other.applied.values()].every((applied) => applied.enforcement === "enforced" && applied.params === undefined)).toBe(true);
-    expect(other.applied.has("docs-security-policy-exists")).toBe(false);
+    expect(other.applied.has("docs.docs-security-policy-exists")).toBe(false);
     // The exclusion wins over the attributes.
     const sandbox = { ...repo(["service"]), name: "sandbox-1", fullName: "acme/sandbox-1" } as RepoInfo;
     expect(resolvePolicies(policies, sandbox, libraryStandIns).matched).toEqual(["baseline"]);

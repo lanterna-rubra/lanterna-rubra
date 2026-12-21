@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { type CatalogIssue, PACKAGE_NAME, SDK_PACKAGE, sdkIncludes, statedSdk } from "@lanterna-rubra/core";
+import { type CatalogIssue, PACKAGE_NAME, packageNamespace, SDK_PACKAGE, sdkIncludes, statedSdk } from "@lanterna-rubra/core";
 import { ConfigurationError, type GovernanceCode, parseConfiguration, referencedTemplates } from "@lanterna-rubra/declarative";
 
 import { EXIT, type Io, painter, SCHEMA_VERSION, UsageError } from "../io.ts";
@@ -51,6 +51,12 @@ async function validatePackage(root: string, recipes: number): Promise<Validatio
   const manifest = (await Bun.file(join(root, "package.json")).json()) as Record<string, unknown>;
   if (typeof manifest.name !== "string" || !PACKAGE_NAME.test(manifest.name)) {
     problem("error", `"name" must be the name the package is published under, for example "@your-scope/recipes-node"`);
+  } else if (packageNamespace(manifest.name) === undefined) {
+    // The namespace of the package's recipes comes from its name. Without one, every control repo has to give its own.
+    problem(
+      "warning",
+      `nothing in the name "${manifest.name}" can be the namespace of its recipes, so a control repo that names the package must give one (as). A name such as "@your-scope/recipes-node" gives "node"`,
+    );
   }
   if (typeof manifest.version !== "string" || manifest.version === "") problem("error", `"version" is missing`);
   if (recipes === 0) problem("error", "the package has no recipes under recipes/, and a control repo that names it would be refused");
@@ -174,6 +180,8 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
           command: "validate",
           kind: found.kind === "package" ? "package" : "control-repo",
           controlRepo: root,
+          // In a package: what a catalog puts before the ids of its recipes, as its name gives it.
+          namespace: found.kind === "package" && found.package?.name !== undefined ? (packageNamespace(found.package.name) ?? null) : null,
           valid: errors.length === 0,
           recipes: workspace.catalog.entries.map((entry) => ({
             id: entry.recipe.id,
@@ -234,9 +242,11 @@ export async function validateCommand(flags: { "control-repo"?: string; format?:
       fromPackages.length === 0
         ? ""
         : `, ${fromPackages.length} from ${packageNames.length === 1 ? "the package" : "packages"} ${packageNames.join(", ")}`;
+    const namespace = found.package?.name === undefined ? undefined : packageNamespace(found.package.name);
+    const namespaceNote = namespace === undefined ? "" : ` (in a catalog: ${namespace}.<id>)`;
     const counted =
       found.kind === "package"
-        ? `${local.length} recipe${local.length === 1 ? "" : "s"} in the package ${found.package?.name ?? root}${found.package?.version ? `@${found.package.version}` : ""}`
+        ? `${local.length} recipe${local.length === 1 ? "" : "s"} in the package ${found.package?.name ?? root}${found.package?.version ? `@${found.package.version}` : ""}${namespaceNote}`
         : `${local.length} recipe${local.length === 1 ? "" : "s"} in ${root}${packaged}; ${governed}`;
     if (errors.length === 0) {
       io.out(

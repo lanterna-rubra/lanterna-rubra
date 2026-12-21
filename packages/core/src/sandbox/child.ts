@@ -1,7 +1,7 @@
 import { EngineError, errorMessage } from "../errors.ts";
 import { type EvaluateOptions, evaluateRepository, type RecipeOutcome } from "../executor.ts";
 import { produceFix } from "../fix.ts";
-import type { DependencyResult, Recipe } from "../model/index.ts";
+import { type DependencyResult, qualifyRecipe, type Recipe, splitRecipeId } from "../model/index.ts";
 import type { ContextTransport } from "../transport.ts";
 import {
   decodeMessage,
@@ -71,8 +71,11 @@ export async function runSandboxChild(options: SandboxChildOptions): Promise<voi
     for (const spec of received.recipes) {
       if (spec.id in known) continue;
       try {
-        const recipe = await options.resolveRecipe(spec);
-        if (recipe.id !== spec.id) throw new Error(`it defines recipe "${recipe.id}"`);
+        // A package's recipe is stored as its package wrote it; the catalog knows it by its namespace as well.
+        const { namespace } = splitRecipeId(spec.id);
+        const resolved = await options.resolveRecipe(spec);
+        const recipe = namespace === undefined ? resolved : qualifyRecipe(resolved, namespace);
+        if (recipe.id !== spec.id) throw new Error(`it defines recipe "${resolved.id}"`);
         recipes.push(recipe);
       } catch (error) {
         // A recipe that cannot be loaded is an error for that recipe only; what depends on it is blocked.

@@ -151,7 +151,6 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
         "LR_GITHUB_INSTALLATION_ID",
         "LR_GITHUB_PRIVATE_KEY_FILE",
         "LR_INTERNAL_TOKEN",
-        "LR_PROVIDER_POINTS_PER_MINUTE",
       ],
       worker: ["HTTPS_PROXY", "LR_BROKER_URL", "LR_INTERNAL_TOKEN", "LR_ISOLATION", "LR_WORKER_CONCURRENCY", "LR_WORKER_STOP_SECONDS"],
       remediator: [
@@ -161,28 +160,13 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
         "LR_GITHUB_WRITE_APP_ID",
         "LR_GITHUB_WRITE_INSTALLATION_ID",
         "LR_GITHUB_WRITE_PRIVATE_KEY_FILE",
-        "LR_WRITE_REQUESTS_PER_HOUR",
-        "LR_WRITE_REQUESTS_PER_MINUTE",
       ],
-      api: [
-        "LR_API_TOKENS",
-        "LR_BADGES",
-        "LR_PUBLIC_URL",
-        "LR_SESSION_IDLE_MINUTES",
-        "LR_SESSION_MAX_HOURS",
-        "LR_SIGNIN_GITHUB_CLIENT_ID",
-        "LR_SIGNIN_GITHUB_CLIENT_SECRET",
-        "LR_SIGNIN_ORG_MEMBERS",
-        "LR_SIGNIN_USERS",
-      ],
+      api: ["LR_API_TOKENS", "LR_PUBLIC_URL", "LR_SIGNIN_GITHUB_CLIENT_ID", "LR_SIGNIN_GITHUB_CLIENT_SECRET"],
     };
     for (const [name, names] of Object.entries(expected)) expect(envOf(role(manifests, name))).toEqual([...everywhere, ...names].sort());
-    const api = role(manifests, "api").env ?? [];
-    expect(api.find((one) => one.name === "LR_SIGNIN_USERS")?.value).toBe("alice,bob");
-    expect(api.find((one) => one.name === "LR_SIGNIN_ORG_MEMBERS")?.value).toBe("false");
   });
 
-  test("the nine settings that are now the control repo's: none is given unless its value is set, and a value written as false is given", () => {
+  test("the nine settings that are the control repo's: no role is given one, and a value that used to set one is refused", () => {
     const MOVED = [
       "LR_PROVIDER_POINTS_PER_MINUTE",
       "LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE",
@@ -194,17 +178,33 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
       "LR_SESSION_MAX_HOURS",
       "LR_BADGES",
     ];
-    const given = (manifests: Manifest[]) =>
-      ["scheduler", "worker", "remediator", "api"].flatMap((name) => envOf(role(manifests, name)).filter((one) => MOVED.includes(one)));
-    // Nothing set: the control repo decides, and no process is started with a variable it would have to warn of.
-    expect(given(render("minimal"))).toEqual([]);
-    // What a values file still has is passed on as before, false and all.
-    const set = render("minimal", "signIn.organizationMembers=false", "badges=false");
-    expect(given(set)).toEqual(["LR_BADGES", "LR_SIGNIN_ORG_MEMBERS"]);
-    const api = role(set, "api").env ?? [];
-    expect(api.find((one) => one.name === "LR_SIGNIN_ORG_MEMBERS")?.value).toBe("false");
-    expect(api.find((one) => one.name === "LR_BADGES")?.value).toBe("false");
-    expect(given(render("full")).sort()).toEqual(MOVED.filter((one) => one !== "LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE").sort());
+    // A process that is given one does not start: the chart must never hand one over.
+    for (const values of ["minimal", "full"] as const)
+      for (const name of ["scheduler", "worker", "remediator", "api"])
+        expect(envOf(role(render(values), name)).filter((one) => MOVED.includes(one))).toEqual([]);
+
+    const refused = (set: string) => helm("template", "lr", CHART, "-f", join(CHART, "ci/minimal-values.yaml"), "--set", set).err;
+    // The schema knows none of these any more.
+    for (const [set, where] of [
+      ["badges=true", "'badges'"],
+      ["signIn.users={alice}", "'users'"],
+      ["signIn.organizationMembers=false", "'organizationMembers'"],
+      ["signIn.sessionIdleMinutes=60", "'sessionIdleMinutes'"],
+      ["signIn.sessionMaxHours=24", "'sessionMaxHours'"],
+      ["azureDevOps.requestsPerMinute=120", "'requestsPerMinute'"],
+    ] as const) {
+      expect(refused(set)).toContain("additional properties");
+      expect(refused(set)).toContain(where);
+    }
+    // A role takes any key, so these are refused in words of the chart's own, with where the setting is.
+    for (const [set, field] of [
+      ["scheduler.providerPointsPerMinute=300", "pacePerMinute of a connection"],
+      ["remediator.writeRequestsPerMinute=10", "remediation.requestsPerMinute"],
+      ["remediator.writeRequestsPerHour=100", "remediation.requestsPerHour"],
+    ] as const)
+      expect(refused(set)).toContain(
+        `${set.split("=")[0]}: no longer a value of the chart. This setting is ${field} in the control repo's lanterna-rubra.yml`,
+      );
   });
 
   test("metrics and traces: off unless asked for; asked for, a port on every role, one name for all of them, and a rule for who may read", () => {
@@ -487,7 +487,7 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
   });
 
   test("Azure DevOps: the token that reads goes to the scheduler, the one that writes to the remediator, and neither to anybody else", () => {
-    const ado = ["azureDevOps.enabled=true", "azureDevOps.write=true", "azureDevOps.requestsPerMinute=120"];
+    const ado = ["azureDevOps.enabled=true", "azureDevOps.write=true"];
     const tokens = ["secrets.azureDevOpsToken=not-a-token", "secrets.azureDevOpsWriteToken=not-a-token"];
     const manifests = render("full", ...ado, ...tokens);
     const azure = (name: string) => secretKeysOf(manifests, name).filter((key) => key.startsWith("azure-devops"));
@@ -496,7 +496,7 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
     expect(azure("worker")).toEqual([]);
     expect(azure("api")).toEqual([]);
     const settings = (name: string) => envOf(role(manifests, name)).filter((one) => one.startsWith("LR_AZURE_DEVOPS"));
-    expect(settings("scheduler")).toEqual(["LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE", "LR_AZURE_DEVOPS_TOKEN_FILE"]);
+    expect(settings("scheduler")).toEqual(["LR_AZURE_DEVOPS_TOKEN_FILE"]);
     expect(settings("remediator")).toEqual(["LR_AZURE_DEVOPS_WRITE_TOKEN_FILE"]);
     expect([...settings("worker"), ...settings("api")]).toEqual([]);
     expect(Object.keys(named(manifests, "Secret", "lr-lanterna-rubra").stringData ?? {})).toEqual(

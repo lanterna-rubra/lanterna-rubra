@@ -6,6 +6,13 @@
 # The API listens on http://127.0.0.1:8080. See docs/installation.md.
 name: lanterna-rubra
 
+# Two variables an older .env may still set. Neither is read: who may sign in and whether badges
+# are served are `access` in the control repo's lanterna-rubra.yml (docs/configuration.md).
+# Compose stops here, with the reason, rather than start a server that passes them over.
+x-no-longer-read:
+  - ${LR_SIGNIN_USERS:+${LR_NO_LONGER_READ:?LR_SIGNIN_USERS in .env is no longer read. It is access.signIn.users in the control repo's lanterna-rubra.yml - write it there, and take the line out of .env}}
+  - ${LR_BADGES:+${LR_NO_LONGER_READ:?LR_BADGES in .env is no longer read. It is access.badges in the control repo's lanterna-rubra.yml - write it there, and take the line out of .env}}
+
 services:
   postgres:
     image: postgres:18
@@ -55,13 +62,11 @@ services:
       LR_AZURE_DEVOPS_WRITE_CLIENT_ID: ${LR_AZURE_DEVOPS_WRITE_CLIENT_ID:-}
       LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET: ${LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET:-}
       LR_API_TOKENS: ${LR_API_TOKENS:?Set LR_API_TOKENS in .env}
-      # Sign-in through GitHub; all empty leaves the API token as the only way in.
+      # Sign-in through GitHub; all empty leaves the API token as the only way in. Who may
+      # sign in is `access` in the control repo's lanterna-rubra.yml.
       LR_PUBLIC_URL: ${LR_PUBLIC_URL:-}
       LR_SIGNIN_GITHUB_CLIENT_ID: ${LR_SIGNIN_GITHUB_CLIENT_ID:-}
       LR_SIGNIN_GITHUB_CLIENT_SECRET: ${LR_SIGNIN_GITHUB_CLIENT_SECRET:-}
-      # Going: both are now `access` in the control repo's lanterna-rubra.yml, and not read from 1.0.
-      LR_SIGNIN_USERS: ${LR_SIGNIN_USERS:-}
-      LR_BADGES: ${LR_BADGES:-}
       LR_ISOLATION: ${LR_ISOLATION:-process}
       # Metrics and traces; all empty leaves both off (docs/operations.md).
       LR_METRICS_PORT: ${LR_METRICS_PORT:-}

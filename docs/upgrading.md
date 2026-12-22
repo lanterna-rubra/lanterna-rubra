@@ -170,6 +170,49 @@ Nothing else needs doing. Also new, for whoever wants them:
 - **`lr preview`** asks the server what a change to the control repo would do, before it is
   merged ([Reference](reference.md)).
 
+## To 0.9
+
+**The nine variables whose settings moved into the control repo in 0.8 are no longer read,
+and a process that is given one does not start.** 0.8 said this would come with 1.0; it comes
+now. Before upgrading, an installation that still sets any of them moves it, as
+[the notes of 0.8](#to-08) describe — the field written in `lanterna-rubra.yml`, a run that
+reads it, and then the variable taken out:
+
+| Variable | Field of `lanterna-rubra.yml` | Where it may still be set |
+|---|---|---|
+| `LR_SIGNIN_USERS` | `access.signIn.users` | `.env` of Docker Compose; the ConfigMap of the Kubernetes files; `signIn.users` of the chart |
+| `LR_SIGNIN_ORG_MEMBERS` | `access.signIn.organizationMembers` | `signIn.organizationMembers` of the chart |
+| `LR_SESSION_IDLE_MINUTES` | `access.session.idleMinutes` | `signIn.sessionIdleMinutes` of the chart |
+| `LR_SESSION_MAX_HOURS` | `access.session.maxHours` | `signIn.sessionMaxHours` of the chart |
+| `LR_BADGES` | `access.badges` | `.env` of Docker Compose; the ConfigMap of the Kubernetes files; `badges` of the chart |
+| `LR_PROVIDER_POINTS_PER_MINUTE` | `pacePerMinute` of each connection at GitHub | `scheduler.providerPointsPerMinute` of the chart |
+| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `pacePerMinute` of each connection at Azure DevOps | `azureDevOps.requestsPerMinute` of the chart |
+| `LR_WRITE_REQUESTS_PER_MINUTE` | `remediation.requestsPerMinute` | `remediator.writeRequestsPerMinute` of the chart |
+| `LR_WRITE_REQUESTS_PER_HOUR` | `remediation.requestsPerHour` | `remediator.writeRequestsPerHour` of the chart |
+
+And any of them given another way — `extraEnv` of the chart, a patch of your own, an
+environment you wrote. A process of 0.8 names each one it is given when it starts: an
+installation whose logs have no such warning has nothing to move.
+
+What happens to one that is left:
+
+- **A process** lists it with the problems of its settings — `LR_BADGES: no longer read. This
+  setting is access.badges in the control repo's lanterna-rubra.yml` — and exits. A variable
+  that is set and empty is not given, and stops nothing.
+- **The chart** refuses the values above before anything is installed or upgraded.
+- **Docker Compose** stops on an `.env` that still sets `LR_SIGNIN_USERS` or `LR_BADGES`, the
+  two the Compose files used to pass on, and says which.
+- **The Kubernetes files** no longer hand `LR_SIGNIN_USERS` and `LR_BADGES` of the ConfigMap
+  to the API: a key that is still there is passed over, and can be taken out.
+
+Where the file does not have a field, the default holds, as it did for a variable that was
+not set: members of the connected organizations may sign in, a session lasts a week and half
+a day without a request, badges are not served, a connection is read at 700 points a minute
+at GitHub and 600 requests a minute at Azure DevOps, and at most 60 requests in a minute and
+400 in an hour create content.
+
+Nothing is migrated.
+
 ## To 0.8.1
 
 Nothing is migrated, and nothing has to be done.
@@ -229,8 +272,8 @@ the control repo is, and applied by the run that reads it with no process starte
 
 Each variable is still read in 0.8: it holds where the file does not have its field, field by
 field. A process that is given one says so when it starts — which field it became, and
-whether the variable still decides anything. **From 1.0 the variables are not read, and a
-process that is given one does not start.** So move them now, in this order:
+whether the variable still decides anything. **From [0.9](#to-09) the variables are not read,
+and a process that is given one does not start.** So move them now, in this order:
 
 1. **Upgrade every process to 0.8 first.** An earlier version refuses a file with a field it
    does not know, and its run ends in the first stage.

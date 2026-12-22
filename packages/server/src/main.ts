@@ -1,6 +1,5 @@
 import { secretMask } from "@lanterna-rubra/core";
-import { storedConfigurationOrNone } from "@lanterna-rubra/declarative";
-import { lastReadCatalogVersionId, migrate, openDatabase, pendingMigrations, poolStats } from "@lanterna-rubra/store";
+import { migrate, openDatabase, pendingMigrations, poolStats } from "@lanterna-rubra/store";
 
 import { followAccess } from "./api/access.ts";
 import { type ApiToken, createApp } from "./api/app.ts";
@@ -12,7 +11,6 @@ import { closeToOthers } from "./evaluation/confine.ts";
 import { Worker, type WorkerOptions } from "./evaluation/worker.ts";
 import { collectInstallation } from "./installation-metrics.ts";
 import { createLogger, type Logger } from "./log.ts";
-import { movedWarnings } from "./moved.ts";
 import { Remediator, type RemediatorOptions } from "./remediation/remediator.ts";
 import { backfillHistory } from "./run/backfill.ts";
 import { httpBroker, localBroker, Pacer } from "./run/broker.ts";
@@ -42,6 +40,8 @@ export interface StartOptions {
   remediator?: RemediatorOptions;
   /** Measure and trace with this, instead of what the settings ask for. For tests. */
   telemetry?: Telemetry;
+  /** The budget of a connection that has no pace of its own, in place of the default. 0: no pacing. For tests. */
+  pointsPerMinute?: number;
 }
 
 /** Start the components of a role in this process. */
@@ -101,18 +101,10 @@ export async function startServer(settings: ServerSettings, options: StartOption
         ]);
     }
 
-    // A setting that has moved into the control repo, still given here: said once, with where it is now.
-    if (settings.moved.length > 0) {
-      const last = await lastReadCatalogVersionId(db);
-      const stored =
-        last === undefined ? undefined : await db.selectFrom("catalog_version").select("config").where("id", "=", last).executeTakeFirst();
-      for (const message of movedWarnings(settings.moved, storedConfigurationOrNone(stored?.config))) log.warn(message);
-    }
-
     // Provider credentials exist only where a scheduler runs.
     const kit: ProviderKit = readKit(settings, schedules, { onRateLimit: rateLimitReporter(db), observe: providerObserver(telemetry) });
     const core = { db, log, workDir: settings.workDir, telemetry };
-    const pacer = new Pacer(settings.providerPointsPerMinute);
+    const pacer = new Pacer(options.pointsPerMinute);
 
     let scheduler: Scheduler | undefined;
     if (schedules) {
@@ -131,10 +123,7 @@ export async function startServer(settings: ServerSettings, options: StartOption
     let remediator: Remediator | undefined;
     if (remediates) {
       const writes = writeKit(settings, { onRateLimit: rateLimitReporter(db), observe: providerObserver(telemetry) });
-      remediator = new Remediator(
-        { ...core, kit: writes },
-        { pace: { perMinute: settings.writeRequestsPerMinute, perHour: settings.writeRequestsPerHour }, ...options.remediator },
-      );
+      remediator = new Remediator({ ...core, kit: writes }, options.remediator);
       const started = remediator;
       closers.push(() => started.stop());
     }
@@ -161,14 +150,8 @@ export async function startServer(settings: ServerSettings, options: StartOption
 
     const tokens: ApiToken[] = settings.apiTokens;
     // Who signs in, for how long, and whether badges are served follow the control repo, with no
-    // restart. What the process was started with holds for a field the file does not have.
-    const access = followAccess(db, {
-      users: settings.signInUsers,
-      organizationMembers: settings.signInOrganizationMembers,
-      idleMinutes: settings.sessionIdleMinutes,
-      maxHours: settings.sessionMaxHours,
-      badges: settings.badges,
-    });
+    // restart.
+    const access = followAccess(db);
     const signIn: SignInSettings = {
       providers: signInProvidersFor(settings),
       ...(settings.publicUrl === undefined ? {} : { publicUrl: settings.publicUrl }),

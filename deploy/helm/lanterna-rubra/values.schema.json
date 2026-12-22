@@ -52,7 +52,6 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "write": { "type": "boolean" },
-        "requestsPerMinute": { "$ref": "#/definitions/count" },
         "principal": { "$ref": "#/definitions/principal" },
         "writePrincipal": { "$ref": "#/definitions/principal" },
         "loginUrl": { "type": "string" }
@@ -84,14 +83,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": { "clientId": { "type": "string" } }
-        },
-        "users": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "organizationMembers": { "type": ["boolean", "null"] },
-        "sessionIdleMinutes": { "$ref": "#/definitions/count" },
-        "sessionMaxHours": { "$ref": "#/definitions/count" }
+        }
       }
     },
-    "badges": { "type": ["boolean", "null"] },
     "isolation": { "enum": ["process", "sandbox"] },
     "logLevel": { "enum": ["", "debug", "info", "warn", "error"] },
     "existingSecret": { "type": "string" },
@@ -119,12 +113,7 @@
       "additionalProperties": false,
       "properties": { "beforeUpgrade": { "type": "boolean" } }
     },
-    "scheduler": {
-      "allOf": [{ "$ref": "#/definitions/role" }],
-      "properties": {
-        "providerPointsPerMinute": { "$ref": "#/definitions/count" }
-      }
-    },
+    "scheduler": { "$ref": "#/definitions/role" },
     "worker": {
       "allOf": [{ "$ref": "#/definitions/role" }],
       "properties": {
@@ -157,9 +146,7 @@
     "remediator": {
       "allOf": [{ "$ref": "#/definitions/role" }],
       "properties": {
-        "enabled": { "type": "boolean" },
-        "writeRequestsPerMinute": { "$ref": "#/definitions/count" },
-        "writeRequestsPerHour": { "$ref": "#/definitions/count" }
+        "enabled": { "type": "boolean" }
       }
     },
     "api": {

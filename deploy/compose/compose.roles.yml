@@ -14,6 +14,13 @@
 #   docker compose -f compose.roles.yml up -d --scale remediator=0
 name: lanterna-rubra
 
+# Two variables an older .env may still set. Neither is read: who may sign in and whether badges
+# are served are `access` in the control repo's lanterna-rubra.yml (docs/configuration.md).
+# Compose stops here, with the reason, rather than start a server that passes them over.
+x-no-longer-read:
+  - ${LR_SIGNIN_USERS:+${LR_NO_LONGER_READ:?LR_SIGNIN_USERS in .env is no longer read. It is access.signIn.users in the control repo's lanterna-rubra.yml - write it there, and take the line out of .env}}
+  - ${LR_BADGES:+${LR_NO_LONGER_READ:?LR_BADGES in .env is no longer read. It is access.badges in the control repo's lanterna-rubra.yml - write it there, and take the line out of .env}}
+
 x-server: &server
   image: ${LR_IMAGE:-ghcr.io/lanterna-rubra/lanterna-rubra:latest}
   build:
@@ -148,9 +155,6 @@ services:
       LR_PUBLIC_URL: ${LR_PUBLIC_URL:-}
       LR_SIGNIN_GITHUB_CLIENT_ID: ${LR_SIGNIN_GITHUB_CLIENT_ID:-}
       LR_SIGNIN_GITHUB_CLIENT_SECRET: ${LR_SIGNIN_GITHUB_CLIENT_SECRET:-}
-      # Going: both are now `access` in the control repo's lanterna-rubra.yml, and not read from 1.0.
-      LR_SIGNIN_USERS: ${LR_SIGNIN_USERS:-}
-      LR_BADGES: ${LR_BADGES:-}
     ports:
       - "127.0.0.1:8080:8080"
 

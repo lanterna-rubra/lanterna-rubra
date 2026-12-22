@@ -261,16 +261,8 @@ that reads, or with "write" the remediator's.
 - name: LR_INTERNAL_TOKEN
   valueFrom:
     secretKeyRef: { name: {{ include "lanterna-rubra.secretName" . }}, key: internal-token }
-{{- with .Values.scheduler.providerPointsPerMinute }}
-- name: LR_PROVIDER_POINTS_PER_MINUTE
-  value: {{ . | quote }}
-{{- end }}
 {{- if .Values.azureDevOps.enabled }}
 {{ include "lanterna-rubra.env.azureDevOps" (dict "root" . "write" false) }}
-{{- with .Values.azureDevOps.requestsPerMinute }}
-- name: LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE
-  value: {{ . | quote }}
-{{- end }}
 {{- end }}
 {{- end }}
 
@@ -304,14 +296,6 @@ that reads, or with "write" the remediator's.
 {{- if and .Values.azureDevOps.enabled .Values.azureDevOps.write }}
 {{ include "lanterna-rubra.env.azureDevOps" (dict "root" . "write" true) }}
 {{- end }}
-{{- with .Values.remediator.writeRequestsPerMinute }}
-- name: LR_WRITE_REQUESTS_PER_MINUTE
-  value: {{ . | quote }}
-{{- end }}
-{{- with .Values.remediator.writeRequestsPerHour }}
-- name: LR_WRITE_REQUESTS_PER_HOUR
-  value: {{ . | quote }}
-{{- end }}
 {{- end }}
 
 {{- define "lanterna-rubra.env.api" -}}
@@ -328,26 +312,6 @@ that reads, or with "write" the remediator's.
 - name: LR_SIGNIN_GITHUB_CLIENT_SECRET
   valueFrom:
     secretKeyRef: { name: {{ include "lanterna-rubra.secretName" $ }}, key: signin-github-client-secret }
-{{- end }}
-{{- with .Values.signIn.users }}
-- name: LR_SIGNIN_USERS
-  value: {{ join "," . | quote }}
-{{- end }}
-{{- if not (kindIs "invalid" .Values.signIn.organizationMembers) }}
-- name: LR_SIGNIN_ORG_MEMBERS
-  value: {{ .Values.signIn.organizationMembers | quote }}
-{{- end }}
-{{- with .Values.signIn.sessionIdleMinutes }}
-- name: LR_SESSION_IDLE_MINUTES
-  value: {{ . | quote }}
-{{- end }}
-{{- with .Values.signIn.sessionMaxHours }}
-- name: LR_SESSION_MAX_HOURS
-  value: {{ . | quote }}
-{{- end }}
-{{- if not (kindIs "invalid" .Values.badges) }}
-- name: LR_BADGES
-  value: {{ .Values.badges | quote }}
 {{- end }}
 {{- end }}
 
@@ -467,35 +431,15 @@ spec:
 {{- end }}
 
 {{/*
-The values that are set and whose setting is now a field of the control repo's file: each with
-the field it became. For the notes shown after an install.
+Values the chart used to have for settings that are fields of the control repo's
+lanterna-rubra.yml. The schema refuses the others as unknown; a role takes any key, so these
+three are refused here.
 */}}
-{{- define "lanterna-rubra.going" -}}
-{{- with .Values.scheduler.providerPointsPerMinute }}
-scheduler.providerPointsPerMinute: pacePerMinute of a connection
+{{- define "lanterna-rubra.noLongerRead" -}}
+{{- range $value, $field := dict "scheduler.providerPointsPerMinute" "pacePerMinute of a connection" "remediator.writeRequestsPerMinute" "remediation.requestsPerMinute" "remediator.writeRequestsPerHour" "remediation.requestsPerHour" }}
+{{- $path := splitList "." $value }}
+{{- if not (kindIs "invalid" (index $.Values (first $path) (last $path))) }}
+{{- fail (printf "%s: no longer a value of the chart. This setting is %s in the control repo's lanterna-rubra.yml: write it there, and take the value out" $value $field) }}
 {{- end }}
-{{- if and .Values.azureDevOps.enabled .Values.azureDevOps.requestsPerMinute }}
-azureDevOps.requestsPerMinute: pacePerMinute of a connection
-{{- end }}
-{{- if and .Values.remediator.enabled .Values.remediator.writeRequestsPerMinute }}
-remediator.writeRequestsPerMinute: remediation.requestsPerMinute
-{{- end }}
-{{- if and .Values.remediator.enabled .Values.remediator.writeRequestsPerHour }}
-remediator.writeRequestsPerHour: remediation.requestsPerHour
-{{- end }}
-{{- with .Values.signIn.users }}
-signIn.users: access.signIn.users
-{{- end }}
-{{- if not (kindIs "invalid" .Values.signIn.organizationMembers) }}
-signIn.organizationMembers: access.signIn.organizationMembers
-{{- end }}
-{{- with .Values.signIn.sessionIdleMinutes }}
-signIn.sessionIdleMinutes: access.session.idleMinutes
-{{- end }}
-{{- with .Values.signIn.sessionMaxHours }}
-signIn.sessionMaxHours: access.session.maxHours
-{{- end }}
-{{- if not (kindIs "invalid" .Values.badges) }}
-badges: access.badges
 {{- end }}
 {{- end }}

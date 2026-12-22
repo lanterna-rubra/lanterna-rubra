@@ -882,10 +882,12 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 
 - A process checks all of its settings at start-up; when any is wrong it lists every problem
   and exits with code 2.
-- Nine settings of the file were variables before, and each variable is still read: it holds
-  where the file does not have its field, field by field, and a process that is given one
-  warns at start, once for each, with the field and with whether the variable still decides
-  anything. They are `LR_PROVIDER_POINTS_PER_MINUTE` and `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE`
+- Nine settings of the file were variables before, and none of the variables is read: a
+  process that is given one — set, and not empty — lists it among the problems of its
+  settings, with the field it became, and does not start. No form of deployment hands one
+  over: the chart refuses the values that used to set them, and Docker Compose stops on an
+  environment file that still sets one it used to pass on. They are
+  `LR_PROVIDER_POINTS_PER_MINUTE` and `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE`
   (`pacePerMinute` of a connection at that provider), `LR_WRITE_REQUESTS_PER_MINUTE` and
   `LR_WRITE_REQUESTS_PER_HOUR` (`remediation.requestsPerMinute`, `requestsPerHour`),
   `LR_SIGNIN_USERS` and `LR_SIGNIN_ORG_MEMBERS` (`access.signIn`), `LR_SESSION_IDLE_MINUTES` and

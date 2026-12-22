@@ -91,7 +91,11 @@ describe("roles as separate processes", () => {
   beforeAll(async () => {
     fake = new FakeGitHub({ owner: "acme", appPublicKey: keys.publicKey }).start();
     generateEstate(fake, 30);
-    fake.addRepository({ name: "lanterna-control", files: await controlRepoFiles(configYaml()), description: "Control repo" });
+    fake.addRepository({
+      name: "lanterna-control",
+      files: await controlRepoFiles(configYaml("    pacePerMinute: 0\n")),
+      description: "Control repo",
+    });
     database = await testDatabase({ migrate: false, poolSize: 3 });
     workDir = await mkdtemp(join(tmpdir(), "lr-roles-"));
     base = { LR_DATABASE_URL: database.url, LR_HOST: "127.0.0.1", LR_PORT: "0", LR_WORK_DIR: workDir };
@@ -159,7 +163,6 @@ describe("roles as separate processes", () => {
       LR_GITHUB_PRIVATE_KEY: keys.privateKey,
       LR_GITHUB_API_URL: fake.url,
       LR_INTERNAL_TOKEN: INTERNAL_TOKEN,
-      LR_PROVIDER_POINTS_PER_MINUTE: "0",
     });
     const schedulerUrl = await scheduler.url;
     // Workers hold no provider credential: only the address of the scheduler and the shared secret.

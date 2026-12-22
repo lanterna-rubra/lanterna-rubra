@@ -61,12 +61,16 @@ describe("an installation in front of the GitHub API", () => {
       LR_GITHUB_API_URL: fake.url,
       LR_API_TOKENS: `ci:${API_TOKEN}`,
       LR_PORT: "0",
-      LR_PROVIDER_POINTS_PER_MINUTE: "0",
       LR_HOST: "127.0.0.1",
       LR_WORK_DIR: workDir,
       LR_ISOLATION: TEST_ISOLATION,
     });
-    server = await startServer(settings, { log, scheduler: { tickMs: 50, pollMs: 25 }, worker: { pollMs: 25 } });
+    server = await startServer(settings, {
+      pointsPerMinute: 0,
+      log,
+      scheduler: { tickMs: 50, pollMs: 25 },
+      worker: { pollMs: 25 },
+    });
   }, 180_000);
 
   afterAll(async () => {
@@ -311,16 +315,6 @@ describe("an installation in front of the GitHub API", () => {
     // Three requests per sample; the bound is generous because the test machine is shared.
     expect(timings[Math.floor(timings.length * 0.95)] as number).toBeLessThan(1_000);
   }, 120_000);
-
-  test("a variable whose setting has moved into the control repo is named once at start, with the field it became", () => {
-    // The installation was started with LR_PROVIDER_POINTS_PER_MINUTE, and nothing had been read yet.
-    const said = lines.filter((line) => line.level === "warn" && String(line.message).startsWith("LR_PROVIDER_POINTS_PER_MINUTE"));
-    expect(said.map((line) => line.message)).toEqual([
-      expect.stringMatching(
-        /^LR_PROVIDER_POINTS_PER_MINUTE is set\. This setting is now connections\[\]\.pacePerMinute in the control repo/,
-      ),
-    ]);
-  });
 
   test("neither the database nor the logs hold a token or a key", async () => {
     const tables = await sql<{

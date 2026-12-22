@@ -788,11 +788,11 @@ describe("DLV7: the pace of requests that create content", () => {
     void driving;
   }, 120_000);
 
-  test("the control repo's pace holds, whatever the process was started with", async () => {
+  test("the control repo's pace holds, whatever the remediator would use without it", async () => {
     const w = await ready({
       config: config({ mode: "read-write", remediation: "  requestsPerMinute: 12\n" }),
       repositories: ["r1", "r2", "r3"].map((name) => ({ name, files: { "README.md": "# r\n" } })),
-      // What a variable of the environment gave: room for everything.
+      // Without the file's field: room for everything.
       remediator: { pace: { perMinute: 1000, perHour: 1000 } },
     });
     for (const name of ["r1", "r2", "r3"]) expect((await w.propose(name, "has-license")).status).toBe(202);
@@ -810,7 +810,7 @@ describe("DLV7: the pace of requests that create content", () => {
     void driving;
   }, 120_000);
 
-  test("field by field: what the file has, then what the process was started with, then the default", () => {
+  test("field by field: what the file has, then the default — or what a test puts in its place", () => {
     expect(writePace({})).toEqual({ perMinute: 60, perHour: 400 });
     expect(writePace({}, { perMinute: 30, perHour: 100 })).toEqual({ perMinute: 30, perHour: 100 });
     expect(writePace({ requestsPerHour: 50 }, { perMinute: 30, perHour: 100 })).toEqual({ perMinute: 30, perHour: 50 });

@@ -80,24 +80,24 @@ reviewed there as the rest of the control repo is. The environment of a process 
 cannot be there: a secret, what the process needs before it can reach the control repo, and
 what is a fact of one process or one installation.
 
-Nine settings were variables until 0.7 and are fields of the file now. Each variable is still
-read: it holds where the file does not have its field, and a process that is given one says so
-when it starts, with the field and with whether the variable still decides anything. **From
-1.0 they are not read, and a process that is given one does not start.**
+Nine settings were variables until 0.7 and are fields of the file. **The variables are not
+read. A process that is given one does not start**, and names the field: what an organization
+decides is in one place, and nobody goes on believing a variable says it.
 
-| Variable | Roles | Now |
-|---|---|---|
-| `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | `pacePerMinute` of a connection at GitHub. The variable gave one number to all of them. |
-| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | `pacePerMinute` of a connection at Azure DevOps. |
-| `LR_WRITE_REQUESTS_PER_MINUTE` | `all`, `remediator` | `remediation.requestsPerMinute`. |
-| `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | `remediation.requestsPerHour`. |
-| `LR_SIGNIN_USERS` | `all`, `api` | `access.signIn.users`. |
-| `LR_SIGNIN_ORG_MEMBERS` | `all`, `api` | `access.signIn.organizationMembers`. |
-| `LR_SESSION_IDLE_MINUTES` | `all`, `api` | `access.session.idleMinutes`. |
-| `LR_SESSION_MAX_HOURS` | `all`, `api` | `access.session.maxHours`. |
-| `LR_BADGES` | `all`, `api` | `access.badges`. |
+| Field of `lanterna-rubra.yml` | The variable it was |
+|---|---|
+| `pacePerMinute` of a connection at GitHub | `LR_PROVIDER_POINTS_PER_MINUTE`, which gave one number to all of them. |
+| `pacePerMinute` of a connection at Azure DevOps | `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` |
+| `remediation.requestsPerMinute` | `LR_WRITE_REQUESTS_PER_MINUTE` |
+| `remediation.requestsPerHour` | `LR_WRITE_REQUESTS_PER_HOUR` |
+| `access.signIn.users` | `LR_SIGNIN_USERS` |
+| `access.signIn.organizationMembers` | `LR_SIGNIN_ORG_MEMBERS` |
+| `access.session.idleMinutes` | `LR_SESSION_IDLE_MINUTES` |
+| `access.session.maxHours` | `LR_SESSION_MAX_HOURS` |
+| `access.badges` | `LR_BADGES` |
 
-[Upgrading](upgrading.md#to-08) has the order in which to move them.
+A variable that is set and empty counts as not given. [Upgrading](upgrading.md#to-09) has the
+order in which to move what is still set.
 
 ## `lanterna-rubra.yml`
 

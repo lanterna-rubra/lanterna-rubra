@@ -3,9 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parseConfiguration } from "@lanterna-rubra/declarative";
-
-import { MOVED_SETTINGS, type MovedVariable, movedWarnings } from "../src/moved.ts";
+import { MOVED_SETTINGS } from "../src/moved.ts";
 import { readSettings, type Role, SettingsError } from "../src/settings.ts";
 
 const DB = "postgres://lr:secret@db:5432/lr";
@@ -143,7 +141,6 @@ describe("start-up settings", () => {
       port: 8080,
       workerConcurrency: 4,
       workerStopSeconds: 90,
-      providerPointsPerMinute: 700,
       isolation: "process",
       logLevel: "info",
     });
@@ -348,9 +345,7 @@ describe("start-up settings", () => {
     const reads = readSettings("scheduler", { ...scheduler, LR_AZURE_DEVOPS_TOKEN_FILE: join(directory, "read") });
     expect(reads.azureDevOps).toEqual({ kind: "token", token: "read-token" });
     expect(reads.azureDevOpsWrite).toBeUndefined();
-    expect(reads.azureDevOpsRequestsPerMinute).toBe(600);
     expect(reads.azureDevOpsUrl).toBeUndefined();
-    expect(readSettings("scheduler", { ...scheduler, LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE: "0" }).azureDevOpsRequestsPerMinute).toBe(0);
 
     // The token that writes is enough for a remediator that writes to Azure DevOps alone.
     const writes = readSettings("remediator", { ...base, LR_AZURE_DEVOPS_WRITE_TOKEN_FILE: join(directory, "write") });
@@ -387,13 +382,7 @@ describe("start-up settings", () => {
 
   test("sign-in through GitHub: the App's client id and secret, and the address people use", () => {
     const base = { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}` };
-    // Nothing set: only tokens, a week at most, half a day idle, members allowed.
-    expect(readSettings("api", base)).toMatchObject({
-      signInUsers: [],
-      signInOrganizationMembers: true,
-      sessionIdleMinutes: 720,
-      sessionMaxHours: 168,
-    });
+    // Nothing set: only tokens.
     expect(readSettings("api", base).githubSignIn).toBeUndefined();
 
     const directory = mkdtempSync(join(tmpdir(), "lr-settings-"));
@@ -404,18 +393,10 @@ describe("start-up settings", () => {
       LR_PUBLIC_URL: "https://lanterna.example.com/",
       LR_SIGNIN_GITHUB_CLIENT_ID: "Iv23abc",
       LR_SIGNIN_GITHUB_CLIENT_SECRET_FILE: join(directory, "secret"),
-      LR_SIGNIN_USERS: "octocat, hubot\nmona-lisa",
-      LR_SIGNIN_ORG_MEMBERS: "false",
-      LR_SESSION_IDLE_MINUTES: "30",
-      LR_SESSION_MAX_HOURS: "8",
     });
     expect(settings).toMatchObject({
       publicUrl: "https://lanterna.example.com",
       githubSignIn: { clientId: "Iv23abc", clientSecret: "the-client-secret" },
-      signInUsers: ["octocat", "hubot", "mona-lisa"],
-      signInOrganizationMembers: false,
-      sessionIdleMinutes: 30,
-      sessionMaxHours: 8,
     });
 
     expect(problems("api", { ...base, LR_SIGNIN_GITHUB_CLIENT_ID: "Iv23abc" })).toEqual([
@@ -428,69 +409,38 @@ describe("start-up settings", () => {
     );
     for (const address of ["lanterna.example.com", "https://lanterna.example.com/ui", "ftp://lanterna.example.com", "https://x.test/?a=1"])
       expect(problems("api", { ...base, LR_PUBLIC_URL: address })[0]).toStartWith("LR_PUBLIC_URL: must be the address");
-    expect(problems("api", { ...base, LR_SIGNIN_USERS: "octocat, not_a_login" })[0]).toStartWith('LR_SIGNIN_USERS: "not_a_login"');
-    expect(problems("api", { ...base, LR_SIGNIN_ORG_MEMBERS: "yes" })[0]).toStartWith(
-      'LR_SIGNIN_ORG_MEMBERS: "yes" is not one of true, false.',
-    );
-    expect(problems("api", { ...base, LR_SESSION_IDLE_MINUTES: "600", LR_SESSION_MAX_HOURS: "2" })).toEqual([
-      "LR_SESSION_IDLE_MINUTES: cannot be longer than LR_SESSION_MAX_HOURS.",
-    ]);
   });
 });
 
 describe("settings that have moved into the control repo", () => {
   const base = { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}`, LR_CONTROL_REPO: "/control", LR_GITHUB_TOKEN: "ghp_x" };
-  const read = (body: string) => parseConfiguration(`apiVersion: lanterna-rubra/v1\nkind: Config\n${body}`);
 
-  test("a process knows which of the nine it was given, and still reads each as it did", () => {
-    expect(readSettings("all", base).moved).toEqual([]);
-    const settings = readSettings("all", {
-      ...base,
-      LR_BADGES: "true",
-      LR_SIGNIN_USERS: "octocat",
-      LR_WRITE_REQUESTS_PER_HOUR: "100",
-      LR_SESSION_MAX_HOURS: " ",
-    });
-    expect(settings.moved).toEqual(["LR_WRITE_REQUESTS_PER_HOUR", "LR_SIGNIN_USERS", "LR_BADGES"]);
-    expect(settings).toMatchObject({ badges: true, signInUsers: ["octocat"], writeRequestsPerHour: 100, sessionMaxHours: 168 });
+  test("each of the nine variables stops the start, whatever it says, with the field it became", () => {
     expect(Object.keys(MOVED_SETTINGS)).toHaveLength(9);
+    for (const [variable, field] of Object.entries(MOVED_SETTINGS))
+      for (const role of ["all", "scheduler", "worker", "remediator", "api"] as Role[])
+        expect(problems(role, { ...base, [variable]: variable.includes("USERS") ? "octocat" : "true" })).toContain(
+          `${variable}: no longer read. This setting is ${field} in the control repo's lanterna-rubra.yml: write it there, and take the variable out.`,
+        );
   });
 
-  test("the warning names the field, and says whether the variable still decides anything", () => {
-    const all = Object.keys(MOVED_SETTINGS) as MovedVariable[];
-    // Nothing read yet, or a file without the fields: every variable still holds.
-    for (const config of [undefined, read("connections:\n  - id: main\n    provider: github\n    organization: acme\n")]) {
-      const said = movedWarnings(all, config);
-      expect(said).toHaveLength(9);
-      for (const [index, variable] of all.entries())
-        expect(said[index]).toStartWith(
-          `${variable} is set. This setting is now ${MOVED_SETTINGS[variable]} in the control repo's lanterna-rubra.yml`,
-        );
-    }
-    const written = read(
-      "connections:\n  - id: main\n    provider: github\n    organization: acme\n    pacePerMinute: 300\n" +
-        "  - id: ado\n    provider: azure-devops\n    organization: contoso\n    project: p\n" +
-        "remediation:\n  requestsPerMinute: 30\n" +
-        "access:\n  signIn:\n    users: []\n  badges: false\n",
-    );
-    const used = (variable: MovedVariable) => !(movedWarnings([variable], written)[0] as string).includes("and not used");
-    expect(Object.fromEntries(all.map((variable) => [variable, used(variable)]))).toEqual({
-      // Every connection at GitHub has a pace; the one at Azure DevOps has none.
-      LR_PROVIDER_POINTS_PER_MINUTE: false,
-      LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE: true,
-      LR_WRITE_REQUESTS_PER_MINUTE: false,
-      LR_WRITE_REQUESTS_PER_HOUR: true,
-      // Written as empty and as false is written.
-      LR_SIGNIN_USERS: false,
-      LR_SIGNIN_ORG_MEMBERS: true,
-      LR_SESSION_IDLE_MINUTES: true,
-      LR_SESSION_MAX_HOURS: true,
-      LR_BADGES: false,
-    });
-    expect(movedWarnings(["LR_BADGES"], written)[0]).toStartWith(
-      "LR_BADGES is set, and not used: the control repo's lanterna-rubra.yml has access.badges",
-    );
-    expect(movedWarnings([], written)).toEqual([]);
+  test("all that were given are named at once, and one that is empty was not given", () => {
+    expect(
+      problems("all", {
+        ...base,
+        LR_BADGES: "true",
+        LR_SIGNIN_USERS: "octocat",
+        LR_WRITE_REQUESTS_PER_HOUR: "100",
+        LR_SESSION_MAX_HOURS: " ",
+      }),
+    ).toEqual([
+      expect.stringMatching(/^LR_WRITE_REQUESTS_PER_HOUR: no longer read\. This setting is remediation\.requestsPerHour /),
+      expect.stringMatching(/^LR_SIGNIN_USERS: no longer read\. This setting is access\.signIn\.users /),
+      expect.stringMatching(/^LR_BADGES: no longer read\. This setting is access\.badges /),
+    ]);
+    // What a deployment's files used to hand over when nothing was asked for.
+    const empty = Object.fromEntries(Object.keys(MOVED_SETTINGS).map((variable) => [variable, ""]));
+    expect(readSettings("all", { ...base, ...empty }).role).toBe("all");
   });
 });
 

@@ -16,13 +16,8 @@ data:
   # and the App's client ID; the client secret is `signin-github-client-secret` in the Secret.
   LR_PUBLIC_URL: ""
   LR_SIGNIN_GITHUB_CLIENT_ID: ""
-  # Going: who may sign in and whether badges are served are now written in the control repo's
-  # lanterna-rubra.yml, under `access` (docs/configuration.md). The two below hold where the
-  # file does not have the field, and are not read from 1.0. Leave them empty.
-  # Logins that may sign in besides the members of the connected organizations.
-  LR_SIGNIN_USERS: ""
-  # Score badges for READMEs (docs/ui.md): "true" or "false".
-  LR_BADGES: ""
+  # Who may sign in, how long a session lasts and whether badges are served are not set here:
+  # they are `access` in the control repo's lanterna-rubra.yml (docs/configuration.md).
   # How recipe code is confined: "process" or "sandbox". See docs/operations.md before changing.
   LR_ISOLATION: process
   # How many repositories one worker evaluates at a time.

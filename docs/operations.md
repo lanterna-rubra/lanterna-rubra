@@ -207,7 +207,6 @@ address and the version. The chart runs the image of its own version unless `ima
 | `azureDevOps.enabled`, `azureDevOps.write` | A connection at [Azure DevOps](azure-devops.md): the scheduler is given `azure-devops-token` of the Secret, and with `write` the remediator is given `azure-devops-write-token`. With `enabled`, `github.appId` is no longer required. |
 | `existingSecret` | The Secret above. Without it, the chart makes one from `secrets.*` — which puts the secrets in the values, and in what Helm stores of a release. |
 | `publicUrl`, `signIn.github.clientId` | [Sign-in](sign-in.md) through GitHub. Who may sign in is written in the control repo. |
-| `signIn.users`, `signIn.organizationMembers`, `signIn.sessionIdleMinutes`, `signIn.sessionMaxHours`, `badges`, `scheduler.providerPointsPerMinute`, `azureDevOps.requestsPerMinute`, `remediator.writeRequestsPerMinute`, `remediator.writeRequestsPerHour` | Going: each is now a field of the control repo's `lanterna-rubra.yml` ([Configuration](configuration.md#settings-that-are-now-in-the-control-repo)). A value that is set still holds where the file does not have the field, the notes of an install name it, and from 1.0 none is read. |
 | `worker.replicas`, `worker.concurrency` | How many workers, and how many repositories each evaluates at a time. |
 | `worker.autoscaling.*` | The number of workers follows the work there is, between a floor and a ceiling. See [scaling workers](#scaling-workers). |
 | `remediator.enabled` | `false`: no remediator, and nothing can be written to a repository. |

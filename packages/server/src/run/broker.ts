@@ -25,12 +25,14 @@ export class BrokerUnreachableError extends Error {
  * the budget. GitHub's secondary limit is 900 points a minute; the default budget of 700 stays
  * under it.
  */
+export const DEFAULT_POINTS_PER_MINUTE = 700;
+
 export class Pacer {
   private readonly buckets = new Map<string, { points: number; at: number }>();
 
   constructor(
-    /** 0 turns pacing off. */
-    readonly pointsPerMinute: number,
+    /** The budget of a connection whose `pacePerMinute` the control repo does not give, and whose provider has none of its own. 0 turns pacing off. */
+    readonly pointsPerMinute: number = DEFAULT_POINTS_PER_MINUTE,
     private readonly now: () => number = Date.now,
   ) {}
 

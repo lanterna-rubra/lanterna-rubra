@@ -127,6 +127,8 @@ Two deployments are provided in [`deploy/compose`](../deploy/compose):
   database; workers also need to reach the scheduler, to ask for tokens. The remediator can be
   given a GitHub App of its own (`LR_GITHUB_WRITE_APP_ID` in `.env`), and left out altogether
   with `--scale remediator=0`: an installation without one writes nothing.
+  [With a token in place of the App](github-app.md#without-an-app) it has to be left out: a
+  token never writes, and a remediator that is given nothing to write with does not start.
 
 For Kubernetes, [`deploy/kubernetes`](../deploy/kubernetes) holds the same deployment by roles
 — see [Kubernetes](#kubernetes) below.

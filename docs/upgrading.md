@@ -185,6 +185,10 @@ used to be passed over without a word, and now stops the start with the reason. 
 that fails on a certificate that is not trusted is no longer tried again, and says what the
 process needs.
 
+The Compose files take `LR_GITHUB_TOKEN` now, [in place of an App](github-app.md#without-an-app),
+and no longer ask for `LR_GITHUB_APP_ID` before they start: a server that is given neither
+says so itself. An `.env` that names an App goes on as it was.
+
 ## To 0.8
 
 `migrate` adds one column and changes nothing that is stored. One thing needs doing, and it is

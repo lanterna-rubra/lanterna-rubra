@@ -37,8 +37,12 @@ services:
     environment:
       LR_DATABASE_URL: postgres://lanterna:${POSTGRES_PASSWORD}@postgres:5432/lanterna
       LR_CONTROL_REPO: ${LR_CONTROL_REPO:?Set LR_CONTROL_REPO in .env}
-      LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
-      LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
+      # GitHub: the App, with its key — or, for a trial, a token in its place, which reads
+      # and never writes (docs/github-app.md). Neither, where every connection is at
+      # Azure DevOps.
+      LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:-}
+      LR_GITHUB_PRIVATE_KEY_FILE: ${LR_GITHUB_APP_ID:+/run/secrets/github_private_key}
+      LR_GITHUB_TOKEN: ${LR_GITHUB_TOKEN:-}
       # With a connection at Azure DevOps: the token that reads, and the one that writes
       # (docs/azure-devops.md). Both empty leaves the installation with GitHub alone.
       LR_AZURE_DEVOPS_TOKEN: ${LR_AZURE_DEVOPS_TOKEN:-}
@@ -76,8 +80,11 @@ services:
       - "127.0.0.1:8080:8080"
 
 secrets:
+  # The App's key. LR_GITHUB_PRIVATE_KEY_PATH not in .env at all: ./github-app.pem. In .env
+  # and empty — an installation with a token, or without GitHub — no key: /dev/null stands
+  # in for the file, and nothing reads it.
   github_private_key:
-    file: ${LR_GITHUB_PRIVATE_KEY_PATH:-./github-app.pem}
+    file: ${LR_GITHUB_PRIVATE_KEY_PATH:-${LR_GITHUB_PRIVATE_KEY_PATH+/dev/null}${LR_GITHUB_PRIVATE_KEY_PATH-./github-app.pem}}
 
 volumes:
   postgres: {}

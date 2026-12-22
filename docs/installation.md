@@ -79,6 +79,7 @@ Fill in `.env`:
 | `LR_CONTROL_REPO` | The URL of the control repo, for example `https://github.com/your-organization/lanterna-control`. |
 | `LR_GITHUB_APP_ID` | The App ID. |
 | `LR_GITHUB_PRIVATE_KEY_PATH` | Where the private key file is. Default: `./github-app.pem`. |
+| `LR_GITHUB_TOKEN` | Only [without an App](github-app.md#without-an-app), for a trial: a token in its place, with the two lines above left empty. |
 | `LR_API_TOKENS` | At least one `name:token`, for example `me:` followed by the output of `openssl rand -hex 24`. |
 
 The private key is mounted into the container as a file. The server runs as user `10001`, which

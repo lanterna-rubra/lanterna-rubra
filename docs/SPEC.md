@@ -2354,6 +2354,10 @@ Both run at the default isolation level, `process` (§12.3). Where recipe code i
 away from every credential at that level, deploy by roles: there the process that runs recipes
 holds no key.
 
+Both take GitHub's credentials as an App and its key or as a token in the App's place, and
+neither where every connection is at Azure DevOps. A token never writes: by roles, a
+deployment with one runs without its remediator.
+
 For Kubernetes, manifests deploy the same roles: a Deployment each for `scheduler`, `worker`,
 `remediator` and `api`, a Service in front of the scheduler for the workers, and one in front
 of the API.

@@ -7,6 +7,11 @@
 # Only the scheduler and the remediator hold a GitHub App's key. Workers get a token per job
 # from the scheduler — one that can only read — and the API server never talks to GitHub.
 # See docs/operations.md.
+#
+# With a token in place of the App (LR_GITHUB_TOKEN, for a trial) nothing may write, and the
+# remediator has nothing to start with — unless it writes to Azure DevOps. Leave it out:
+#
+#   docker compose -f compose.roles.yml up -d --scale remediator=0
 name: lanterna-rubra
 
 x-server: &server
@@ -71,8 +76,12 @@ services:
     environment:
       <<: [*database, *observability, *certificates]
       LR_CONTROL_REPO: ${LR_CONTROL_REPO:?Set LR_CONTROL_REPO in .env}
-      LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
-      LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
+      # GitHub: the App, with its key — or, for a trial, a token in its place, which reads
+      # and never writes (docs/github-app.md). Neither, where every connection is at
+      # Azure DevOps.
+      LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:-}
+      LR_GITHUB_PRIVATE_KEY_FILE: ${LR_GITHUB_APP_ID:+/run/secrets/github_private_key}
+      LR_GITHUB_TOKEN: ${LR_GITHUB_TOKEN:-}
       # With a connection at Azure DevOps: the token that reads (docs/azure-devops.md).
       LR_AZURE_DEVOPS_TOKEN: ${LR_AZURE_DEVOPS_TOKEN:-}
       # Or the service principal that reads, in place of it.
@@ -112,8 +121,9 @@ services:
         condition: service_completed_successfully
     environment:
       <<: [*database, *observability, *certificates]
-      LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
-      LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
+      # It is never given the token: a token does not write.
+      LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:-}
+      LR_GITHUB_PRIVATE_KEY_FILE: ${LR_GITHUB_APP_ID:+/run/secrets/github_private_key}
       LR_GITHUB_WRITE_APP_ID: ${LR_GITHUB_WRITE_APP_ID:-}
       LR_GITHUB_WRITE_PRIVATE_KEY_FILE: ${LR_GITHUB_WRITE_APP_ID:+/run/secrets/github_write_private_key}
       # The token that writes to Azure DevOps: in this container and in no other.
@@ -145,11 +155,14 @@ services:
       - "127.0.0.1:8080:8080"
 
 secrets:
+  # The App's key. LR_GITHUB_PRIVATE_KEY_PATH not in .env at all: ./github-app.pem. In .env
+  # and empty — an installation with a token, or without GitHub — no key: /dev/null stands
+  # in for the file, and nothing reads it.
   github_private_key:
-    file: ${LR_GITHUB_PRIVATE_KEY_PATH:-./github-app.pem}
+    file: ${LR_GITHUB_PRIVATE_KEY_PATH:-${LR_GITHUB_PRIVATE_KEY_PATH+/dev/null}${LR_GITHUB_PRIVATE_KEY_PATH-./github-app.pem}}
   # The key of the remediator's own App, when it has one. Otherwise the same file again, unused.
   github_write_private_key:
-    file: ${LR_GITHUB_WRITE_PRIVATE_KEY_PATH:-${LR_GITHUB_PRIVATE_KEY_PATH:-./github-app.pem}}
+    file: ${LR_GITHUB_WRITE_PRIVATE_KEY_PATH:-${LR_GITHUB_PRIVATE_KEY_PATH:-${LR_GITHUB_PRIVATE_KEY_PATH+/dev/null}${LR_GITHUB_PRIVATE_KEY_PATH-./github-app.pem}}}
 
 volumes:
   postgres: {}

@@ -113,6 +113,11 @@ instead of the App's ID and key. The server then uses that one token for everyth
 worker job receives it. Use a fine-grained token with the same read-only permissions, and move
 to an App before the installation matters.
 
+With Docker Compose, in `.env`: `LR_GITHUB_TOKEN`, with `LR_GITHUB_APP_ID` and
+`LR_GITHUB_PRIVATE_KEY_PATH` both left empty — the second too, since it names a file to
+mount and there is none. A token never writes, so with `compose.roles.yml` the remediator
+has nothing to start with: leave it out, with `--scale remediator=0`.
+
 ## What has been verified
 
 A complete run with an App created by these steps — the five permissions above and no others,

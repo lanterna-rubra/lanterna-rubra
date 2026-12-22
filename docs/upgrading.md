@@ -170,6 +170,21 @@ Nothing else needs doing. Also new, for whoever wants them:
 - **`lr preview`** asks the server what a change to the control repo would do, before it is
   merged ([Reference](reference.md)).
 
+## To 0.8.1
+
+Nothing is migrated, and nothing has to be done.
+
+An installation on a network that inspects TLS, or one that talks to a server with a
+certificate of its organization's own authority, can now be given that authority in every
+form of deployment: see
+[a certificate authority of your own](operations.md#a-certificate-authority-of-your-own).
+
+One thing changes for a process that is already given `NODE_EXTRA_CA_CERTS`: **the file it
+names is checked at start**. One that is not there, cannot be read or holds no certificate
+used to be passed over without a word, and now stops the start with the reason. A request
+that fails on a certificate that is not trusted is no longer tried again, and says what the
+process needs.
+
 ## To 0.8
 
 `migrate` adds one column and changes nothing that is stored. One thing needs doing, and it is

@@ -84,6 +84,11 @@ Fill in `.env`:
 The private key is mounted into the container as a file. The server runs as user `10001`, which
 must be able to read it.
 
+On a network that inspects TLS — where a browser shows your organization's own authority
+behind `github.com` — the container needs that authority's certificates as well:
+`LR_CA_CERTIFICATES_PATH`, the path of a PEM file. See
+[a certificate authority of your own](operations.md#a-certificate-authority-of-your-own).
+
 ## 4. Start
 
 ```bash
@@ -149,6 +154,7 @@ the time in `lanterna-rubra.yml` ([Configuration](configuration.md)).
 |---|---|
 | `the configuration is not valid`, followed by a list | A variable in `.env` is missing or malformed. The list names each one. |
 | The run fails in stage `catalog` | The control repo could not be fetched or is not valid. The run's `error` is what `lr validate` would print; fix it in the control repo and push. The server tries again every five minutes until its first run completes. |
+| The run fails with `the certificate of … is not trusted` | TLS is inspected on the way out, or the server asked has a certificate of your own authority. Set `LR_CA_CERTIFICATES_PATH`: see [a certificate authority of your own](operations.md#a-certificate-authority-of-your-own). |
 | The run fails in stage `inventory`, with `401` or `403` | The App is not installed on the organization, lacks a permission, or the key does not belong to the App ID. See [GitHub App](github-app.md). At Azure DevOps: the token ran out, lacks a scope, or its account is not in the project. See [Azure DevOps](azure-devops.md). |
 | `Isolation level "sandbox" is not available here` | See [isolation levels](operations.md#isolation-levels). |
 | `lr server status` shows no workers | The process is not running, or cannot reach the database. `docker compose ps`. |

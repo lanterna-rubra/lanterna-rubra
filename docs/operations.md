@@ -263,6 +263,8 @@ of its release before them.
   scheduler; the hosts your recipes declare, from the workers; GitHub's sign-in, from the
   API, when that is on; and the collector of [traces](#traces), from every pod, when one is
   named. Whatever collects [metrics](#metrics) must reach the pods, on their metrics port.
+  Where TLS is inspected on the way out, the pods need
+  [your organization's certificate authority](#a-certificate-authority-of-your-own).
 - **`sandbox` isolation does not work in a pod as it is** (see
   [isolation levels](#isolation-levels)); the manifests run at `process`, where the pod that
   runs recipes holds no key and a recipe process has no network of its own.
@@ -357,6 +359,74 @@ kubectl -n lanterna-rubra get scaledobject,hpa
 workers do not come: that the scheduler serves the number
 (`max(lr_worker_slots_wanted)` in your Prometheus), that the address the `ScaledObject`
 names is the one KEDA can reach, and the log of the `keda-operator`.
+
+## A certificate authority of your own
+
+The server trusts the public certificate authorities its image carries, and no other. Two
+kinds of installation need more:
+
+- **A network that inspects TLS.** A gateway on the way out answers in the name of the server
+  you asked for, with a certificate signed by your organization's own authority. Browsers and
+  laptops there trust that authority because it was installed on them; a container was given
+  nothing.
+- **A server of yours with a certificate of your own authority**: a GitHub Enterprise Server,
+  a package registry, a service a recipe calls.
+
+Without the authority every request to such a host fails, and says so:
+
+```text
+inventory: the certificate of api.github.com is not trusted (SELF_SIGNED_CERT_IN_CHAIN). Where TLS is
+inspected on the way, or the server's certificate is of an authority of your own, give this process
+that authority's certificates: a PEM file, named in NODE_EXTRA_CA_CERTS
+```
+
+The run ends in the stage that asked — `catalog` when the control repo could not be read,
+`inventory` otherwise — and the request is not tried again: another try does not make a
+certificate trusted.
+
+**What to give.** One PEM file with the authority's certificates — the root, and any
+intermediate the gateway does not send — one block after the other. Those who run the
+inspection have it. On a Mac that is managed by the organization, the System keychain holds
+it, and this writes every certificate of that keychain as one such file:
+
+```bash
+security find-certificate -a -p /Library/Keychains/System.keychain > organization-ca.pem
+```
+
+The file holds certificates and no key: it is not a secret. What it names is trusted **besides**
+the public authorities, not in place of them.
+
+**How to give it.** The process reads the file `NODE_EXTRA_CA_CERTS` names, once, when it
+starts. Every role that calls out needs it — the scheduler, the workers and the remediator
+for the provider, the scheduler for the package registry, the API for sign-in through GitHub
+— so each form of deployment gives it to all of them:
+
+| | |
+|---|---|
+| Docker Compose | `LR_CA_CERTIFICATES_PATH` in `.env`: the path of the file. An absolute path, or one that begins with `./` and is read from the folder of the Compose file. The same in `compose.roles.yml`. |
+| Kubernetes, the manifests | A ConfigMap, `lanterna-rubra-ca`, with the file under `ca.pem`, and the component [`components/ca-certificates`](../deploy/kubernetes/components/ca-certificates/kustomization.yaml) named in your kustomization. |
+| Kubernetes, the chart | `--set-file caCertificates.pem=./organization-ca.pem`, and the chart keeps the certificates in a ConfigMap of its own; or `caCertificates.existingConfigMap` for one that holds them already, with `caCertificates.key` where the key is not `ca.pem`. |
+| Anything else | Mount the file and set `NODE_EXTRA_CA_CERTS` to where it is. |
+
+```bash
+kubectl -n lanterna-rubra create configmap lanterna-rubra-ca --from-file=ca.pem=./organization-ca.pem
+```
+
+- **A file that is named and cannot be used stops the start.** The server checks the file
+  when it reads its settings: one that is not there, cannot be read or holds no certificate
+  is among the problems it lists before it exits. Left to itself the runtime would start
+  without it, and every request would fail on a certificate.
+- **With Docker Compose, a path that is not there** is made by the container engine, as an
+  empty folder: the server then stops with `cannot be read (EISDIR)`. Remove the folder and
+  correct the path.
+- **A process that was given certificates says so** when it starts: the file, and how many
+  certificates it holds.
+- **A change to the file needs the processes started again.** The chart does that by itself
+  for certificates it keeps; with a ConfigMap of your own, `kubectl rollout restart`.
+- **Pulling the image is not the server's to do.** An inspected connection to the image's
+  registry is the container engine's, or the cluster's nodes', to be told about.
+- **`lr` on a laptop reads the same variable**, where it reaches a provider: `lr run --repo`,
+  `lr server`.
 
 ## Secrets for recipes
 
@@ -935,6 +1005,7 @@ that is the trace to open.
 
 | Symptom | Where to look |
 |---|---|
+| A run fails with `the certificate of … is not trusted` | TLS is inspected on the way out, or the server asked has a certificate of your own authority: give the processes [that authority](#a-certificate-authority-of-your-own). |
 | A run stays in `evaluate` | `lr server status`: are there workers? Is the queue moving? A connection paused for its rate limit shows in `GET /connections`. |
 | Many `error` results of kind `provider` | The run's `apiCalls` and the worker logs for `repository`: the App may have lost access, or repositories exceed `execution.maxArchiveMb`. |
 | Many `error` results of kind `infrastructure` | The worker logs. With "isolation level" in the message: the worker's level is below what the control repo requires. |

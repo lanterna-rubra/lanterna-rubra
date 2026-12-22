@@ -172,8 +172,24 @@ Nothing else needs doing. Also new, for whoever wants them:
 
 ## To 0.8
 
-`migrate` adds one column and changes nothing that is stored. Nothing has to be done at the
-upgrade: an installation that is started as it was behaves as it did.
+`migrate` adds one column and changes nothing that is stored. One thing needs doing, and it is
+in the control repo: **the packages of the community library are needed at 0.3.1**, the first
+of them that names 0.8. A package of 0.3.0 says it was written for versions before 0.8, and a
+catalog that holds one is refused: the run ends in its first stage with the message
+`lr validate` gives, and the results of the previous run stay in place.
+
+A control repo that names `^0.3.0` already allows 0.3.1; what holds it at 0.3.0 is the
+lockfile. Update it, and commit it:
+
+```console
+$ bun update @lanterna-rubra/recipes-contents @lanterna-rubra/recipes-docs @lanterna-rubra/recipes-ownership @lanterna-rubra/recipes-settings
+```
+
+Nothing changes in 0.3.1 but the versions it names, and it works with 0.5 to 0.7 as well: the
+control repo can be changed before the installation is upgraded. A package of recipes of your
+own needs the same only if the range of `@lanterna-rubra/sdk` it names stops before 0.8.
+
+Beyond that, an installation that is started as it was behaves as it did.
 
 **Nine settings have moved from the environment into the control repo.** What an organization
 decides — who may sign in, how long a session lasts, whether badges are served, and the paces

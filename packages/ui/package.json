@@ -1,7 +1,7 @@
 {
   "name": "@lanterna-rubra/ui",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Lanterna Rubra web UI: a single-page application served by the server's api role",
   "license": "MIT",
   "type": "module",

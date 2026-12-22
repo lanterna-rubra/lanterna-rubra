@@ -84,6 +84,11 @@ ${Object.keys(STARTER_PACKAGES)
 # schedule:
 #   cron: "0 1 * * *"
 #   timezone: UTC
+#
+# access:
+#   signIn:
+#     organizationMembers: true    # members of the connected organizations may sign in
+#     users: []                    # logins that may sign in, members or not
 `;
 }
 

@@ -58,6 +58,12 @@
             "default": false,
             "description": "GitHub: whether a fix may change a workflow file (.github/workflows/). Needs the provider's permission for it as well. Azure DevOps has no such permission, and takes no such setting.",
             "type": "boolean"
+          },
+          "pacePerMinute": {
+            "description": "The pace at which this connection's repositories are downloaded, in the provider's unit: rate-limit points a minute at GitHub (700 when not set), requests a minute at Azure DevOps (600). 0 turns pacing off.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
           }
         },
         "required": [
@@ -350,6 +356,68 @@
         "labels": {
           "default": true,
           "description": "Whether pull requests are labelled, with labels that already exist in the repository.",
+          "type": "boolean"
+        },
+        "requestsPerMinute": {
+          "description": "The most requests that create content (a commit, a branch, a pull request, a comment) on one connection in a minute. 60 when not set: GitHub refuses more than 80.",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1000000
+        },
+        "requestsPerHour": {
+          "description": "The same, in an hour. 400 when not set: GitHub refuses more than 500.",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1000000
+        }
+      },
+      "additionalProperties": false
+    },
+    "access": {
+      "description": "Who reaches the installation, and for how long.",
+      "default": {},
+      "type": "object",
+      "properties": {
+        "signIn": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "organizationMembers": {
+              "description": "Whether the members of every connected organization may sign in. true when not set.",
+              "type": "boolean"
+            },
+            "users": {
+              "description": "Logins that may sign in whether or not they are members of a connected organization.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "session": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "idleMinutes": {
+              "description": "How long a session lasts without a request. 720 when not set, half a day.",
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 43200
+            },
+            "maxHours": {
+              "description": "How long a session lasts at most, whatever the activity. 168 when not set, a week.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760
+            }
+          },
+          "additionalProperties": false
+        },
+        "badges": {
+          "description": "Whether a score badge is served for every repository without sign-in, at an address that cannot be guessed. false when not set.",
           "type": "boolean"
         }
       },

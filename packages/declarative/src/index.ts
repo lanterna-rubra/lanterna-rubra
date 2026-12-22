@@ -20,7 +20,9 @@ export {
   storedConfigurationOrNone,
   configurationJsonSchema,
   cronProblem,
+  DEFAULT_SESSION,
   isValidCron,
+  LOGIN,
   parseConfiguration,
 } from "./config.ts";
 export { appendLine, applyFixSteps, setJsonPath, setYamlPath } from "./fix.ts";

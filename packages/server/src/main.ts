@@ -200,6 +200,12 @@ export async function startServer(settings: ServerSettings, options: StartOption
     if (serves && embeddedUi["index.html"] === undefined) {
       log.warn("this build carries no web UI; the API is served without it (bun run build:ui, then start again)");
     }
+    if (settings.extraCertificates !== undefined) {
+      log.info("certificate authorities of your own are trusted, besides the public ones", {
+        file: settings.extraCertificates.file,
+        certificates: settings.extraCertificates.count,
+      });
+    }
     log.info("server started", {
       version: ENGINE_VERSION,
       url,

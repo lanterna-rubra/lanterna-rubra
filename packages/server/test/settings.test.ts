@@ -493,3 +493,40 @@ describe("settings that have moved into the control repo", () => {
     expect(movedWarnings([], written)).toEqual([]);
   });
 });
+
+describe("certificate authorities of the organization's own", () => {
+  const all = { LR_DATABASE_URL: DB, LR_CONTROL_REPO: "/control", LR_API_TOKENS: `ci:${TOKEN}` };
+  const PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+
+  test("the file the runtime was told to read is checked at start, and its certificates are counted", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lr-settings-"));
+    writeFileSync(join(dir, "ca.pem"), `${PEM}${PEM}`);
+    expect(readSettings("all", { ...all, NODE_EXTRA_CA_CERTS: join(dir, "ca.pem") }).extraCertificates).toEqual({
+      file: join(dir, "ca.pem"),
+      count: 2,
+    });
+    // Not given, or given as nothing — which is what a deployment file does with a value that is not set.
+    expect(readSettings("all", all).extraCertificates).toBeUndefined();
+    expect(readSettings("all", { ...all, NODE_EXTRA_CA_CERTS: "" }).extraCertificates).toBeUndefined();
+  });
+
+  test("one that cannot be read, or holds no certificate, stops the start: the runtime would say nothing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lr-settings-"));
+    writeFileSync(join(dir, "empty.pem"), "");
+    writeFileSync(join(dir, "key.pem"), "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n");
+    expect(problems("all", { ...all, NODE_EXTRA_CA_CERTS: "/nowhere/ca.pem" })).toEqual([
+      "NODE_EXTRA_CA_CERTS: /nowhere/ca.pem cannot be read (ENOENT). It names the PEM file of the certificate authorities to trust besides the public ones.",
+    ]);
+    for (const file of ["empty.pem", "key.pem"])
+      expect(
+        problems("worker", {
+          LR_DATABASE_URL: DB,
+          LR_BROKER_URL: "http://s:8080",
+          LR_INTERNAL_TOKEN: TOKEN,
+          NODE_EXTRA_CA_CERTS: join(dir, file),
+        }),
+      ).toEqual([
+        `NODE_EXTRA_CA_CERTS: ${join(dir, file)} holds no certificate. It must be a PEM file: one or more blocks that begin with -----BEGIN CERTIFICATE-----.`,
+      ]);
+  });
+});

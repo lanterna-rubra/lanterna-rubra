@@ -1,4 +1,11 @@
-import { type ObservedRequest, ProviderError, type RateLimit, RateLimitedError, withoutTrailingSlashes } from "@lanterna-rubra/core";
+import {
+  type ObservedRequest,
+  ProviderError,
+  type RateLimit,
+  RateLimitedError,
+  untrustedCertificate,
+  withoutTrailingSlashes,
+} from "@lanterna-rubra/core";
 
 /** The version of the REST API every request names, unless it names a preview of its own. */
 export const API_VERSION = "7.1";
@@ -200,6 +207,9 @@ export class AzureDevOpsClient {
           durationMs: Date.now() - startedAt,
           error: (error as Error).message,
         });
+        // Asking again does not make a certificate trusted.
+        const untrusted = untrustedCertificate(error, url);
+        if (untrusted !== undefined) throw new ProviderError(`${kind}: ${untrusted}`);
         if (attempt >= maxRetries) throw new ProviderError(`${kind}: the request failed: ${(error as Error).message}`, undefined, true);
         await this.sleep(backoff(attempt));
         continue;

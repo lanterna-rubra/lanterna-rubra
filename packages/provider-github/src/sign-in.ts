@@ -1,4 +1,11 @@
-import { type Identity, SignInError, type SignInProvider, type SignInRequest, withoutTrailingSlashes } from "@lanterna-rubra/core";
+import {
+  type Identity,
+  SignInError,
+  type SignInProvider,
+  type SignInRequest,
+  untrustedCertificate,
+  withoutTrailingSlashes,
+} from "@lanterna-rubra/core";
 
 export interface GitHubSignInOptions {
   /** The client id and secret of the GitHub App — not its App ID. */
@@ -76,7 +83,7 @@ export function githubSignIn(options: GitHubSignInOptions): SignInProvider {
           }),
         });
       } catch (error) {
-        throw new SignInError(`GitHub could not be reached (${(error as Error).message})`);
+        throw new SignInError(`GitHub could not be reached (${untrustedCertificate(error, webUrl) ?? (error as Error).message})`);
       }
       // GitHub reports a refused exchange in the body, not always in the status.
       const body = (await exchanged.json().catch(() => ({}))) as { access_token?: unknown; error?: unknown; error_description?: unknown };
@@ -100,7 +107,7 @@ export function githubSignIn(options: GitHubSignInOptions): SignInProvider {
         return identity;
       } catch (error) {
         if (error instanceof SignInError) throw error;
-        throw new SignInError(`GitHub could not be reached (${(error as Error).message})`);
+        throw new SignInError(`GitHub could not be reached (${untrustedCertificate(error, apiUrl) ?? (error as Error).message})`);
       } finally {
         await revoke(token);
       }

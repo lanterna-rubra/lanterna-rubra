@@ -3,10 +3,12 @@ import { expect, test } from "bun:test";
 import {
   directoryHash,
   exclusionReason,
+  EXTRA_CERTIFICATES_VARIABLE,
   providerMetadataAttributes,
   type ProviderRepository,
   repoInfoOf,
   settingsHash,
+  untrustedCertificate,
 } from "../src/index.ts";
 
 const repository: ProviderRepository = {
@@ -72,4 +74,24 @@ test("snapshot hashes ignore order and case where they carry no meaning", () => 
     settingsHash({ defaultBranch: { protected: true, name: "main" }, visibility: "private" }),
   );
   expect(settingsHash({ defaultBranch: { protected: true } })).not.toBe(settingsHash({ defaultBranch: { protected: false } }));
+});
+
+test("a certificate that is not trusted is told from a network that fails, and says what to give the process", () => {
+  const inspected = Object.assign(new Error("self signed certificate in certificate chain"), { code: "SELF_SIGNED_CERT_IN_CHAIN" });
+  const said = untrustedCertificate(inspected, "https://api.github.com/rate_limit");
+  expect(said).toContain("the certificate of api.github.com is not trusted (SELF_SIGNED_CERT_IN_CHAIN)");
+  expect(said).toContain(EXTRA_CERTIFICATES_VARIABLE);
+  // One that carries no code is known by what it says.
+  expect(untrustedCertificate(new Error("unable to get local issuer certificate"), "https://ghe.example.com/api/v3")).toContain(
+    "the certificate of ghe.example.com is not trusted",
+  );
+  // A refused connection, a name that does not resolve, a certificate that ran out: not this.
+  for (const other of [
+    Object.assign(new Error("Unable to connect"), { code: "ConnectionRefused" }),
+    Object.assign(new Error("certificate has expired"), { code: "CERT_HAS_EXPIRED" }),
+    new Error("getaddrinfo ENOTFOUND"),
+    "not an error at all",
+    undefined,
+  ])
+    expect(untrustedCertificate(other, "https://api.github.com")).toBeUndefined();
 });

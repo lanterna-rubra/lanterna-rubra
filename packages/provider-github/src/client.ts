@@ -1,4 +1,11 @@
-import { type ObservedRequest, ProviderError, type RateLimit, RateLimitedError, withoutTrailingSlashes } from "@lanterna-rubra/core";
+import {
+  type ObservedRequest,
+  ProviderError,
+  type RateLimit,
+  RateLimitedError,
+  untrustedCertificate,
+  withoutTrailingSlashes,
+} from "@lanterna-rubra/core";
 
 export type { ObservedRequest };
 
@@ -169,6 +176,9 @@ export class GitHubClient {
           durationMs: Date.now() - startedAt,
           error: (error as Error).message,
         });
+        // Asking again does not make a certificate trusted.
+        const untrusted = untrustedCertificate(error, url);
+        if (untrusted !== undefined) throw new ProviderError(`${kind}: ${untrusted}`);
         if (attempt >= maxRetries)
           throw new ProviderError(`${kind}: request to ${url} failed: ${(error as Error).message}`, undefined, true);
         await this.sleep(backoff(attempt));

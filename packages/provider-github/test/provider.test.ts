@@ -13,6 +13,7 @@ import {
   contentClient,
   downloadRepository,
   extractTarGz,
+  GitHubClient,
   GitHubProvider,
   normalizeBranch,
   parseRepositoryReference,
@@ -529,4 +530,25 @@ test("a personal token in place of an App never writes (M3 WR6)", async () => {
   });
   await expect(provider.openWriter("acme/api")).rejects.toThrow("A personal token in place of a GitHub App never writes");
   expect(fake.git.writes).toEqual([]);
+});
+
+describe("a certificate that is not trusted", () => {
+  test("ends the request at once, is not tried again, and says what the process needs", async () => {
+    const waits: number[] = [];
+    let asked = 0;
+    const client = new GitHubClient({
+      token: () => "t",
+      sleep: async (ms) => void waits.push(ms),
+      fetch: (async () => {
+        asked += 1;
+        throw Object.assign(new Error("self signed certificate in certificate chain"), { code: "SELF_SIGNED_CERT_IN_CHAIN" });
+      }) as unknown as typeof fetch,
+    });
+    const error = await client.request("inventory", "/rate_limit").catch((caught) => caught);
+    expect(error).toMatchObject({ name: "ProviderError", transient: false });
+    expect(error.message).toContain("the certificate of api.github.com is not trusted");
+    expect(error.message).toContain("NODE_EXTRA_CA_CERTS");
+    expect(asked).toBe(1);
+    expect(waits).toEqual([]);
+  });
 });

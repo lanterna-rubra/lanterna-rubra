@@ -250,6 +250,48 @@ export class BranchMovedError extends EngineError {
   }
 }
 
+/** What a TLS library says when it does not trust the certificate it was shown. */
+const UNTRUSTED_CERTIFICATE = new Set([
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_UNTRUSTED",
+]);
+
+/** The variable the runtime reads, when it starts, for certificate authorities besides the ones it carries. */
+export const EXTRA_CERTIFICATES_VARIABLE = "NODE_EXTRA_CA_CERTS";
+
+/**
+ * When a request failed because the certificate of the other side is not trusted: what to say
+ * of it. Not a failure of the network, and not one that another try changes — it is what a
+ * network that inspects TLS, or a server with a certificate of an authority of its owner's,
+ * looks like to a process that was not given that authority.
+ */
+export function untrustedCertificate(error: unknown, url: string): string | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  const message = error instanceof Error ? error.message : "";
+  const named = typeof code === "string" && UNTRUSTED_CERTIFICATE.has(code);
+  if (
+    !named &&
+    !/self[- ]signed certificate|unable to verify the first certificate|unable to get (local )?issuer certificate/i.test(message)
+  ) {
+    return undefined;
+  }
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {
+    // Said as it was given.
+  }
+  return (
+    `the certificate of ${host} is not trusted (${named ? code : message}). ` +
+    `Where TLS is inspected on the way, or the server's certificate is of an authority of your own, ` +
+    `give this process that authority's certificates: a PEM file, named in ${EXTRA_CERTIFICATES_VARIABLE}`
+  );
+}
+
 export class NotImplementedError extends EngineError {
   constructor(what: string) {
     super("NotImplementedError", `${what} is not implemented yet`);

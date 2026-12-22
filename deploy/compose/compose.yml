@@ -55,8 +55,9 @@ services:
       LR_PUBLIC_URL: ${LR_PUBLIC_URL:-}
       LR_SIGNIN_GITHUB_CLIENT_ID: ${LR_SIGNIN_GITHUB_CLIENT_ID:-}
       LR_SIGNIN_GITHUB_CLIENT_SECRET: ${LR_SIGNIN_GITHUB_CLIENT_SECRET:-}
+      # Going: both are now `access` in the control repo's lanterna-rubra.yml, and not read from 1.0.
       LR_SIGNIN_USERS: ${LR_SIGNIN_USERS:-}
-      LR_BADGES: ${LR_BADGES:-false}
+      LR_BADGES: ${LR_BADGES:-}
       LR_ISOLATION: ${LR_ISOLATION:-process}
       # Metrics and traces; all empty leaves both off (docs/operations.md).
       LR_METRICS_PORT: ${LR_METRICS_PORT:-}

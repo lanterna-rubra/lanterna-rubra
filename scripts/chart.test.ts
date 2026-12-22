@@ -181,6 +181,31 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
     expect(api.find((one) => one.name === "LR_SIGNIN_ORG_MEMBERS")?.value).toBe("false");
   });
 
+  test("the nine settings that are now the control repo's: none is given unless its value is set, and a value written as false is given", () => {
+    const MOVED = [
+      "LR_PROVIDER_POINTS_PER_MINUTE",
+      "LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE",
+      "LR_WRITE_REQUESTS_PER_MINUTE",
+      "LR_WRITE_REQUESTS_PER_HOUR",
+      "LR_SIGNIN_USERS",
+      "LR_SIGNIN_ORG_MEMBERS",
+      "LR_SESSION_IDLE_MINUTES",
+      "LR_SESSION_MAX_HOURS",
+      "LR_BADGES",
+    ];
+    const given = (manifests: Manifest[]) =>
+      ["scheduler", "worker", "remediator", "api"].flatMap((name) => envOf(role(manifests, name)).filter((one) => MOVED.includes(one)));
+    // Nothing set: the control repo decides, and no process is started with a variable it would have to warn of.
+    expect(given(render("minimal"))).toEqual([]);
+    // What a values file still has is passed on as before, false and all.
+    const set = render("minimal", "signIn.organizationMembers=false", "badges=false");
+    expect(given(set)).toEqual(["LR_BADGES", "LR_SIGNIN_ORG_MEMBERS"]);
+    const api = role(set, "api").env ?? [];
+    expect(api.find((one) => one.name === "LR_SIGNIN_ORG_MEMBERS")?.value).toBe("false");
+    expect(api.find((one) => one.name === "LR_BADGES")?.value).toBe("false");
+    expect(given(render("full")).sort()).toEqual(MOVED.filter((one) => one !== "LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE").sort());
+  });
+
   test("metrics and traces: off unless asked for; asked for, a port on every role, one name for all of them, and a rule for who may read", () => {
     const off = render("minimal");
     expect(off.some((one) => one.kind === "ServiceMonitor" || one.metadata.name.endsWith("-metrics"))).toBe(false);

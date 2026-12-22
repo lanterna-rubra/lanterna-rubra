@@ -86,12 +86,12 @@
           "properties": { "clientId": { "type": "string" } }
         },
         "users": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "organizationMembers": { "type": "boolean" },
+        "organizationMembers": { "type": ["boolean", "null"] },
         "sessionIdleMinutes": { "$ref": "#/definitions/count" },
         "sessionMaxHours": { "$ref": "#/definitions/count" }
       }
     },
-    "badges": { "type": "boolean" },
+    "badges": { "type": ["boolean", "null"] },
     "isolation": { "enum": ["process", "sandbox"] },
     "logLevel": { "enum": ["", "debug", "info", "warn", "error"] },
     "existingSecret": { "type": "string" },

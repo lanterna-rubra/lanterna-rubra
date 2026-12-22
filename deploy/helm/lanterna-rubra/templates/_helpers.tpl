@@ -309,8 +309,10 @@ that reads, or with "write" the remediator's.
 - name: LR_SIGNIN_USERS
   value: {{ join "," . | quote }}
 {{- end }}
+{{- if not (kindIs "invalid" .Values.signIn.organizationMembers) }}
 - name: LR_SIGNIN_ORG_MEMBERS
   value: {{ .Values.signIn.organizationMembers | quote }}
+{{- end }}
 {{- with .Values.signIn.sessionIdleMinutes }}
 - name: LR_SESSION_IDLE_MINUTES
   value: {{ . | quote }}
@@ -319,8 +321,10 @@ that reads, or with "write" the remediator's.
 - name: LR_SESSION_MAX_HOURS
   value: {{ . | quote }}
 {{- end }}
+{{- if not (kindIs "invalid" .Values.badges) }}
 - name: LR_BADGES
   value: {{ .Values.badges | quote }}
+{{- end }}
 {{- end }}
 
 {{/*
@@ -422,4 +426,38 @@ spec:
               - { key: {{ . }}, path: {{ . }} }
               {{- end }}
         {{- end }}
+{{- end }}
+
+{{/*
+The values that are set and whose setting is now a field of the control repo's file: each with
+the field it became. For the notes shown after an install.
+*/}}
+{{- define "lanterna-rubra.going" -}}
+{{- with .Values.scheduler.providerPointsPerMinute }}
+scheduler.providerPointsPerMinute: pacePerMinute of a connection
+{{- end }}
+{{- if and .Values.azureDevOps.enabled .Values.azureDevOps.requestsPerMinute }}
+azureDevOps.requestsPerMinute: pacePerMinute of a connection
+{{- end }}
+{{- if and .Values.remediator.enabled .Values.remediator.writeRequestsPerMinute }}
+remediator.writeRequestsPerMinute: remediation.requestsPerMinute
+{{- end }}
+{{- if and .Values.remediator.enabled .Values.remediator.writeRequestsPerHour }}
+remediator.writeRequestsPerHour: remediation.requestsPerHour
+{{- end }}
+{{- with .Values.signIn.users }}
+signIn.users: access.signIn.users
+{{- end }}
+{{- if not (kindIs "invalid" .Values.signIn.organizationMembers) }}
+signIn.organizationMembers: access.signIn.organizationMembers
+{{- end }}
+{{- with .Values.signIn.sessionIdleMinutes }}
+signIn.sessionIdleMinutes: access.session.idleMinutes
+{{- end }}
+{{- with .Values.signIn.sessionMaxHours }}
+signIn.sessionMaxHours: access.session.maxHours
+{{- end }}
+{{- if not (kindIs "invalid" .Values.badges) }}
+badges: access.badges
+{{- end }}
 {{- end }}

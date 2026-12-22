@@ -55,7 +55,7 @@ export class Pacer {
 }
 
 /**
- * The "resource" of a refusal that comes from the server's own pacing (`LR_PROVIDER_POINTS_PER_MINUTE`)
+ * The "resource" of a refusal that comes from the server's own pacing (`pacePerMinute` of a connection)
  * rather than from the provider: nothing went wrong, the job is simply early.
  */
 export const PACED = "requests per minute";
@@ -80,6 +80,7 @@ export async function issueToken(db: Db, kit: ProviderKit, job: TokenRequest, pa
             "connection.organization",
             "connection.project",
             "connection.api_url",
+            "connection.pace_per_minute",
           ])
           .where("fix_attempt.id", "=", job.id)
           .where("fix_attempt.worker_id", "=", job.workerId)
@@ -97,6 +98,7 @@ export async function issueToken(db: Db, kit: ProviderKit, job: TokenRequest, pa
             "connection.organization",
             "connection.project",
             "connection.api_url",
+            "connection.pace_per_minute",
           ])
           .where("job.id", "=", job.id)
           .where("job.worker_id", "=", job.workerId)
@@ -106,7 +108,8 @@ export async function issueToken(db: Db, kit: ProviderKit, job: TokenRequest, pa
   if (!row) throw new BrokerRefusedError(`${job.kind === "fix" ? "Fix" : "Job"} ${job.id} is not held by worker ${job.workerId}`);
   const connection = { id: row.id, provider: row.provider, organization: row.organization, project: row.project, apiUrl: row.api_url };
   // The worker puts the job aside until then, and holds the connection's other jobs back too.
-  const wait = pacer?.take(row.id, kit.contentCost?.(connection) ?? 1, kit.contentBudget?.(connection));
+  // The pace is the connection's own where the control repo gives it one, then its provider's, then the pacer's.
+  const wait = pacer?.take(row.id, kit.contentCost?.(connection) ?? 1, row.pace_per_minute ?? kit.contentBudget?.(connection));
   if (wait !== undefined) throw new RateLimitedError(PACED, wait);
   return kit.provider(connection).mintToken(row.full_name);
 }

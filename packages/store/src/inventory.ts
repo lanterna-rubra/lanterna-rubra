@@ -11,6 +11,8 @@ export interface ConnectionConfig {
   apiUrl?: string;
   mode?: "read-only" | "read-write";
   allowWorkflows?: boolean;
+  /** Absent: the provider's default. */
+  pacePerMinute?: number | undefined;
 }
 
 /** Make the stored connections match the configuration. A connection that is no longer configured is kept, marked removed. */
@@ -27,6 +29,7 @@ export async function syncConnections(db: Db, configured: readonly ConnectionCon
           api_url: item.apiUrl ?? null,
           mode: item.mode ?? "read-only",
           allow_workflows: item.allowWorkflows ?? false,
+          pace_per_minute: item.pacePerMinute ?? null,
         })
         .onConflict((conflict) =>
           conflict.column("id").doUpdateSet({
@@ -36,6 +39,7 @@ export async function syncConnections(db: Db, configured: readonly ConnectionCon
             api_url: item.apiUrl ?? null,
             mode: item.mode ?? "read-only",
             allow_workflows: item.allowWorkflows ?? false,
+            pace_per_minute: item.pacePerMinute ?? null,
             removed_at: null,
           }),
         )

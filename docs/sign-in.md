@@ -68,9 +68,6 @@ signing in again, and does not end a session that is open — that one lasts to 
 Before an installation's first run nobody can sign in through GitHub: no organization is
 connected yet, and no file was read. An API token opens the first session.
 
-Until 1.0 the variables `LR_SIGNIN_USERS` and `LR_SIGNIN_ORG_MEMBERS` are still read, each
-where the file does not have its field ([Configuration](configuration.md#settings-that-are-now-in-the-control-repo)).
-
 Anyone else who completes GitHub's page is told that their account may not sign in here, and
 the attempt is written to the audit log.
 

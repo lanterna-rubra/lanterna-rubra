@@ -95,6 +95,7 @@ const MAX_NEW = Number(values["max-new"]);
 const CAMPAIGN_RATE_LIMIT = 500;
 const SCENE_BATCH = Math.min(CAMPAIGN_RATE_LIMIT, Number(values["scene-batch"]));
 const FIX_RECIPE = "gen-fix-notice";
+const OWNERS_RECIPE = "gen-codeowners-exists";
 const CHANGED = Number(values.changed);
 const command = values.bin ? [resolve(values.bin)] : [process.execPath, join(import.meta.dir, "../src/bin.ts")];
 const API_TOKEN = "scale-token-0123456789abcdef";
@@ -102,6 +103,8 @@ const INTERNAL_TOKEN = "scale-internal-0123456789abcdef";
 // The package of recipes the tests run with, named as an installation names one. Its recipes
 // apply where a policy names them, so it is part of the catalog only when there are policies.
 const PACKAGE = "@lanterna-rubra/standard-catalog";
+// A package's recipes go by its namespace in a catalog, which its name gives.
+const NAMESPACE = "standard-catalog";
 const PACKAGED = Number(values.policies) > 0 ? standardRecipes.length : 0;
 
 /** A catalog of the requested size: declarative recipes of every kind, and some code. */
@@ -121,7 +124,11 @@ function generatedRecipes(count: number): Record<string, string> {
     "Makefile",
     "Dockerfile",
   ];
-  for (let index = 0; index < count; index++) {
+  // One recipe in ten depends on another. What it depends on is a recipe of the control repo's
+  // own, and one of the count: a catalog with such a recipe has it, whatever packages it names.
+  const depended = count >= 10;
+  if (depended) files[`recipes/${OWNERS_RECIPE}.yml`] = yaml(OWNERS_RECIPE, `  check:\n    fileExists: "CODEOWNERS"\n`);
+  for (let index = 0; index < count - (depended ? 1 : 0); index++) {
     const id = `gen-${String(index).padStart(3, "0")}`;
     const path = paths[index % paths.length] as string;
     switch (index % 10) {
@@ -169,7 +176,7 @@ function generatedRecipes(count: number): Record<string, string> {
         files[`recipes/${id}.ts`] = `export default {
   id: "${id}", version: "1.0.0", title: "Generated ${id}", description: "Owners are members.", severity: "low", inputs: ["content", "org"],
   appliesTo: { fileExists: "CODEOWNERS" },
-  dependsOn: ["codeowners-exists"],
+  dependsOn: ["${OWNERS_RECIPE}"],
   async check(ctx) {
     const owners = [...(await ctx.files.read("CODEOWNERS")).matchAll(/@([a-z0-9-]+)/g)].map((match) => match[1]);
     for (const owner of owners) if (!(await ctx.org.exists(owner))) return { status: "fail", message: owner + " is not a member" };
@@ -407,7 +414,7 @@ if (PACKAGED > 0) {
   await symlink(resolve(import.meta.dir, "../../standard-catalog"), join(control, "node_modules", PACKAGE), "dir");
 }
 const recipeIds = [
-  ...(PACKAGED > 0 ? standardRecipes.map((recipe) => recipe.id) : []),
+  ...(PACKAGED > 0 ? standardRecipes.map((recipe) => `${NAMESPACE}.${recipe.id}`) : []),
   ...Object.keys(generated).map((path) => path.replace(/^recipes\/|\.(yml|ts)$/g, "")),
 ].sort();
 for (const [path, text] of Object.entries({

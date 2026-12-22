@@ -108,11 +108,35 @@ capabilities: { drop: [ALL] }
     {{- include "lanterna-rubra.containerSecurityContext" . | nindent 4 }}
 {{- end }}
 
+{{/*
+The ConfigMap that holds certificate authorities of the installation's own: the one that is
+named, or the chart's. Nothing where none are given.
+*/}}
+{{- define "lanterna-rubra.caConfigMap" -}}
+{{- if and .Values.caCertificates.pem .Values.caCertificates.existingConfigMap -}}
+{{- fail "caCertificates: give pem or existingConfigMap, not both" -}}
+{{- end -}}
+{{- if .Values.caCertificates.existingConfigMap -}}
+{{- .Values.caCertificates.existingConfigMap -}}
+{{- else if .Values.caCertificates.pem -}}
+{{- if not (contains "-----BEGIN CERTIFICATE-----" .Values.caCertificates.pem) -}}
+{{- fail "caCertificates.pem holds no certificate: it must be PEM text, one or more blocks that begin with -----BEGIN CERTIFICATE-----" -}}
+{{- end -}}
+{{- include "lanterna-rubra.fullname" . }}-ca
+{{- end -}}
+{{- end }}
+
 {{/* The settings of each role. A role is given only the ones it reads. */}}
 {{- define "lanterna-rubra.env.common" -}}
 - name: LR_DATABASE_URL
   valueFrom:
     secretKeyRef: { name: {{ include "lanterna-rubra.secretName" . }}, key: database-url }
+{{- if include "lanterna-rubra.caConfigMap" . }}
+# Read by the runtime when the process starts, and checked by the server: one that cannot be
+# read stops the start.
+- name: NODE_EXTRA_CA_CERTS
+  value: /etc/lanterna-rubra/ca/ca.pem
+{{- end }}
 {{- with .Values.github.apiUrl }}
 - name: LR_GITHUB_API_URL
   value: {{ . | quote }}
@@ -360,11 +384,15 @@ spec:
         {{- with $root.Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- if or $root.Values.podAnnotations (not $root.Values.existingSecret) }}
+      {{- if or $root.Values.podAnnotations (not $root.Values.existingSecret) $root.Values.caCertificates.pem }}
       annotations:
         {{- if not $root.Values.existingSecret }}
         # A change to a secret the chart makes starts the pods again.
         checksum/secret: {{ include (print $root.Template.BasePath "/secret.yaml") $root | sha256sum }}
+        {{- end }}
+        {{- if $root.Values.caCertificates.pem }}
+        # So does a change to the certificates the chart keeps: a process reads them once.
+        checksum/ca-certificates: {{ $root.Values.caCertificates.pem | sha256sum }}
         {{- end }}
         {{- with $root.Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -410,6 +438,9 @@ spec:
             {{- if .keys }}
             - { name: keys, mountPath: /run/secrets/lanterna-rubra, readOnly: true }
             {{- end }}
+            {{- if include "lanterna-rubra.caConfigMap" $root }}
+            - { name: ca-certificates, mountPath: /etc/lanterna-rubra/ca, readOnly: true }
+            {{- end }}
       volumes:
         # The only place the server writes: downloaded repositories, catalog builds, caches.
         - name: home
@@ -425,6 +456,13 @@ spec:
               {{- range .keys }}
               - { key: {{ . }}, path: {{ . }} }
               {{- end }}
+        {{- end }}
+        {{- with include "lanterna-rubra.caConfigMap" $root }}
+        - name: ca-certificates
+          configMap:
+            name: {{ . }}
+            items:
+              - { key: {{ $root.Values.caCertificates.key | quote }}, path: ca.pem }
         {{- end }}
 {{- end }}
 

@@ -1,0 +1,13 @@
+{{- if and .Values.caCertificates.pem (not .Values.caCertificates.existingConfigMap) }}
+# Certificate authorities of the installation's own. Certificates are public: a ConfigMap, not
+# a Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "lanterna-rubra.caConfigMap" . }}
+  labels:
+    {{- include "lanterna-rubra.labels" . | nindent 4 }}
+data:
+  {{ .Values.caCertificates.key }}: |
+    {{- .Values.caCertificates.pem | nindent 4 }}
+{{- end }}

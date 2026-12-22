@@ -64,6 +64,12 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       LR_TRACE_JOB_RATIO: ${LR_TRACE_JOB_RATIO:-}
+      # Certificate authorities of your own, where TLS is inspected on the way out or a
+      # server has a certificate of your own authority; empty trusts the public ones alone
+      # (docs/operations.md).
+      NODE_EXTRA_CA_CERTS: ${LR_CA_CERTIFICATES_PATH:+/etc/lanterna-rubra/ca.pem}
+    volumes:
+      - ${LR_CA_CERTIFICATES_PATH:-/dev/null}:/etc/lanterna-rubra/ca.pem:ro
     secrets:
       - github_private_key
     ports:

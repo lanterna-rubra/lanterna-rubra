@@ -285,6 +285,19 @@ tracing:
   # More to say of every span: deployment.environment=production,team=platform
   resourceAttributes: ""
 
+# -- Certificate authorities of your own, for every role: where TLS is inspected on the way
+# out, or a server — a GitHub Enterprise Server, a package registry — has a certificate of an
+# authority of your own. Nothing set trusts the public authorities alone.
+caCertificates:
+  # The certificates, as PEM text: one block or more. The chart keeps them in a ConfigMap of
+  # its own, and a change to them starts the pods again.
+  pem: ""
+  # Or a ConfigMap of yours that holds them — not both. A process reads the file once, when it
+  # starts: after you change the ConfigMap, start the pods again.
+  existingConfigMap: ""
+  # The key of the ConfigMap the certificates are under.
+  key: ca.pem
+
 # -- For every pod.
 podAnnotations: {}
 podLabels: {}

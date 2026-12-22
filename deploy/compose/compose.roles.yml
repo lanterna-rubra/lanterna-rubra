@@ -14,6 +14,14 @@ x-server: &server
   build:
     context: ../..
   restart: unless-stopped
+  volumes:
+    - ${LR_CA_CERTIFICATES_PATH:-/dev/null}:/etc/lanterna-rubra/ca.pem:ro
+
+# Certificate authorities of your own, for every role that calls out: where TLS is inspected
+# on the way, or a server has a certificate of your own authority. Empty trusts the public
+# ones alone (docs/operations.md).
+x-certificates: &certificates
+  NODE_EXTRA_CA_CERTS: ${LR_CA_CERTIFICATES_PATH:+/etc/lanterna-rubra/ca.pem}
 
 x-database: &database
   LR_DATABASE_URL: postgres://lanterna:${POSTGRES_PASSWORD}@postgres:5432/lanterna
@@ -61,7 +69,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      <<: [*database, *observability]
+      <<: [*database, *observability, *certificates]
       LR_CONTROL_REPO: ${LR_CONTROL_REPO:?Set LR_CONTROL_REPO in .env}
       LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
       LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
@@ -82,7 +90,7 @@ services:
       scheduler:
         condition: service_healthy
     environment:
-      <<: [*database, *observability]
+      <<: [*database, *observability, *certificates]
       LR_BROKER_URL: http://scheduler:8080
       LR_INTERNAL_TOKEN: ${LR_INTERNAL_TOKEN:?Set LR_INTERNAL_TOKEN in .env}
       LR_WORKER_CONCURRENCY: ${LR_WORKER_CONCURRENCY:-4}
@@ -103,7 +111,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      <<: [*database, *observability]
+      <<: [*database, *observability, *certificates]
       LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
       LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
       LR_GITHUB_WRITE_APP_ID: ${LR_GITHUB_WRITE_APP_ID:-}
@@ -125,7 +133,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      <<: [*database, *observability]
+      <<: [*database, *observability, *certificates]
       LR_API_TOKENS: ${LR_API_TOKENS:?Set LR_API_TOKENS in .env}
       LR_PUBLIC_URL: ${LR_PUBLIC_URL:-}
       LR_SIGNIN_GITHUB_CLIENT_ID: ${LR_SIGNIN_GITHUB_CLIENT_ID:-}

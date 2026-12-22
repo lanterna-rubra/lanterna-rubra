@@ -27,12 +27,13 @@ interface Container {
   args?: string[];
   env?: Env[];
   securityContext?: Record<string, unknown>;
-  volumeMounts?: { name: string; mountPath: string }[];
+  volumeMounts?: { name: string; mountPath: string; readOnly?: boolean }[];
 }
 interface Manifest {
   kind: string;
   metadata: { name: string; annotations?: Record<string, string>; labels?: Record<string, string> };
   spec?: any;
+  data?: Record<string, string>;
   stringData?: Record<string, string>;
 }
 
@@ -390,6 +391,87 @@ describe.skipIf(!HELM)("the chart, rendered", () => {
           "ghcr.io/lanterna-rubra/lanterna-rubra@sha256:0000000000000000000000000000000000000000000000000000000000000000",
         );
       }
+    }
+  });
+
+  test("certificate authorities of the installation's own: none unless given; given, a file and its name for every role", () => {
+    const ROLES = ["scheduler", "worker", "remediator", "api"];
+    const PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+    const pod = (manifests: Manifest[], name: string) => named(manifests, "Deployment", `lr-lanterna-rubra-${name}`).spec.template;
+    const given = (manifests: Manifest[], name: string) =>
+      (role(manifests, name).env ?? []).find((one) => one.name === "NODE_EXTRA_CA_CERTS");
+
+    const plain = render("minimal");
+    expect(plain.some((one) => one.kind === "ConfigMap")).toBe(false);
+    for (const name of ROLES) {
+      expect(given(plain, name)).toBeUndefined();
+      expect((pod(plain, name).spec.volumes as { name: string }[]).map((one) => one.name)).not.toContain("ca-certificates");
+    }
+
+    // As text: the chart keeps it, and a change to it starts the pods again.
+    const kept = render("minimal", `caCertificates.pem=${PEM}`);
+    expect(named(kept, "ConfigMap", "lr-lanterna-rubra-ca").data).toEqual({ "ca.pem": `${PEM}\n` });
+    const other = render("minimal", `caCertificates.pem=${PEM.replace("MIIB", "MIIC")}`);
+    for (const name of ROLES) {
+      expect(given(kept, name)?.value).toBe("/etc/lanterna-rubra/ca/ca.pem");
+      expect(role(kept, name).volumeMounts).toContainEqual({
+        name: "ca-certificates",
+        mountPath: "/etc/lanterna-rubra/ca",
+        readOnly: true,
+      });
+      expect(pod(kept, name).spec.volumes).toContainEqual({
+        name: "ca-certificates",
+        configMap: { name: "lr-lanterna-rubra-ca", items: [{ key: "ca.pem", path: "ca.pem" }] },
+      });
+      const sum = pod(kept, name).metadata.annotations["checksum/ca-certificates"];
+      expect(sum).toMatch(/^[0-9a-f]{64}$/);
+      expect(pod(other, name).metadata.annotations["checksum/ca-certificates"]).not.toBe(sum);
+    }
+
+    // As a ConfigMap of the installation's: named, under its own key, and none made.
+    const named_ = render("minimal", "caCertificates.existingConfigMap=corporate-ca", "caCertificates.key=bundle.crt");
+    expect(named_.some((one) => one.kind === "ConfigMap")).toBe(false);
+    for (const name of ROLES) {
+      expect(given(named_, name)?.value).toBe("/etc/lanterna-rubra/ca/ca.pem");
+      expect(pod(named_, name).spec.volumes).toContainEqual({
+        name: "ca-certificates",
+        configMap: { name: "corporate-ca", items: [{ key: "bundle.crt", path: "ca.pem" }] },
+      });
+    }
+
+    const refused = (...set: string[]) =>
+      helm("template", "lr", CHART, "-f", join(CHART, "ci/minimal-values.yaml"), ...set.flatMap((one) => ["--set", one])).err;
+    expect(refused(`caCertificates.pem=${PEM}`, "caCertificates.existingConfigMap=corporate-ca")).toContain(
+      "caCertificates: give pem or existingConfigMap, not both",
+    );
+    expect(refused("caCertificates.pem=not a certificate")).toContain("caCertificates.pem holds no certificate");
+  });
+
+  test.skipIf(!KUBECTL)("the Kubernetes files with the certificates component hand every role the same file", () => {
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), "lr-kustomize-")));
+    try {
+      const kubernetes = relative(directory, join(ROOT, "deploy/kubernetes"));
+      for (const base of ["base", "trial"]) {
+        writeFileSync(
+          join(directory, "kustomization.yaml"),
+          `apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [${kubernetes}/${base}]\ncomponents: [${kubernetes}/components/ca-certificates]\n`,
+        );
+        const result = Bun.spawnSync([KUBECTL as string, "kustomize", directory, "--load-restrictor", "LoadRestrictionsNone"], {
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+        const built = (Bun.YAML.parse(result.stdout.toString()) as (Manifest | null)[]).filter((one): one is Manifest => one !== null);
+        for (const name of ["scheduler", "worker", "remediator", "api"]) {
+          const spec = named(built, "Deployment", name).spec.template.spec;
+          const container = spec.containers[0] as Container;
+          expect(container.env).toContainEqual({ name: "NODE_EXTRA_CA_CERTS", value: "/etc/lanterna-rubra/ca/ca.pem" });
+          expect(container.volumeMounts).toContainEqual({ name: "ca-certificates", mountPath: "/etc/lanterna-rubra/ca", readOnly: true });
+          expect(spec.volumes).toContainEqual({ name: "ca-certificates", configMap: { name: "lanterna-rubra-ca" } });
+        }
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

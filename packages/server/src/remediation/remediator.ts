@@ -53,7 +53,10 @@ export interface RemediatorOptions {
   accessEveryMs?: number;
   /** How often a delivery is tried before it is given up. */
   maxDeliveryAttempts?: number;
-  /** Requests that create content, per connection: the most in a minute and in an hour. */
+  /**
+   * Requests that create content, per connection: the most in a minute and in an hour, where the
+   * control repo does not say (`remediation.requestsPerMinute`, `requestsPerHour`).
+   */
   pace?: { perMinute: number; perHour: number };
   now?: () => Date;
   /** Called after each request of a delivery that changed something. For tests that stop the process there. */
@@ -61,6 +64,23 @@ export interface RemediatorOptions {
 }
 
 /** What one reconciliation found and did. */
+/** What `remediation` of a configuration says of the pace of writing. Either may be absent. */
+export interface WritePaceFields {
+  requestsPerMinute?: number | undefined;
+  requestsPerHour?: number | undefined;
+}
+
+/** GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; these stay under both. */
+export const DEFAULT_WRITE_PACE = { perMinute: 60, perHour: 400 } as const;
+
+/** The pace of writing: what the control repo says, then what the process was started with, then the default. */
+export function writePace(
+  configured: WritePaceFields,
+  fallback: { perMinute: number; perHour: number } = DEFAULT_WRITE_PACE,
+): { perMinute: number; perHour: number } {
+  return { perMinute: configured.requestsPerMinute ?? fallback.perMinute, perHour: configured.requestsPerHour ?? fallback.perHour };
+}
+
 export interface ReconcileResult extends Record<string, unknown> {
   checked: number;
   merged: number;
@@ -313,8 +333,8 @@ export class Remediator {
   }
 
   /** Whether one more delivery fits under the provider's limit on requests that create content. */
-  private roomToWrite(connectionId: string): number {
-    const pace = this.options.pace ?? { perMinute: 60, perHour: 400 };
+  private roomToWrite(connectionId: string, configured: WritePaceFields): number {
+    const pace = writePace(configured, this.options.pace);
     const now = Date.now();
     const times = (this.written.get(connectionId) ?? []).filter((at) => now - at < 3_600_000);
     this.written.set(connectionId, times);
@@ -396,7 +416,7 @@ export class Remediator {
           `The repository has ${open.count} open pull requests of ours already; the limit is ${limit} (remediation.maxOpenPerRepository).`,
         );
     }
-    const wait = this.roomToWrite(connection.id);
+    const wait = this.roomToWrite(connection.id, (newest?.config ?? config).remediation);
     if (wait > 0) return postpone(wait, "Waiting for the provider's limit on requests that create content.");
 
     const recipe = plan.byId.get(attempt.recipe_id);

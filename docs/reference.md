@@ -289,7 +289,9 @@ has changed. `inputs` says what that is:
 
 Always, too: when the recipe or its parameters change, when a recipe it depends on is
 evaluated again with a different result, and when the repository's name, topics, languages or
-attributes change.
+attributes change. A recipe written as code counts as changed after every commit to the
+control repo, whatever the commit changed: the catalog is built again, and a new catalog is
+taken as new code. A recipe written as a document changes when its document does.
 
 A recipe that calls another system declares `external`, the hosts in `network`, and a `ttl`:
 

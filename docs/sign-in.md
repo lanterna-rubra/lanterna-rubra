@@ -47,11 +47,29 @@ repository, and the App's private key stays with the scheduler as before.
   again after it. A member's teams become the groups of their session, as
   `<organization>/<team>`.
 - **The owner of a connected personal account.** A personal account has no members.
-- **The logins named in `LR_SIGNIN_USERS`**, separated by commas — for people outside the
-  organizations, and for the first sign-in of a new installation, before its first run has
-  read any member.
+- **The logins named in the control repo**, under `access.signIn.users` of
+  `lanterna-rubra.yml` — for people outside the organizations.
 
-`LR_SIGNIN_ORG_MEMBERS=false` leaves only the named logins.
+`access.signIn.organizationMembers: false` leaves only the named logins.
+
+```yaml
+access:
+  signIn:
+    organizationMembers: true
+    users: [octocat, mona-lisa]
+```
+
+Who may sign in is decided in the control repo, by whoever may merge into it — protect the
+file with owners, as the policies are. A change applies from the run that reads it, with
+nothing restarted, and that run leaves an entry in the audit log (`access.changed`) with the
+commit and both values. It is decided when a person signs in: taking a login out keeps it from
+signing in again, and does not end a session that is open — that one lasts to its end.
+
+Before an installation's first run nobody can sign in through GitHub: no organization is
+connected yet, and no file was read. An API token opens the first session.
+
+Until 1.0 the variables `LR_SIGNIN_USERS` and `LR_SIGNIN_ORG_MEMBERS` are still read, each
+where the file does not have its field ([Configuration](configuration.md#settings-that-are-now-in-the-control-repo)).
 
 Anyone else who completes GitHub's page is told that their account may not sign in here, and
 the attempt is written to the audit log.
@@ -87,9 +105,11 @@ A session is a row in the database and one cookie in the browser.
   HTTPS and bound to that exact host (`Secure`, `__Host-`).
 - The database holds a hash of the cookie's value. Reading the database, or a backup of it,
   does not let anyone become a signed-in user.
-- A session ends when it has not been used for `LR_SESSION_IDLE_MINUTES` (default: half a
-  day), at the latest `LR_SESSION_MAX_HOURS` after it began (default: a week), and at
-  sign-out.
+- A session ends when it has not been used for `access.session.idleMinutes` (default: 720,
+  half a day), at the latest `access.session.maxHours` after it began (default: 168, a week),
+  and at sign-out. Both are fields of the control repo's `lanterna-rubra.yml`. A changed idle
+  time holds for every session from its next request; a changed longest time, for sessions
+  opened from then on.
 - A session opened with an API token ends when that token is removed from `LR_API_TOKENS` or
   replaced — or, for a managed token, when it is revoked or expires.
 - **A request that changes something** — starting a run, signing out — is accepted from a
@@ -151,7 +171,7 @@ The sign-in page says which of these happened:
 | The sign-in took too long or was started elsewhere | The answer from GitHub did not match a sign-in this browser began within the last ten minutes: the tab was left open, cookies are blocked, or the link was opened in another browser. Start again. |
 | The sign-in was cancelled | The person chose *Cancel* on GitHub's page. |
 | GitHub did not complete the sign-in | GitHub refused the exchange or could not be reached. The server's log has the reason; `incorrect_client_credentials` means the client id or secret is wrong. |
-| This account may not sign in here | The account is neither a member of a connected organization nor named in `LR_SIGNIN_USERS`. |
+| This account may not sign in here | The account is neither a member of a connected organization nor named in `access.signIn.users` of the control repo — or the run that would have read the change has not happened yet. |
 
 If GitHub itself shows *"The redirect_uri is not associated with this application"*, the
 App's callback URL and `LR_PUBLIC_URL` do not agree.

@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Document** | Product specification, architecture and data model |
-| **Describes** | The product as built: version 0.7.0 |
-| **Date** | 2026-12-17 |
+| **Describes** | The product as built: version 0.8.0 |
+| **Date** | 2026-12-22 |
 | **Distribution** | Open source (MIT), self-hosted |
 
 ## About this document
@@ -712,8 +712,9 @@ build with a message that says the control repo left it out.
 is the control repo's own or a package's, and for a package's recipe the package and its
 version. The API, a recipe's page and `lr validate` show it. A recipe's digest
 is computed from what runs, as for any recipe (§6.3), and for a package's recipe from its
-namespace as well: a new version of a package re-evaluates the recipes it changed and no
-others, and a package given another namespace is evaluated anew.
+namespace as well: a new version of a package re-evaluates those of its recipes that are
+documents only where they changed — the ones written as code are evaluated again after any
+commit to the control repo (§6.3) — and a package given another namespace is evaluated anew.
 
 **Installed is not applied.** A package's recipe is evaluated only where a policy names it,
 or where a recipe that is applied depends on it (§7.2). The implicit policy of a control repo
@@ -784,6 +785,7 @@ control-repo/
 | | `apiUrl` | github.com | GitHub: the API of a GitHub Enterprise Server. Refused for Azure DevOps. |
 | | `mode` | `read-only` | `read-write` declares that the engine may open pull requests here. |
 | | `allowWorkflows` | `false` | GitHub: whether a fix may change files under `.github/workflows/`. Refused for Azure DevOps, where no file needs a permission of its own. |
+| | `pacePerMinute` | `700` on GitHub, `600` at Azure DevOps | The pace at which downloads of the connection's repositories are handed out, in the unit its provider counts in: rate-limit points on GitHub, requests at Azure DevOps. `0` turns pacing off (§6.8). |
 | `schedule` | `cron` | `0 1 * * *` | Five fields — minute, hour, day of month, month, day of week — with names allowed for months and weekdays, or a nickname such as `@daily`. A value out of range is refused when the configuration is read. |
 | | `timezone` | `UTC` | An IANA time zone. Also the zone in which a day is a day. |
 | | `fullRunEveryDays` | `7` | A scheduled run re-evaluates everything when the last full run is this old. `0` turns it off. |
@@ -810,6 +812,11 @@ control-repo/
 | | `titlePrefix` | `[lanterna-rubra]` | What the title of every pull request begins with. |
 | | `exemptionHelp` | empty | The installation's own words, in every pull request, on how to ask for an exemption. |
 | | `labels` | `true` | Label pull requests, with labels the repository already has. |
+| | `requestsPerMinute`, `requestsPerHour` | `60`, `400` | The most requests that create content on one connection (§8.12). |
+| `access.signIn` | `organizationMembers` | `true` | Whether the members of every connected organization may sign in (§10.1). |
+| | `users` | none | Logins that may sign in, members or not. |
+| `access.session` | `idleMinutes`, `maxHours` | `720`, `168` | How long a session lasts without a request, and at most (§10.2). The first cannot be longer than the second. |
+| `access` | `badges` | `false` | Whether score badges are served (§9.4). |
 | `circuitBreaker` | `errorRatio`, `minSample` | `0.2`, `20` | When a recipe is suspended for the rest of a run (§6.7). |
 | `scoring` | `weights` | critical 10, high 5, medium 2, low 1 | Weight by severity. |
 | | `grades` | A 90, B 75, C 60, D 40 | The lowest score of each grade. |
@@ -820,6 +827,21 @@ control-repo/
 `scoring`, `exemptions` and `rollups` are read by `lr` as well, so that a score computed on a
 laptop is the score the server stores. A change to `schedule` applies from the run after the
 one that picks it up.
+
+What an organization decides about its installation is in this file; the environment of a
+process (§5.3) holds its secrets, what it needs before it can read the file, and what is a
+fact of one process. A change to a pace or to `access` applies from the run that reads it,
+with no process started again:
+
+- **`access`** is what the file said at the last run that read the control repo — the run of a
+  preview never counts, and a file that could not be read changes nothing. The API asks for it
+  at most every five seconds. Who may sign in holds from the next sign-in; the idle time of a
+  session, from its next request; the longest a session lasts, for sessions opened from then
+  on; badges, from the next request for one. Before an installation's first run the defaults
+  hold.
+- **A connection's pace** is stored with the connection at the catalog stage of a run, and
+  holds for the downloads handed out after it.
+- **The pace of writing** is read at every round of delivering.
 
 ### 5.3 The environment of a process
 
@@ -840,21 +862,15 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 | `LR_AZURE_DEVOPS_TENANT_ID`, `LR_AZURE_DEVOPS_CLIENT_ID`, and `LR_AZURE_DEVOPS_CLIENT_SECRET` *(secret)* or `LR_AZURE_DEVOPS_CERTIFICATE_FILE` *(secret)* | `all`, `scheduler`, `remediator` | In place of `LR_AZURE_DEVOPS_TOKEN`: a service principal of Microsoft Entra ID, with a client secret or a certificate. |
 | The same four after `LR_AZURE_DEVOPS_WRITE_` | `all`, `remediator` | In place of `LR_AZURE_DEVOPS_WRITE_TOKEN`: the principal that writes. |
 | `LR_AZURE_DEVOPS_LOGIN_URL` | `all`, `scheduler`, `remediator` | Where Microsoft Entra ID is, when not `https://login.microsoftonline.com`. |
-| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | The pace of fetching at Azure DevOps, in requests. Default `600`; `0` turns pacing off. |
 | `LR_API_TOKENS` *(secret)* | `all`, `api` | **Required.** `name:token` pairs; each token at least 16 characters. |
 | `LR_PUBLIC_URL` | `all`, `api` | The address people reach the server at. Required for sign-in through GitHub. |
 | `LR_SIGNIN_GITHUB_CLIENT_ID`, `LR_SIGNIN_GITHUB_CLIENT_SECRET` *(secret)* | `all`, `api` | Switch sign-in through GitHub on. |
-| `LR_SIGNIN_USERS`, `LR_SIGNIN_ORG_MEMBERS` | `all`, `api` | Who may sign in (§10.1). |
-| `LR_SESSION_IDLE_MINUTES`, `LR_SESSION_MAX_HOURS` | `all`, `api` | `720`, `168`. |
-| `LR_BADGES` | `all`, `api` | `true` serves score badges. Default `false`. |
 | `LR_INTERNAL_TOKEN` *(secret)* | `scheduler`, `worker` | **Required** for these roles: the secret a worker presents to the token broker. |
 | `LR_BROKER_URL` | `worker` | **Required**: where a scheduler listens. |
 | `LR_SECRET_<NAME>` *(secret)* | `all`, `worker` | The secret `<NAME>`, for the recipes that declare it (§4.8). Any number. Refused by the other roles. |
 | `LR_HOST`, `LR_PORT` | any | `0.0.0.0`, `8080`. |
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by the process. Default `4`. |
 | `LR_WORKER_STOP_SECONDS` | `all`, `worker` | How long a worker that is asked to stop goes on with what it holds before it gives the rest back (§13.2). Default `90`. |
-| `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace of fetching, per connection. Default `700`; `0` turns pacing off. |
-| `LR_WRITE_REQUESTS_PER_MINUTE`, `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The pace of requests that create content, per connection. Defaults `60`, `400`. |
 | `LR_ISOLATION` | `all`, `worker` | `process` (default) or `sandbox` (§12.3). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn`, `error`. |
@@ -865,6 +881,14 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 
 - A process checks all of its settings at start-up; when any is wrong it lists every problem
   and exits with code 2.
+- Nine settings of the file were variables before, and each variable is still read: it holds
+  where the file does not have its field, field by field, and a process that is given one
+  warns at start, once for each, with the field and with whether the variable still decides
+  anything. They are `LR_PROVIDER_POINTS_PER_MINUTE` and `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE`
+  (`pacePerMinute` of a connection at that provider), `LR_WRITE_REQUESTS_PER_MINUTE` and
+  `LR_WRITE_REQUESTS_PER_HOUR` (`remediation.requestsPerMinute`, `requestsPerHour`),
+  `LR_SIGNIN_USERS` and `LR_SIGNIN_ORG_MEMBERS` (`access.signIn`), `LR_SESSION_IDLE_MINUTES` and
+  `LR_SESSION_MAX_HOURS` (`access.session`), and `LR_BADGES` (`access.badges`).
 - A `worker` or `api` process that is given provider credentials refuses to start. The
   credentials for writing are accepted by the `remediator` (and `all`) alone: any other role
   that is given the Azure DevOps token that writes refuses to start.
@@ -969,7 +993,9 @@ A recipe declares what its result depends on. The engine tracks a version of eac
 The **fingerprint** of a (repository, recipe) pair is a hash of:
 
 - the recipe's digest — the code or document that runs, which includes the version of the
-  engine;
+  engine. For a recipe written as code that is its bundle as the catalog built it, and the
+  catalog is built again for every commit of the control repo: such a recipe has a new digest
+  with every catalog. A recipe that is a document has a new one when the document changed;
 - the parameters the policies resolve for the recipe on this repository;
 - the versions of the inputs the recipe declares, and only those;
 - what recipes see of the repository itself: name, visibility, topics, languages, attributes;
@@ -983,9 +1009,13 @@ A result is evaluated again exactly when its fingerprint changed, or its last st
   declare `settings`.
 - A repository whose stale recipes read no files is evaluated without being downloaded.
 - A change to a recipe re-evaluates that recipe and its dependents, everywhere it applies.
+- **A commit to the control repo, whatever it changes, re-evaluates every recipe written as
+  code**, and its dependents, everywhere they apply: a new catalog is taken as new code. A run
+  that finds the control repo at the commit the run before it read builds nothing, and
+  evaluates nothing for it.
 - After an upgrade of the engine every result is evaluated again by the next run.
-- A change of enforcement, weight, priority, selector, exemption or scoring evaluates nothing
-  (§7.7).
+- A change of enforcement, weight, priority, selector, exemption or scoring adds nothing to
+  that: no recipe that is a document is evaluated for it (§7.7).
 
 ### 6.4 Full runs and cache inconsistencies
 
@@ -1080,15 +1110,15 @@ The server respects the provider's limits without being told.
   window starts afresh, then continues.
 - **The pace per minute.** GitHub allows 900 points a minute, where a read costs 1 and a write
   5. Evaluating a repository costs 6: creating its token and downloading its files. The
-  scheduler hands out tokens at `LR_PROVIDER_POINTS_PER_MINUTE` (default 700) per connection —
-  116 repositories a minute. For a GitHub organization of any size this, not the engine, bounds
+  scheduler hands out tokens at the connection's `pacePerMinute` (700 when it is not written)
+  — 116 repositories a minute. For a GitHub organization of any size this, not the engine, bounds
   a large run (§14.2).
 - **Inventory** is read in pages of 50 repositories through GraphQL.
 - **Writes** are paced apart from reads (§8.12).
 
 At Azure DevOps the limit is counted in units the service does not show until a caller comes
 near it. The pace there is in requests: fetching a repository takes three, and the scheduler
-hands out downloads at `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` (default 600) per connection — 200
+hands out downloads at the connection's `pacePerMinute` (600 when it is not written) — 200
 repositories a minute. Whatever is set, what the service says is kept: a delay it asks for is
 waited out, and when it says nothing remains the connection pauses until it says otherwise.
 The inventory there is one request for the list, one for the project's policies and one for
@@ -1266,7 +1296,8 @@ score = 100 × Σ weight(passed) ÷ Σ weight(passed + failed)
 
 | Change in the control repo | What the next run does |
 |---|---|
-| Enforcement, weight, priority or selector of a policy; an exemption added, extended or removed; anything in `scoring` | Evaluates nothing. Effective statuses, findings and scores are derived again from the stored results. |
+| Any commit — a policy, an exemption, `lanterna-rubra.yml`, a file nothing reads | Builds the catalog again, and evaluates every recipe written as code, and its dependents, everywhere they apply (§6.3). What the rows below say comes on top of it, and is all that a recipe that is a document costs. |
+| Enforcement, weight, priority or selector of a policy; an exemption added, extended or removed; anything in `scoring` | Evaluates nothing more. Effective statuses, findings and scores are derived again from the stored results. |
 | Parameters of a recipe in a policy | Evaluates that recipe again, on the repositories whose resolved parameters changed. |
 | A policy starts applying a recipe to repositories it was not evaluated on | Evaluates it there. |
 | A recipe stops applying to a repository | Removes its result there; the history keeps a transition to `retired`. |
@@ -1528,8 +1559,8 @@ no request that changes anything is made.
 - **Executable files.** A fix that adds an executable file is refused at Azure DevOps, with
   that reason (§3.6).
 - **The pace.** Requests that create content are paced per connection, apart from the pace of
-  reading: 60 a minute and 400 an hour by default, in a sliding window — under the 80 and 500
-  the provider documents. What does not fit waits, and its fix says what for.
+  reading: `remediation.requestsPerMinute` and `requestsPerHour`, 60 and 400 by default, in a
+  sliding window — under the 80 and 500 the provider documents. What does not fit waits, and its fix says what for.
 - **Who can write.** Only the remediator. On GitHub it mints, for each delivery, a token for
   that one repository with write access to contents and pull requests and nothing else, uses
   it and drops it; at Azure DevOps it writes with the token it was given, which no other role
@@ -1756,7 +1787,7 @@ added.
 
 ### 9.4 The score badge
 
-Where `LR_BADGES=true`, every repository has a badge: a picture of its grade and score for a
+Where the control repo says `access.badges: true`, every repository has a badge: a picture of its grade and score for a
 README. A README is fetched by the provider's image proxy, which cannot sign in — so a badge is
 served to anyone who has its address, and the address contains a key that cannot be guessed,
 one per repository. The picture names neither the repository nor anything a recipe said. With
@@ -1839,10 +1870,12 @@ are configured. Who may sign in:
 - the members of every connected organization, as the nightly inventory read them; a member's
   teams become the groups of their session, as `<organization>/<team>`;
 - the owner of a connected personal account;
-- the logins named in `LR_SIGNIN_USERS`.
+- the logins named in `access.signIn.users` of the control repo.
 
-`LR_SIGNIN_ORG_MEMBERS=false` leaves only the named logins. Anyone else is refused, and the
-attempt is audited. A person is identified by the provider's numeric id of their account, so a
+`access.signIn.organizationMembers: false` leaves only the named logins. Anyone else is
+refused, and the attempt is audited. Both are what the file said at the last run that read it
+(§5.2), asked at each sign-in: whoever may merge into the control repo decides who signs in.
+A login that is taken out cannot sign in again; a session it has open lasts to its end. A person is identified by the provider's numeric id of their account, so a
 renamed account is the same person.
 
 ```mermaid
@@ -1878,8 +1911,10 @@ A session is a row in the database and one cookie in the browser.
   bound to that exact host.
 - The database holds a hash of the cookie's value. Reading the database, or a backup, does not
   let anyone become a signed-in user.
-- A session ends when it has not been used for `LR_SESSION_IDLE_MINUTES`, at the latest
-  `LR_SESSION_MAX_HOURS` after it began, and at sign-out.
+- A session ends when it has not been used for `access.session.idleMinutes`, at the latest
+  `access.session.maxHours` after it began, and at sign-out. A changed idle time holds for
+  every session from its next request; a changed longest time, for sessions opened from then
+  on.
 - A session opened with an API token ends when that token is removed, replaced, revoked or
   expired.
 - **A request that changes something** is accepted from a session only when the browser says
@@ -1931,7 +1966,10 @@ Written for every action and every change that matters, with who did it:
 - remediation paused and resumed, a recipe's auto mode suspended and resumed, a cool-down
   overridden, campaigns begun, paused, resumed, cancelled and completed;
 - changes of policies, exemptions and scoring, attributed to the commit of the control repo
-  that made them.
+  that made them;
+- a change of `access` — who may sign in, how long a session lasts, whether badges are
+  served — written by the run that read it as `access.changed`, with the commit and with what
+  the section said before and after.
 
 ---
 
@@ -2747,7 +2785,7 @@ this version, not a defect.
 | D9 | Recipes are treated as the organization's own reviewed code: a separate process is the default, and the operating system's sandbox is a hardening an installation asks for — never a silent fallback. | Organizations run their recipes as they run their CI. A sandbox that every containerized installation must first make room for costs more than it protects by default; where it is asked for, a boundary that is quietly absent is worse than none. |
 | D10 | Content is fetched as an archive of one commit, not cloned. | One request, no Git history, no credentials on disk; nothing to configure about depth. |
 | D11 | A job re-evaluates the dependency closure of its stale recipes instead of storing what a dependency handed over. | Dependency data is never stored, and a dependency's cached result is checked for free. |
-| D12 | Policies, exemptions, findings and scores are derived from stored results in a stage of their own. | Changing what counts costs seconds and evaluates nothing. The rules exist once, in the code `lr` shares. |
+| D12 | Policies, exemptions, findings and scores are derived from stored results in a stage of their own. | Changing what counts is derived in seconds from what is stored, and is no reason of its own to evaluate. The rules exist once, in the code `lr` shares. |
 | D13 | Trends are read from daily snapshots. | A trend cannot change after the fact, and reading one does not depend on how many results there are. |
 | D14 | Fixes are pull requests, verified before delivery, one per recipe and repository. | People decide; a fix that does not fix is never shown to them; the unit of review is one standard. |
 | D15 | Writing needs the provider's grant, the installation's declaration and a role of its own. | No single mistake makes an installation write. |

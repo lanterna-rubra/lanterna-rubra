@@ -2,7 +2,7 @@
 
 How to move an installation to a new version, what the move from a version without
 policies and scores — 0.1 — to one with them does to what is already stored, and what
-[the move to 0.3](#to-03) changes.
+[the move to 0.3](#to-03) and the ones after it change.
 
 ## The steps
 
@@ -169,6 +169,76 @@ Nothing else needs doing. Also new, for whoever wants them:
   manifests ([Kubernetes](operations.md#kubernetes)).
 - **`lr preview`** asks the server what a change to the control repo would do, before it is
   merged ([Reference](reference.md)).
+
+## To 0.8
+
+`migrate` adds one column and changes nothing that is stored. One thing needs doing, and it is
+in the control repo: **the packages of the community library are needed at 0.3.1**, the first
+of them that names 0.8. A package of 0.3.0 says it was written for versions before 0.8, and a
+catalog that holds one is refused: the run ends in its first stage with the message
+`lr validate` gives, and the results of the previous run stay in place.
+
+A control repo that names `^0.3.0` already allows 0.3.1; what holds it at 0.3.0 is the
+lockfile. Update it, and commit it:
+
+```console
+$ bun update @lanterna-rubra/recipes-contents @lanterna-rubra/recipes-docs @lanterna-rubra/recipes-ownership @lanterna-rubra/recipes-settings
+```
+
+Nothing changes in 0.3.1 but the versions it names, and it works with 0.5 to 0.7 as well: the
+control repo can be changed before the installation is upgraded. A package of recipes of your
+own needs the same only if the range of `@lanterna-rubra/sdk` it names stops before 0.8.
+
+Beyond that, an installation that is started as it was behaves as it did.
+
+**Nine settings have moved from the environment into the control repo.** What an organization
+decides — who may sign in, how long a session lasts, whether badges are served, and the paces
+of reading and of writing — is now written in `lanterna-rubra.yml`, reviewed as the rest of
+the control repo is, and applied by the run that reads it with no process started again.
+
+| Variable | Field of `lanterna-rubra.yml` |
+|---|---|
+| `LR_SIGNIN_USERS` | `access.signIn.users` |
+| `LR_SIGNIN_ORG_MEMBERS` | `access.signIn.organizationMembers` |
+| `LR_SESSION_IDLE_MINUTES` | `access.session.idleMinutes` |
+| `LR_SESSION_MAX_HOURS` | `access.session.maxHours` |
+| `LR_BADGES` | `access.badges` |
+| `LR_PROVIDER_POINTS_PER_MINUTE` | `pacePerMinute` of each connection at GitHub |
+| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `pacePerMinute` of each connection at Azure DevOps |
+| `LR_WRITE_REQUESTS_PER_MINUTE` | `remediation.requestsPerMinute` |
+| `LR_WRITE_REQUESTS_PER_HOUR` | `remediation.requestsPerHour` |
+
+Each variable is still read in 0.8: it holds where the file does not have its field, field by
+field. A process that is given one says so when it starts — which field it became, and
+whether the variable still decides anything. **From 1.0 the variables are not read, and a
+process that is given one does not start.** So move them now, in this order:
+
+1. **Upgrade every process to 0.8 first.** An earlier version refuses a file with a field it
+   does not know, and its run ends in the first stage.
+2. **Write the fields in the control repo**, with the values the variables have, and merge.
+   `lr validate` checks the file as the server will.
+3. **Wait for a run** — the next night's, or one asked for. From it the file decides, and a
+   variable that says something else is no longer listened to.
+4. **Take the variables out** of the environment, the values file or the ConfigMap, and start
+   the processes again. The warnings at start are gone.
+
+Four things to know:
+
+- **Who may merge into the control repo now decides who signs in.** Protect
+  `lanterna-rubra.yml` with owners, as the policies are. A run that reads a changed `access`
+  leaves an entry in the audit log, `access.changed`, with the commit and both values.
+- **`LR_SIGNIN_USERS` was also how the first person signed in to a new installation**, before
+  any run had read a member. The file is read by the first run, so before it nobody signs in
+  through GitHub: an API token opens the first session.
+- **A setting changed in the control repo is a commit to it**, and after any commit the next
+  run evaluates every recipe written as code again
+  ([what a change costs](policies.md#what-a-change-costs)). That was so before; there are
+  now more reasons to commit. A change that should not wait for the night needs a run asked
+  for, and that run is a longer one.
+- **The chart no longer gives the API `LR_SIGNIN_ORG_MEMBERS` and `LR_BADGES` by itself.**
+  Their values were `true` and `false`, the server's own defaults, and are now empty: an
+  installation that never set them sees no difference, and one that set them still has them
+  passed on. The same holds for `LR_BADGES` in the Compose and Kubernetes files.
 
 ## To 0.7
 

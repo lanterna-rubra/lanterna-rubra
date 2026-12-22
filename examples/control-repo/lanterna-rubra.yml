@@ -14,3 +14,15 @@ kind: Config
 catalog:
   packages:
     - "@lanterna-rubra/recipes-ownership"
+
+# Who reaches the installation once the server is in use, and for how long. What an
+# organization decides is written here and reviewed here; the environment of the server holds
+# its secrets. The values shown are the defaults.
+access:
+  signIn:
+    organizationMembers: true      # members of every connected organization may sign in
+    users: []                      # logins that may sign in, members or not
+  session:
+    idleMinutes: 720               # how long a session lasts without a request
+    maxHours: 168                  # how long it lasts at most
+  badges: false                    # serve a score badge for every repository without sign-in

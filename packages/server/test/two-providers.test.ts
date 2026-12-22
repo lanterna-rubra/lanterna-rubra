@@ -14,7 +14,7 @@ import { hasOpenRun } from "@lanterna-rubra/store";
 
 import { readFooter } from "../src/remediation/fixes.ts";
 import { issueToken, Pacer } from "../src/run/broker.ts";
-import { type TestInstallation, testInstallation, writeControlRepo } from "../src/testing.ts";
+import { type TestInstallation, testInstallation, updateControlRepo, writeControlRepo } from "../src/testing.ts";
 import { azureDevOpsCredential, azureDevOpsKit, githubKit, kitsByProvider, rateLimitReporter } from "../src/wiring.ts";
 import { createApp } from "./app.ts";
 import { appKeys, until } from "./support.ts";
@@ -53,6 +53,8 @@ async function both(
     workers?: number;
     pacer?: Pacer;
     requestsPerMinute?: number;
+    /** The control repo's file, in place of the one above. */
+    config?: string;
     /** What the scheduler and the remediator ask Azure DevOps with, in place of the two tokens. */
     credentials?(azure: FakeAzureDevOps): { read: AzureDevOpsCredential; write: AzureDevOpsCredential };
   } = {},
@@ -84,7 +86,7 @@ async function both(
   cleanup.push(() => azure.stop());
 
   const control = await writeControlRepo({
-    "lanterna-rubra.yml": CONFIG,
+    "lanterna-rubra.yml": options.config ?? CONFIG,
     "recipes/has-license.yml": license(),
     "templates/license.hbs": "Copyright (c) the owners of {{repo.name}}\n",
   });
@@ -161,7 +163,7 @@ async function both(
     return (await api(`/fixes/${asked.body.id}`)).body;
   };
   const connections = async () => (await api("/remediation")).body.connections as Json[];
-  return { github, azure, installation, api, night, propose, fix, idOf, connections };
+  return { github, azure, installation, api, night, propose, fix, idOf, connections, control };
 }
 
 describe("an installation with a connection at each provider", () => {
@@ -425,5 +427,44 @@ describe("an installation with a connection at each provider", () => {
     // GitHub: its points against the installation's budget, of which nothing was taken by the other.
     expect(new Set(of("gh").map((item) => `${item.points}/${item.perMinute}`))).toEqual(new Set(["6/undefined"]));
     expect(of("gh").some((item) => item.early)).toBe(false);
+  }, 180_000);
+
+  test("a connection's own pace, written in the control repo, comes before its provider's, and follows the file from run to run", async () => {
+    let now = 1_000_000;
+    let asked: Array<{ connection: string; points: number; perMinute: number | undefined; early: boolean }> = [];
+    class Watched extends Pacer {
+      override take(connection: string, points: number, perMinute?: number): Date | undefined {
+        const wait = super.take(connection, points, perMinute);
+        asked.push({ connection, points, perMinute, early: wait !== undefined });
+        // As above: the clock stands still, and a minute passes when somebody was told to wait.
+        if (wait !== undefined) now += 60_000;
+        return wait;
+      }
+    }
+    const paces = (item: string) =>
+      new Set(asked.filter((entry) => entry.connection === item).map((entry) => `${entry.points}/${entry.perMinute}`));
+    const paced = CONFIG.replace("    organization: acme\n", "    organization: acme\n    pacePerMinute: 12\n").replace(
+      "    project: Payments Platform\n",
+      "    project: Payments Platform\n    pacePerMinute: 0\n",
+    );
+    expect(paced).not.toBe(CONFIG);
+    // The process was started with six requests a minute for Azure DevOps; the file says none there, and twelve points at GitHub.
+    const w = await both({ pacer: new Watched(700, () => now), requestsPerMinute: 6, config: paced });
+    const run = await w.night("full");
+    expect(run.health.repositories).toMatchObject({ planned: 6, evaluated: 6, failed: 0 });
+    // GitHub: six points for a repository against twelve a minute, so one waits for another.
+    expect(paces("gh")).toEqual(new Set(["6/12"]));
+    expect(asked.some((entry) => entry.connection === "gh" && entry.early)).toBe(true);
+    // Azure DevOps: no pacing at all, whatever the process was given.
+    expect(paces("ado")).toEqual(new Set(["3/0"]));
+    expect(asked.some((entry) => entry.connection === "ado" && entry.early)).toBe(false);
+
+    // The fields are taken out: from the run that picks the file up, each provider's own number again. Nothing was restarted.
+    await updateControlRepo(w.control, { "lanterna-rubra.yml": CONFIG });
+    asked = [];
+    const next = await w.night("full");
+    expect(next.health.repositories).toMatchObject({ planned: 6, evaluated: 6, failed: 0 });
+    expect(paces("gh")).toEqual(new Set(["6/undefined"]));
+    expect(paces("ado")).toEqual(new Set(["3/6"]));
   }, 180_000);
 });

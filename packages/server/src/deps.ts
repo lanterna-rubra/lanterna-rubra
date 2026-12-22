@@ -57,7 +57,7 @@ export interface ProviderKit {
   contentRequests?(connection: ConnectionRef): Record<string, number>;
   /**
    * How many of those points a minute may see for the connection, where the provider's own
-   * number is not the installation's `LR_PROVIDER_POINTS_PER_MINUTE`. 0: no pacing.
+   * number is not the installation's own. A connection's `pacePerMinute` comes before either. 0: no pacing.
    */
   contentBudget?(connection: ConnectionRef): number | undefined;
   /** What is true of the connection's provider whatever credentials this process holds. */

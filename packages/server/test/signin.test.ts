@@ -233,9 +233,9 @@ describe("signing in", () => {
     expect(await outcome({ id: 1002, login: "bob" }, { organizationMembers: false, users: ["bob"] })).toBe("/ 200");
 
     expect((await auditLog()).filter((line) => line.includes("refused"))).toEqual([
-      'dave (github:1004) signin.refused {"provider":"github","reason":"not a member, and not named in LR_SIGNIN_USERS"}',
-      'mallory (github:1005) signin.refused {"provider":"github","reason":"not a member, and not named in LR_SIGNIN_USERS"}',
-      'bob (github:1002) signin.refused {"provider":"github","reason":"not a member, and not named in LR_SIGNIN_USERS"}',
+      'dave (github:1004) signin.refused {"provider":"github","reason":"not a member, and not named in access.signIn.users"}',
+      'mallory (github:1005) signin.refused {"provider":"github","reason":"not a member, and not named in access.signIn.users"}',
+      'bob (github:1002) signin.refused {"provider":"github","reason":"not a member, and not named in access.signIn.users"}',
     ]);
     // Whoever was refused left no token behind at GitHub either.
     expect(fake.userTokens.size).toBe(0);

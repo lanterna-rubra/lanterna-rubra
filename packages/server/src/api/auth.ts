@@ -23,6 +23,7 @@ import {
 import { z } from "zod";
 
 import type { Logger } from "../log.ts";
+import type { Access } from "./access.ts";
 import type { ApiToken } from "./app.ts";
 import { cookieOf, empty, json, queryOf, redirect, type Register, type Req } from "./http.ts";
 import { actorOf, ApiError } from "./route.ts";
@@ -41,6 +42,11 @@ export interface SignInSettings {
   idleMs?: number;
   /** How long a session lasts at most. */
   maxMs?: number;
+  /**
+   * What decides the four above at each request, in place of them: the newest configuration of
+   * the control repo (`followAccess`). Without it they are what they were given as, for good.
+   */
+  access?: () => Promise<Pick<Access, "users" | "organizationMembers" | "idleMs" | "maxMs">>;
   now?: () => Date;
 }
 
@@ -150,9 +156,14 @@ export function registerAuth(
   const signedIn = (outcome: Parameters<NonNullable<typeof options.onSignIn>>[0]) => options.onSignIn?.(outcome);
   const settings = options.signIn ?? {};
   const providers = new Map((settings.providers ?? []).map((provider) => [provider.id, provider]));
-  const allowed = new Set((settings.users ?? []).map((login) => login.toLowerCase()));
-  const idleMs = settings.idleMs ?? DEFAULT_IDLE_MS;
-  const maxMs = settings.maxMs ?? DEFAULT_MAX_MS;
+  const fixed = {
+    users: settings.users ?? [],
+    organizationMembers: settings.organizationMembers ?? true,
+    idleMs: settings.idleMs ?? DEFAULT_IDLE_MS,
+    maxMs: settings.maxMs ?? DEFAULT_MAX_MS,
+  };
+  // Asked at every sign-in and every request with a session: who may come in, and for how long, follows the control repo.
+  const access = settings.access ?? (() => Promise.resolve(fixed));
   const now = settings.now ?? (() => new Date());
   const publicOrigin = settings.publicUrl === undefined ? undefined : new URL(settings.publicUrl).origin;
   // Over HTTPS the cookies are bound to this host and never sent in the clear.
@@ -199,7 +210,7 @@ export function registerAuth(
   const session = async (request: Req): Promise<Session | undefined> => {
     const value = cookieOf(request, SESSION);
     if (value === undefined) return undefined;
-    const row = await findSession(db, hashSecret(value), now(), idleMs);
+    const row = await findSession(db, hashSecret(value), now(), (await access()).idleMs);
     if (!row) return undefined;
     if (row.provider === "token") {
       // The token it was opened with must still be configured, under the same name — or, for
@@ -219,6 +230,8 @@ export function registerAuth(
   const open = async (request: Req, values: Omit<Parameters<typeof createSession>[1], "idHash" | "at" | "expiresAt">) => {
     const at = now();
     const value = randomBytes(32).toString("base64url");
+    // The longest a session lasts is decided when it is opened, and stays with it.
+    const { idleMs, maxMs } = await access();
     await deleteExpiredSessions(db, at, idleMs);
     await createSession(db, { ...values, idHash: hashSecret(value), at, expiresAt: new Date(at.getTime() + maxMs) });
     request.cookies.set(SESSION, value, { ...cookie, maxAge: Math.floor(maxMs / 1000) });
@@ -305,14 +318,15 @@ export function registerAuth(
       return back("provider");
     }
     const membership = await membershipOf(db, identity.provider, identity.login);
-    const named = allowed.has(identity.login.toLowerCase());
+    const admitted = await access();
+    const named = admitted.users.some((login) => login.toLowerCase() === identity.login.toLowerCase());
     const subjectId = `${identity.provider}:${identity.id}`;
     const actor = actorOf({ id: subjectId, kind: "user", login: identity.login });
-    if (!named && !((settings.organizationMembers ?? true) && membership.member)) {
+    if (!named && !(admitted.organizationMembers && membership.member)) {
       await audit(db, {
         actor,
         action: "signin.refused",
-        detail: { provider: identity.provider, reason: "not a member, and not named in LR_SIGNIN_USERS" },
+        detail: { provider: identity.provider, reason: "not a member, and not named in access.signIn.users" },
       });
       signedIn("refused");
       return back("not_allowed");
@@ -394,6 +408,7 @@ export function registerAuth(
       if (await policy.can(subject, permission, { type: "installation" })) permissions.push(permission);
     }
     const row = current?.row;
+    const { idleMs } = await access();
     return json({
       subject: {
         kind: subject.kind === "user" ? "user" : "token",

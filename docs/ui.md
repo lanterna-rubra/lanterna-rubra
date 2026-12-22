@@ -117,15 +117,16 @@ A README can show its repository's grade:
 
 ![standards: B · 84](assets/badge-example.svg)
 
-Badges are off until the installation sets `LR_BADGES=true`. Then the page of every repository
-has a **Badge** section with the picture and the line of Markdown to paste into the README.
+Badges are off until the control repo's `lanterna-rubra.yml` says `access.badges: true` and a
+run has read it. Then the page of every repository has a **Badge** section with the picture
+and the line of Markdown to paste into the README.
 
 A README is fetched by the provider's image proxy, which cannot sign in — so a badge is
 served to anyone who has its address, and the address contains a key that cannot be guessed,
 one per repository. Whoever can read the README can therefore read the grade and the score,
 and nothing else: the picture names neither the repository nor anything a recipe said. Put the
-line in a README only where its readers may know the grade. With `LR_BADGES` off again, every
-badge address answers "not found".
+line in a README only where its readers may know the grade. With `access.badges` off again,
+every badge address answers "not found" — from the run that reads it, with nothing restarted.
 
 The picture is cached for five minutes by whoever fetches it; a provider's proxy may keep it
 longer.

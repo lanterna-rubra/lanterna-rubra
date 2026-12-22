@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { changeSetDiff, changeSetHash, describeChanges } from "@lanterna-rubra/core";
 
 import { commitHash, readFooter } from "../src/remediation/fixes.ts";
+import { writePace } from "../src/remediation/remediator.ts";
 import { type TestInstallation, updateControlRepo } from "../src/testing.ts";
 import { SANDBOX_AVAILABLE, until } from "./support.ts";
 import { cleanup, code, config, described, type Json, license, LR, ready, world } from "./world.ts";
@@ -786,6 +787,38 @@ describe("DLV7: the pace of requests that create content", () => {
     expect(w.writes()).toEqual({ tree: 2, commit: 2, ref: 2, pull: 2 });
     void driving;
   }, 120_000);
+
+  test("the control repo's pace holds, whatever the process was started with", async () => {
+    const w = await ready({
+      config: config({ mode: "read-write", remediation: "  requestsPerMinute: 12\n" }),
+      repositories: ["r1", "r2", "r3"].map((name) => ({ name, files: { "README.md": "# r\n" } })),
+      // What a variable of the environment gave: room for everything.
+      remediator: { pace: { perMinute: 1000, perHour: 1000 } },
+    });
+    for (const name of ["r1", "r2", "r3"]) expect((await w.propose(name, "has-license")).status).toBe(202);
+    const driving = w.settle().catch(() => {});
+    const fixes = await until(async () => {
+      const items = (await w.api("/fixes?limit=50")).body.items as Json[];
+      return items.filter((fix) => fix.state === "open").length === 2 && items.some((fix) => fix.state === "delivering" && fix.reason)
+        ? items
+        : undefined;
+    });
+    expect(fixes.find((fix: Json) => fix.state === "delivering").reason).toBe(
+      "Waiting for the provider's limit on requests that create content.",
+    );
+    expect(w.writes()).toEqual({ tree: 2, commit: 2, ref: 2, pull: 2 });
+    void driving;
+  }, 120_000);
+
+  test("field by field: what the file has, then what the process was started with, then the default", () => {
+    expect(writePace({})).toEqual({ perMinute: 60, perHour: 400 });
+    expect(writePace({}, { perMinute: 30, perHour: 100 })).toEqual({ perMinute: 30, perHour: 100 });
+    expect(writePace({ requestsPerHour: 50 }, { perMinute: 30, perHour: 100 })).toEqual({ perMinute: 30, perHour: 50 });
+    expect(writePace({ requestsPerMinute: 10, requestsPerHour: 50 }, { perMinute: 30, perHour: 100 })).toEqual({
+      perMinute: 10,
+      perHour: 50,
+    });
+  });
 });
 
 describe("W9: a fix is confined as a check is", () => {

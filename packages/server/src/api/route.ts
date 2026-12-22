@@ -22,8 +22,8 @@ export interface HandlerContext<P, Q, B> {
   subject: Subject;
   /** Whether the caller may do something else as well, by the same policy that let it in here. */
   may(permission: Permission): Promise<boolean>;
-  /** Whether this installation serves score badges. */
-  badges: boolean;
+  /** Whether this installation serves score badges, now. */
+  badges: () => Promise<boolean>;
   params: P;
   query: Q;
   body: B;

@@ -5,6 +5,9 @@ import { z } from "zod";
 
 import { API_VERSION } from "./schema.ts";
 
+/** A login at a provider that people sign in through. */
+export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
 const connection = z.strictObject({
   id: z
     .string()
@@ -32,6 +35,15 @@ const connection = z.strictObject({
     .default(false)
     .describe(
       "GitHub: whether a fix may change a workflow file (.github/workflows/). Needs the provider's permission for it as well. Azure DevOps has no such permission, and takes no such setting.",
+    ),
+  pacePerMinute: z
+    .number()
+    .int()
+    .min(0)
+    .max(100_000)
+    .optional()
+    .describe(
+      "The pace at which this connection's repositories are downloaded, in the provider's unit: rate-limit points a minute at GitHub (700 when not set), requests a minute at Azure DevOps (600). 0 turns pacing off.",
     ),
 });
 
@@ -71,6 +83,66 @@ const remediation = z.strictObject({
     .default("")
     .describe("How to ask for an exemption in this organization. Markdown; added to every pull request when it is not empty."),
   labels: z.boolean().default(true).describe("Whether pull requests are labelled, with labels that already exist in the repository."),
+  requestsPerMinute: z
+    .number()
+    .int()
+    .min(5)
+    .max(1_000_000)
+    .optional()
+    .describe(
+      "The most requests that create content (a commit, a branch, a pull request, a comment) on one connection in a minute. 60 when not set: GitHub refuses more than 80.",
+    ),
+  requestsPerHour: z
+    .number()
+    .int()
+    .min(5)
+    .max(1_000_000)
+    .optional()
+    .describe("The same, in an hour. 400 when not set: GitHub refuses more than 500."),
+});
+
+/** The longest a session lasts without a request, and at most, when nothing says otherwise. */
+export const DEFAULT_SESSION = { idleMinutes: 720, maxHours: 168 } as const;
+
+// A field here that the file does not have stays absent: what it is then is decided where it is
+// used, so that a value given another way can be told from one that was written.
+const access = z.strictObject({
+  signIn: z
+    .strictObject({
+      organizationMembers: z
+        .boolean()
+        .optional()
+        .describe("Whether the members of every connected organization may sign in. true when not set."),
+      users: z
+        .array(z.string().regex(LOGIN, "is not a login"))
+        .optional()
+        .describe("Logins that may sign in whether or not they are members of a connected organization."),
+    })
+    .prefault({}),
+  session: z
+    .strictObject({
+      idleMinutes: z
+        .number()
+        .int()
+        .min(5)
+        .max(43_200)
+        .optional()
+        .describe(`How long a session lasts without a request. ${DEFAULT_SESSION.idleMinutes} when not set, half a day.`),
+      maxHours: z
+        .number()
+        .int()
+        .min(1)
+        .max(8_760)
+        .optional()
+        .describe(`How long a session lasts at most, whatever the activity. ${DEFAULT_SESSION.maxHours} when not set, a week.`),
+    })
+    .prefault({}),
+  badges: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether a score badge is served for every repository without sign-in, at an address that cannot be guessed. false when not set.",
+    ),
 });
 
 const schedule = z.strictObject({
@@ -190,6 +262,7 @@ export const configurationDocument = z.strictObject({
     })
     .prefault({}),
   remediation: remediation.prefault({}),
+  access: access.prefault({}).describe("Who reaches the installation, and for how long."),
   scoring: scoring.prefault({}),
   exemptions: z
     .strictObject({
@@ -343,6 +416,13 @@ export function parseConfiguration(text: string, file = "lanterna-rubra.yml"): C
   });
   if (!isValidTimeZone(parsed.data.schedule.timezone)) {
     issues.push({ path: "schedule.timezone", message: `"${parsed.data.schedule.timezone}" is not a known time zone` });
+  }
+  const { idleMinutes, maxHours } = parsed.data.access.session;
+  if ((idleMinutes ?? DEFAULT_SESSION.idleMinutes) > (maxHours ?? DEFAULT_SESSION.maxHours) * 60) {
+    issues.push({
+      path: "access.session.idleMinutes",
+      message: `cannot be longer than access.session.maxHours (${maxHours ?? DEFAULT_SESSION.maxHours} hours)`,
+    });
   }
   const { A, B, C, D } = parsed.data.scoring.grades;
   if (!(A > B && B > C && C > D && D > 0)) {

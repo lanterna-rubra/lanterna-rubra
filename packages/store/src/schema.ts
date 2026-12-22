@@ -22,6 +22,8 @@ export interface ConnectionTable {
   /** The project of the organization that the connection covers, at a provider that has projects. */
   project: string | null;
   api_url: string | null;
+  /** The pace of downloads the control repo gives this connection, in its provider's unit. Null: the provider's default. */
+  pace_per_minute: number | null;
   directory: Json<{ members: string[]; teams?: Record<string, string[]> }> | null;
   directory_hash: string | null;
   directory_synced_at: Timestamp | null;
@@ -1425,6 +1427,12 @@ export const MIGRATIONS: Record<string, Migration> = {
   "0011_connection_project": {
     async up(db: Kysely<unknown>) {
       await sql`alter table connection add column project text`.execute(db);
+    },
+  },
+  // The pace of downloads is a connection's own, as the control repo writes it.
+  "0012_connection_pace": {
+    async up(db: Kysely<unknown>) {
+      await sql`alter table connection add column pace_per_minute integer`.execute(db);
     },
   },
 };

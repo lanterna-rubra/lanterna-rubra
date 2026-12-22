@@ -262,8 +262,8 @@ from `LR_AZURE_DEVOPS_TOKEN`, never from the command line itself.
 
 The service counts its limit in units of its own and shows nothing of it until a caller comes
 near. The server paces itself in requests: fetching a repository takes three, and
-`LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` — default `600`, two hundred repositories a minute — says
-how many a minute a connection may spend on that. Whatever is set, what the service says is
+`pacePerMinute` of the connection, in `lanterna-rubra.yml` — `600` when it is not written, two
+hundred repositories a minute — says how many a minute the connection may spend on that. Whatever is set, what the service says is
 kept: a delay it asks for is waited out, and when it says nothing remains, the connection
 pauses until it says otherwise and the run goes on with the others. Lower the number if runs
 are told to wait; raise it if they are held back by the pace and never by the service.

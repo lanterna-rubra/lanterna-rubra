@@ -46,6 +46,8 @@ Of particular interest:
 - repository content read or written outside the directory it was unpacked to;
 - a fix delivered that was not verified, or delivered past one of the guardrails;
 - an operation of the API carried out without the permission it requires;
+- a person signed in, or a session kept, against what the control repo says of who may sign
+  in and for how long;
 - a credential or a session identifier in a result, a log or the database;
 - text from a recipe acting on a pull request — mentioning people, closing issues.
 
@@ -58,6 +60,10 @@ welcome as an issue:
   worker says so when it starts.
 - A recipe can send what it was handed to the hosts it declared.
 - Under the access policy that ships, every signed-in person can do everything.
+- Who may sign in, how long a session lasts and whether badges are served are written in the
+  control repo, so whoever may merge into it decides them — as they already decide which
+  repositories are written to. What protects that is the protection of the control repo's
+  branch and its owners; a change is in the audit log with its commit.
 - A recipe is the code of the organization that installed it. What an organization's own
   recipe does to that organization is its review's matter.
 

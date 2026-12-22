@@ -7,6 +7,7 @@ import { readSecrets, SECRET_ENV_PREFIX, type Secrets, withoutTrailingSlashes } 
 import type { ApiToken } from "./api/app.ts";
 import type { IsolationLevel } from "./evaluation/isolation.ts";
 import type { LogLevel } from "./log.ts";
+import { MOVED_SETTINGS, type MovedVariable } from "./moved.ts";
 import { parsePairs } from "./telemetry/otlp.ts";
 
 export const ROLES = ["api", "scheduler", "worker", "remediator", "all", "migrate"] as const;
@@ -96,6 +97,8 @@ export interface ServerSettings {
    * recipes, and by nothing else; a recipe is handed the ones it declares.
    */
   recipeSecrets: Secrets;
+  /** The variables this process was given whose setting is now a field of the control repo's file. */
+  moved: MovedVariable[];
 }
 
 /** The start-up settings are wrong. `problems` are complete sentences for the operator. */
@@ -164,6 +167,7 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     role,
     databaseUrl: databaseUrl ?? "",
     apiTokens: [],
+    moved: (Object.keys(MOVED_SETTINGS) as MovedVariable[]).filter((name) => plain(name) !== undefined),
     signInUsers: [],
     signInOrganizationMembers: oneOf("LR_SIGNIN_ORG_MEMBERS", ["true", "false"] as const, "true") === "true",
     sessionIdleMinutes: integer("LR_SESSION_IDLE_MINUTES", 720, 5, 43_200),

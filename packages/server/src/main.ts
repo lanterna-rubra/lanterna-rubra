@@ -1,6 +1,8 @@
 import { secretMask } from "@lanterna-rubra/core";
-import { migrate, openDatabase, pendingMigrations, poolStats } from "@lanterna-rubra/store";
+import { storedConfigurationOrNone } from "@lanterna-rubra/declarative";
+import { lastReadCatalogVersionId, migrate, openDatabase, pendingMigrations, poolStats } from "@lanterna-rubra/store";
 
+import { followAccess } from "./api/access.ts";
 import { type ApiToken, createApp } from "./api/app.ts";
 import type { SignInSettings } from "./api/auth.ts";
 import { openApiDocument } from "./api/openapi.ts";
@@ -10,6 +12,7 @@ import { closeToOthers } from "./evaluation/confine.ts";
 import { Worker, type WorkerOptions } from "./evaluation/worker.ts";
 import { collectInstallation } from "./installation-metrics.ts";
 import { createLogger, type Logger } from "./log.ts";
+import { movedWarnings } from "./moved.ts";
 import { Remediator, type RemediatorOptions } from "./remediation/remediator.ts";
 import { backfillHistory } from "./run/backfill.ts";
 import { httpBroker, localBroker, Pacer } from "./run/broker.ts";
@@ -98,6 +101,14 @@ export async function startServer(settings: ServerSettings, options: StartOption
         ]);
     }
 
+    // A setting that has moved into the control repo, still given here: said once, with where it is now.
+    if (settings.moved.length > 0) {
+      const last = await lastReadCatalogVersionId(db);
+      const stored =
+        last === undefined ? undefined : await db.selectFrom("catalog_version").select("config").where("id", "=", last).executeTakeFirst();
+      for (const message of movedWarnings(settings.moved, storedConfigurationOrNone(stored?.config))) log.warn(message);
+    }
+
     // Provider credentials exist only where a scheduler runs.
     const kit: ProviderKit = readKit(settings, schedules, { onRateLimit: rateLimitReporter(db), observe: providerObserver(telemetry) });
     const core = { db, log, workDir: settings.workDir, telemetry };
@@ -149,19 +160,25 @@ export async function startServer(settings: ServerSettings, options: StartOption
     }
 
     const tokens: ApiToken[] = settings.apiTokens;
+    // Who signs in, for how long, and whether badges are served follow the control repo, with no
+    // restart. What the process was started with holds for a field the file does not have.
+    const access = followAccess(db, {
+      users: settings.signInUsers,
+      organizationMembers: settings.signInOrganizationMembers,
+      idleMinutes: settings.sessionIdleMinutes,
+      maxHours: settings.sessionMaxHours,
+      badges: settings.badges,
+    });
     const signIn: SignInSettings = {
       providers: signInProvidersFor(settings),
       ...(settings.publicUrl === undefined ? {} : { publicUrl: settings.publicUrl }),
-      users: settings.signInUsers,
-      organizationMembers: settings.signInOrganizationMembers,
-      idleMs: settings.sessionIdleMinutes * 60_000,
-      maxMs: settings.sessionMaxHours * 3_600_000,
+      access,
     };
     const app = createApp({
       db,
       log,
       telemetry,
-      ...(serves ? { api: { tokens, signIn, badges: settings.badges }, ui: embeddedUi } : {}),
+      ...(serves ? { api: { tokens, signIn, badges: async () => (await access()).badges }, ui: embeddedUi } : {}),
       ...(schedules && settings.role !== "all" && settings.internalToken !== undefined
         ? { broker: { kit, internalToken: settings.internalToken, pacer } }
         : {}),

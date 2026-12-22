@@ -40,7 +40,8 @@ export interface AppOptions {
     tokens: ApiToken[];
     policy?: AccessPolicy;
     signIn?: SignInSettings;
-    /** Serve score badges without sign-in (S15). */ badges?: boolean;
+    /** Serve score badges without sign-in (S15). A function is asked at every request: the control repo may change the answer. */
+    badges?: boolean | (() => Promise<boolean>);
   };
   /** Serve the web UI: its built files, by served path. Without an `index.html` among them, none is served. */
   ui?: UiFiles;
@@ -178,8 +179,9 @@ export function createApp(options: AppOptions): App {
     const policy = options.api.policy ?? byPermissions;
     const document = openApiDocument();
     register("GET", "/api/v1/openapi.json", () => json(document));
-    const badges = options.api.badges ?? false;
-    registerBadges(register, { db: options.db, enabled: badges, fail });
+    const configured = options.api.badges ?? false;
+    const badgesNow = typeof configured === "function" ? configured : () => Promise.resolve(configured);
+    registerBadges(register, { db: options.db, enabled: badgesNow, fail });
 
     const auth = registerAuth(register, {
       db: options.db,
@@ -297,7 +299,7 @@ export function createApp(options: AppOptions): App {
             body = parsed.data;
           }
           const may = async (permission: Permission) => Boolean(await policy.can(subject, permission, { type: "installation" }));
-          let result = await route.handler({ db: options.db, subject, may, badges, params: params?.data, query, body });
+          let result = await route.handler({ db: options.db, subject, may, badges: badgesNow, params: params?.data, query, body });
           // A list is asked about item by item: what the policy hides from the subject is left out
           // of every list, whatever the list is of.
           const listed = (result as { items?: unknown }).items;

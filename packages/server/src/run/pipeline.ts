@@ -1,11 +1,13 @@
 import { calendarDay, type ScopeExclusions } from "@lanterna-rubra/core";
-import { type Configuration, storedConfiguration, storedConfigurationOrNone } from "@lanterna-rubra/declarative";
+import { type Configuration, deepEqual, storedConfiguration, storedConfigurationOrNone } from "@lanterna-rubra/declarative";
 import {
+  audit,
   type CatalogVersion,
   type Db,
   ensureRunTrace,
   getRun,
   jobCounts,
+  lastReadCatalogVersionId,
   loadCatalogVersion,
   pruneChangeSets,
   pruneEvaluations,
@@ -42,6 +44,43 @@ export interface PipelineDeps extends CoreDeps {
   kit: ProviderKit;
   control: ControlSource;
   catalogOptions?: CatalogBuildOptions;
+}
+
+/** The control repo, as the one that acts in the audit log: a change there was merged by somebody its history names. */
+export const CONTROL_REPO_ACTOR = "control repo";
+
+/**
+ * Who reaches the installation is decided in the control repo. When a run reads a version whose
+ * `access` is not what the version before it said, the audit log gets an entry with both and
+ * with the commit — once for the run, however often its first stage is taken up again.
+ */
+async function recordAccessChange(
+  db: Db,
+  change: { run: number; before: number | undefined; version: number; commit: string | undefined; access: Configuration["access"] },
+): Promise<void> {
+  if (change.before === change.version) return;
+  const unset: Configuration["access"] = { signIn: {}, session: {} };
+  let from = unset;
+  if (change.before !== undefined) {
+    const row = await db.selectFrom("catalog_version").select("config").where("id", "=", change.before).executeTakeFirst();
+    from = storedConfigurationOrNone(row?.config)?.access ?? unset;
+  }
+  if (deepEqual(from, change.access)) return;
+  const recorded = await db
+    .selectFrom("audit_log")
+    .select("id")
+    .where("action", "=", "access.changed")
+    .where("resource_type", "=", "run")
+    .where("resource_id", "=", String(change.run))
+    .executeTakeFirst();
+  if (recorded) return;
+  await audit(db, {
+    actor: CONTROL_REPO_ACTOR,
+    action: "access.changed",
+    resourceType: "run",
+    resourceId: String(change.run),
+    detail: { catalogVersion: change.version, commit: change.commit ?? null, from, to: change.access },
+  });
 }
 
 export interface PipelineOptions {
@@ -206,10 +245,13 @@ async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRo
     // Stage 1 — configuration and catalog.
     const catalogStage = await stage("catalog", async () => {
       const built = await buildCatalog(deps, deps.control, { ...deps.catalogOptions, now });
+      // What the control repo said the time before this run read it.
+      const before = await lastReadCatalogVersionId(db, run.id);
       await updateRun(db, run.id, { catalog_version_id: built.id });
       const version = await loadCatalogVersion(db, built.id);
       const parsed = storedConfiguration(version?.config);
       await syncConnections(db, parsed.connections);
+      await recordAccessChange(db, { run: run.id, before, version: built.id, commit: built.commit, access: parsed.access });
       return {
         catalogVersionId: built.id,
         built: built.built,

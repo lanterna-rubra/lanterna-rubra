@@ -152,3 +152,69 @@ describe("a connection, by its provider", () => {
     expect(problems("provider: github\norganization: acme\napiUrl: https://github.example.com/api/v3\nallowWorkflows: true")).toEqual([]);
   });
 });
+
+describe("settings that were variables of the environment", () => {
+  const HEAD = "apiVersion: lanterna-rubra/v1\nkind: Config\n";
+  const problems = (body: string): string[] => {
+    try {
+      parseConfiguration(HEAD + body);
+      return [];
+    } catch (error) {
+      return (error as ConfigurationError).issues.map((issue) => `${issue.path}: ${issue.message}`);
+    }
+  };
+
+  test("a field the file does not have stays absent, so that it can be told from one that was written", () => {
+    const read = parseConfiguration(`${HEAD}connections:\n  - id: main\n    provider: github\n    organization: acme\n`);
+    expect(read.access).toEqual({ signIn: {}, session: {} });
+    expect(read.remediation.requestsPerMinute).toBeUndefined();
+    expect(read.remediation.requestsPerHour).toBeUndefined();
+    expect(read.connections[0]?.pacePerMinute).toBeUndefined();
+  });
+
+  test("written, each is read as it is", () => {
+    const read = parseConfiguration(
+      `${HEAD}connections:\n  - id: main\n    provider: github\n    organization: acme\n    pacePerMinute: 0\n` +
+        "remediation:\n  requestsPerMinute: 30\n  requestsPerHour: 200\n" +
+        "access:\n  signIn:\n    organizationMembers: false\n    users: [octocat, Mona-Lisa]\n  session:\n    idleMinutes: 60\n    maxHours: 8\n  badges: true\n",
+    );
+    expect(read.connections[0]?.pacePerMinute).toBe(0);
+    expect(read.remediation).toMatchObject({ requestsPerMinute: 30, requestsPerHour: 200 });
+    expect(read.access).toEqual({
+      signIn: { organizationMembers: false, users: ["octocat", "Mona-Lisa"] },
+      session: { idleMinutes: 60, maxHours: 8 },
+      badges: true,
+    });
+    expect(storedConfiguration(structuredClone(read))).toEqual(read);
+  });
+
+  test("a value out of range, or a login that is not one, is refused by the field's name", () => {
+    expect(problems("access:\n  signIn:\n    users: [not a login]\n")).toEqual([
+      expect.stringMatching(/^access\.signIn\.users\[0\]: .*is not a login/),
+    ]);
+    expect(problems("access:\n  session:\n    idleMinutes: 1\n")).toEqual([expect.stringMatching(/^access\.session\.idleMinutes: /)]);
+    expect(problems("access:\n  session:\n    maxHours: 0\n")).toEqual([expect.stringMatching(/^access\.session\.maxHours: /)]);
+    expect(problems("remediation:\n  requestsPerMinute: 1\n")).toEqual([expect.stringMatching(/^remediation\.requestsPerMinute: /)]);
+    expect(problems("connections:\n  - id: main\n    provider: github\n    organization: acme\n    pacePerMinute: -1\n")).toEqual([
+      expect.stringMatching(/^connections\[0\]\.pacePerMinute: /),
+    ]);
+    expect(problems("access:\n  badge: true\n")).toEqual(["access.badge: unknown field"]);
+  });
+
+  test("a session cannot be idle for longer than it lasts, whichever of the two was written", () => {
+    expect(problems("access:\n  session:\n    idleMinutes: 600\n    maxHours: 8\n")).toEqual([
+      "access.session.idleMinutes: cannot be longer than access.session.maxHours (8 hours)",
+    ]);
+    // Against the default of the one that was not written: a week, and half a day.
+    expect(problems("access:\n  session:\n    idleMinutes: 20000\n")).toEqual([expect.stringMatching(/maxHours \(168 hours\)/)]);
+    expect(problems("access:\n  session:\n    maxHours: 6\n")).toEqual([expect.stringMatching(/^access\.session\.idleMinutes: /)]);
+    expect(problems("access:\n  session:\n    idleMinutes: 480\n    maxHours: 8\n")).toEqual([]);
+  });
+
+  test("a configuration stored before these fields existed is read, with every one of them absent", () => {
+    const read = parseConfiguration(HEAD);
+    const before = structuredClone(read) as Record<string, unknown>;
+    delete before.access;
+    expect(storedConfiguration(before)).toEqual(read);
+  });
+});

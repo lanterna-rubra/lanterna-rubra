@@ -3,6 +3,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { parseConfiguration } from "@lanterna-rubra/declarative";
+
+import { MOVED_SETTINGS, type MovedVariable, movedWarnings } from "../src/moved.ts";
 import { readSettings, type Role, SettingsError } from "../src/settings.ts";
 
 const DB = "postgres://lr:secret@db:5432/lr";
@@ -432,5 +435,61 @@ describe("start-up settings", () => {
     expect(problems("api", { ...base, LR_SESSION_IDLE_MINUTES: "600", LR_SESSION_MAX_HOURS: "2" })).toEqual([
       "LR_SESSION_IDLE_MINUTES: cannot be longer than LR_SESSION_MAX_HOURS.",
     ]);
+  });
+});
+
+describe("settings that have moved into the control repo", () => {
+  const base = { LR_DATABASE_URL: DB, LR_API_TOKENS: `ci:${TOKEN}`, LR_CONTROL_REPO: "/control", LR_GITHUB_TOKEN: "ghp_x" };
+  const read = (body: string) => parseConfiguration(`apiVersion: lanterna-rubra/v1\nkind: Config\n${body}`);
+
+  test("a process knows which of the nine it was given, and still reads each as it did", () => {
+    expect(readSettings("all", base).moved).toEqual([]);
+    const settings = readSettings("all", {
+      ...base,
+      LR_BADGES: "true",
+      LR_SIGNIN_USERS: "octocat",
+      LR_WRITE_REQUESTS_PER_HOUR: "100",
+      LR_SESSION_MAX_HOURS: " ",
+    });
+    expect(settings.moved).toEqual(["LR_WRITE_REQUESTS_PER_HOUR", "LR_SIGNIN_USERS", "LR_BADGES"]);
+    expect(settings).toMatchObject({ badges: true, signInUsers: ["octocat"], writeRequestsPerHour: 100, sessionMaxHours: 168 });
+    expect(Object.keys(MOVED_SETTINGS)).toHaveLength(9);
+  });
+
+  test("the warning names the field, and says whether the variable still decides anything", () => {
+    const all = Object.keys(MOVED_SETTINGS) as MovedVariable[];
+    // Nothing read yet, or a file without the fields: every variable still holds.
+    for (const config of [undefined, read("connections:\n  - id: main\n    provider: github\n    organization: acme\n")]) {
+      const said = movedWarnings(all, config);
+      expect(said).toHaveLength(9);
+      for (const [index, variable] of all.entries())
+        expect(said[index]).toStartWith(
+          `${variable} is set. This setting is now ${MOVED_SETTINGS[variable]} in the control repo's lanterna-rubra.yml`,
+        );
+    }
+    const written = read(
+      "connections:\n  - id: main\n    provider: github\n    organization: acme\n    pacePerMinute: 300\n" +
+        "  - id: ado\n    provider: azure-devops\n    organization: contoso\n    project: p\n" +
+        "remediation:\n  requestsPerMinute: 30\n" +
+        "access:\n  signIn:\n    users: []\n  badges: false\n",
+    );
+    const used = (variable: MovedVariable) => !(movedWarnings([variable], written)[0] as string).includes("and not used");
+    expect(Object.fromEntries(all.map((variable) => [variable, used(variable)]))).toEqual({
+      // Every connection at GitHub has a pace; the one at Azure DevOps has none.
+      LR_PROVIDER_POINTS_PER_MINUTE: false,
+      LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE: true,
+      LR_WRITE_REQUESTS_PER_MINUTE: false,
+      LR_WRITE_REQUESTS_PER_HOUR: true,
+      // Written as empty and as false is written.
+      LR_SIGNIN_USERS: false,
+      LR_SIGNIN_ORG_MEMBERS: true,
+      LR_SESSION_IDLE_MINUTES: true,
+      LR_SESSION_MAX_HOURS: true,
+      LR_BADGES: false,
+    });
+    expect(movedWarnings(["LR_BADGES"], written)[0]).toStartWith(
+      "LR_BADGES is set, and not used: the control repo's lanterna-rubra.yml has access.badges",
+    );
+    expect(movedWarnings([], written)).toEqual([]);
   });
 });

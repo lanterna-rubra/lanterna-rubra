@@ -1,5 +1,6 @@
 import { secretMask } from "@lanterna-rubra/core";
-import { migrate, openDatabase, pendingMigrations, poolStats } from "@lanterna-rubra/store";
+import { storedConfigurationOrNone } from "@lanterna-rubra/declarative";
+import { lastReadCatalogVersionId, migrate, openDatabase, pendingMigrations, poolStats } from "@lanterna-rubra/store";
 
 import { followAccess } from "./api/access.ts";
 import { type ApiToken, createApp } from "./api/app.ts";
@@ -11,6 +12,7 @@ import { closeToOthers } from "./evaluation/confine.ts";
 import { Worker, type WorkerOptions } from "./evaluation/worker.ts";
 import { collectInstallation } from "./installation-metrics.ts";
 import { createLogger, type Logger } from "./log.ts";
+import { movedWarnings } from "./moved.ts";
 import { Remediator, type RemediatorOptions } from "./remediation/remediator.ts";
 import { backfillHistory } from "./run/backfill.ts";
 import { httpBroker, localBroker, Pacer } from "./run/broker.ts";
@@ -97,6 +99,14 @@ export async function startServer(settings: ServerSettings, options: StartOption
         throw new SettingsError([
           `The database schema is behind this version (${pending.join(", ")}). Run "lanterna-rubra migrate" first.`,
         ]);
+    }
+
+    // A setting that has moved into the control repo, still given here: said once, with where it is now.
+    if (settings.moved.length > 0) {
+      const last = await lastReadCatalogVersionId(db);
+      const stored =
+        last === undefined ? undefined : await db.selectFrom("catalog_version").select("config").where("id", "=", last).executeTakeFirst();
+      for (const message of movedWarnings(settings.moved, storedConfigurationOrNone(stored?.config))) log.warn(message);
     }
 
     // Provider credentials exist only where a scheduler runs.

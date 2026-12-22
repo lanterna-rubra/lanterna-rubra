@@ -312,6 +312,16 @@ describe("an installation in front of the GitHub API", () => {
     expect(timings[Math.floor(timings.length * 0.95)] as number).toBeLessThan(1_000);
   }, 120_000);
 
+  test("a variable whose setting has moved into the control repo is named once at start, with the field it became", () => {
+    // The installation was started with LR_PROVIDER_POINTS_PER_MINUTE, and nothing had been read yet.
+    const said = lines.filter((line) => line.level === "warn" && String(line.message).startsWith("LR_PROVIDER_POINTS_PER_MINUTE"));
+    expect(said.map((line) => line.message)).toEqual([
+      expect.stringMatching(
+        /^LR_PROVIDER_POINTS_PER_MINUTE is set\. This setting is now connections\[\]\.pacePerMinute in the control repo/,
+      ),
+    ]);
+  });
+
   test("neither the database nor the logs hold a token or a key", async () => {
     const tables = await sql<{
       table_name: string;

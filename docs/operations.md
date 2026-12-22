@@ -34,6 +34,12 @@ head commit (`content`), its settings (`settings`), the organization's members a
 recipe it depends on, or the repository's attributes. Otherwise it is carried forward. A night
 on which nothing changed evaluates nothing and downloads nothing.
 
+**A commit to the control repo counts as a change of every recipe written as code**: the
+catalog is built again, and the next run evaluates those recipes everywhere they apply —
+whatever the commit changed. Recipes that are documents are evaluated again only where the
+document changed. The run after a commit is therefore a longer one, and nothing is wrong
+with it.
+
 ## Kinds of run
 
 | Kind | Started by | What it evaluates |

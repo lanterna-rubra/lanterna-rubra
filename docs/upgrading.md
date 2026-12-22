@@ -206,7 +206,7 @@ process that is given one does not start.** So move them now, in this order:
 4. **Take the variables out** of the environment, the values file or the ConfigMap, and start
    the processes again. The warnings at start are gone.
 
-Three things to know:
+Four things to know:
 
 - **Who may merge into the control repo now decides who signs in.** Protect
   `lanterna-rubra.yml` with owners, as the policies are. A run that reads a changed `access`
@@ -214,6 +214,11 @@ Three things to know:
 - **`LR_SIGNIN_USERS` was also how the first person signed in to a new installation**, before
   any run had read a member. The file is read by the first run, so before it nobody signs in
   through GitHub: an API token opens the first session.
+- **A setting changed in the control repo is a commit to it**, and after any commit the next
+  run evaluates every recipe written as code again
+  ([what a change costs](policies.md#what-a-change-costs)). That was so before; there are
+  now more reasons to commit. A change that should not wait for the night needs a run asked
+  for, and that run is a longer one.
 - **The chart no longer gives the API `LR_SIGNIN_ORG_MEMBERS` and `LR_BADGES` by itself.**
   Their values were `true` and `false`, the server's own defaults, and are now empty: an
   installation that never set them sees no difference, and one that set them still has them

@@ -5,7 +5,7 @@
 | **Roadmap entry** | What is left is in [§1](../ROADMAP.md#1-toward-a-first-stable-version): the variables that are no longer read in 1.0, and the trial on a cluster. |
 | **Builds on** | `main` after 0.7.0 |
 | **Date** | 2026-12-22 |
-| **Status** | Built, but for VR3, which is for 1.0. Tried on the owner's cluster, but for signing in ([the record](../validations/settings-in-the-control-repo.md)). The owner confirmed §2 as proposed. [§8](#8-as-built) says where what was built differs from what was planned. |
+| **Status** | Built, but for VR3, which is for 1.0. Tried on the owner's cluster ([the record](../validations/settings-in-the-control-repo.md)). The owner confirmed §2 as proposed. [§8](#8-as-built) says where what was built differs from what was planned. |
 
 Identifiers do not collide with those of the earlier task documents: decisions are **SD**,
 exit conditions are **SE**, and the task groups have their own prefixes.
@@ -154,7 +154,7 @@ access:
   variable today, and "Upgrading" has the steps.
 - [x] **SE13 — The checks.** `bun run check` and `bun run e2e` pass. No test of this work
   waits on real time.
-- [ ] **SE14 — The trial.** On the owner's cluster: the nine are set in the control repo and
+- [x] **SE14 — The trial.** On the owner's cluster: the nine are set in the control repo and
   taken out of the environment, a run picks them up, and sign-in, a badge and the pace behave
   by the file.
 
@@ -240,7 +240,7 @@ access:
   built between requests.
 - [x] **TE4 — The version between** (SE9), case by case, and the warning.
 - [x] **TE5 — The chart and the documentation's own tests** (SE11, SE12).
-- [ ] **TE6 — The trial** (SE14), by hand, recorded under `docs/validations/`.
+- [x] **TE6 — The trial** (SE14), by hand, recorded under `docs/validations/`.
 
 ## 5. Suggested order
 
@@ -303,12 +303,13 @@ Where what was built differs from the plan above, or adds to it.
 - **The trial** (SE14, TE6) was run on the owner's cluster, and
   [its record](../validations/settings-in-the-control-repo.md) says what it showed: badges
   and the pace of reading follow the file with nothing started again, the audit log has the
-  changes, and the warnings say what they should. **Signing in was not tried there**, nor
-  session times, nor the pace of writing — which is why the two boxes are not ticked. They
+  changes, the warnings say what they should, and the owner signed in by the file alone. A
+  login the file keeps out, session times and the pace of writing were not tried there, and
   are in the roadmap as owed.
 - **Found by the trial, and not of this work:** every commit to the control repo makes the
   next run evaluate every recipe that is written as code again, because the digest of such a
-  recipe changes with the folder the catalog is built in. The record has the detail.
+  recipe changes with the folder the catalog is built in. The owner decided that this is how
+  it should be, and the specification says so now; the record has the detail.
 - **Not tested by itself:** that the two paces stay as they were when a file is invalid (SE8).
   It follows from where they are read — the row of the connection is written only by a run
   that got past its first stage, and the remediator reads only a version that was built — and

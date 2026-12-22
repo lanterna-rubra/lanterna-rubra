@@ -1,7 +1,7 @@
 # Settings in the control repo — an installation that is changed while it runs
 
 **Status: passed, on a single-node cluster, 2026-12-22, with what is named under
-[Not tried](#not-tried) left open — signing in among it.** This is the record for TE6 and
+[Not tried](#not-tried) left open.** This is the record for TE6 and
 SE14 of the [task list](../old/settings-in-the-control-repo-tasks.md).
 
 It ran on the project owner's cluster: a Kubernetes of one node, installed from the
@@ -59,6 +59,13 @@ two paces out again.
 - **The variables were taken out** of the ConfigMap and the API started once more: no
   warning, and the badge is served — by the file alone.
 
+## Signing in
+
+The project's owner signed in by hand once the variables were gone, and found it working.
+The audit log has that sign-in: the login the file names, admitted as a named login, by an
+API that was given no `LR_SIGNIN_USERS`. It has no refused sign-in: a login the file keeps
+out was not tried on the cluster.
+
 ## What it found
 
 **Every commit to the control repo evaluated most of the estate again.** The run after each
@@ -74,15 +81,15 @@ from the cluster: one recipe file bundled from two folders gives two bundles of 
 length that differ in those lines alone.
 
 So a change of a policy, an exemption, the scoring — or now of who signs in — costs an
-evaluation of every such recipe everywhere, where it is meant to cost none. It is not of
-this work, which did not touch digests, and it is not fixed here. With settings in the
-control repo there are more commits that pay for it.
+evaluation of every such recipe everywhere. It is not of this work, which did not touch
+digests; the specification said such a change evaluates nothing. **The project's owner
+decided that this is how it should be**: a new catalog is taken as new code. The
+specification and the guides say so since, under what a change costs, and nothing was
+changed in the engine.
 
 ## Not tried
 
-- **Signing in.** GitHub asks the person to authorize the App at each sign-in, and nobody
-  did during the trial: neither a login the file admits nor one it keeps out was tried on
-  the cluster. The tests hold both, against the fake provider.
+- **A login the file keeps out**, signing in. The tests hold it, against the fake provider.
 - **Session times.** Neither the idle time nor the longest was changed.
 - **The pace of writing.** The two numbers were stored with the version. Nothing was
   delivered while they were there, so nothing shows the remediator keeping to them.

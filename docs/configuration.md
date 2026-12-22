@@ -225,8 +225,10 @@ Notes:
   every job, and the results say why.
 - **`scoring`, `exemptions` and `rollups`** are read by `lr run` and `lr validate` as well, so a
   score computed on a laptop is the score the server stores. Changing a weight, a grade band or
-  the cap evaluates nothing: scores are derived again at the next run, and the day's snapshot
-  carries an annotation saying that scoring changed.
+  the cap is no reason of its own to evaluate: scores are derived again at the next run, and
+  the day's snapshot carries an annotation saying that scoring changed. The commit that
+  changes it is a commit to the control repo as any other, and has the recipes written as
+  code evaluated again ([what a change costs](policies.md#what-a-change-costs)).
 - **`rollups.dimensions`** names repository attributes — a custom property such as `team`, or
   `topics` and `languages`. A repository with several values counts under each. Only the listed
   attributes are kept: a group score for every topic of every repository, every day, is rarely
@@ -255,6 +257,9 @@ Notes:
   at most every five seconds. A preview (`lr preview`) never changes it — it is of a branch
   nobody merged — and before the first run the defaults hold. See
   [Signing in](sign-in.md) and [the score badge](ui.md#the-score-badge).
+- **A change of any of these is a commit to the control repo**, and costs what every commit
+  costs: the run that reads it evaluates the recipes written as code again
+  ([what a change costs](policies.md#what-a-change-costs)).
 - **Whoever may merge into the control repo decides who signs in.** Protect
   `lanterna-rubra.yml` with owners, as the policies are. A run that reads a changed `access`
   leaves an entry in the audit log, `access.changed`, with the commit and both values.
@@ -324,8 +329,9 @@ a recipe that was renamed is not left out, or let in, by accident.
   other recipe is enforced everywhere. Naming a package changes no score by itself.
 - **The version is the lockfile's.** The server installs exactly what the lockfile says and
   runs no package scripts. A new version of a package is a change to the control repo —
-  `bun update`, a commit, a review — and never happens by itself. It re-evaluates the recipes
-  the new version changed and no others.
+  `bun update`, a commit, a review — and never happens by itself. Of the package's recipes
+  that are documents it re-evaluates the ones the new version changed; the ones written as
+  code are evaluated again, as after any commit to the control repo.
 - **Every package has its own namespace.** Two named packages whose names give the same one
   fail the build of the catalog; the error names both, and `as` on one of them settles it.
   Your own recipe and a package's never share an id, so neither replaces the other: to use

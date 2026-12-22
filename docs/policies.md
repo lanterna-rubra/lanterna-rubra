@@ -314,13 +314,16 @@ moved by decree should not be read as work done or neglected.
 
 | Change | What the next run does |
 |---|---|
-| Enforcement, weight, priority or selector of a policy; an exemption added, extended or removed; anything in `scoring` | Evaluates nothing. Effective statuses, findings and scores are derived again from the stored results. |
+| Any commit to the control repo | Builds the catalog again, and evaluates every recipe written as code everywhere it applies: a new catalog is taken as new code. The rows below come on top of it, and are all that a recipe written as a document costs. |
+| Enforcement, weight, priority or selector of a policy; an exemption added, extended or removed; anything in `scoring` | Evaluates nothing more. Effective statuses, findings and scores are derived again from the stored results. |
 | Parameters of a recipe in a policy | Evaluates that recipe again, on the repositories whose resolved parameters changed. |
 | A policy starts applying a recipe to repositories it was not evaluated on | Evaluates it there. |
 | A recipe stops applying to a repository | Removes its result there; the history keeps a transition to `retired`. |
 
-Promoting a recipe from advisory to enforced across ten thousand repositories is therefore a
-matter of seconds, not of a night.
+Promoting a recipe from advisory to enforced across ten thousand repositories is therefore
+derived in seconds. What makes the run after a commit a longer one is the recipes written as
+code, which it evaluates again — so a control repo that changes many times a day costs many
+such runs, and one that gathers its changes into a commit a day costs one.
 
 ## History
 

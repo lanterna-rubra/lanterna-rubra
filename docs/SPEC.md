@@ -712,8 +712,9 @@ build with a message that says the control repo left it out.
 is the control repo's own or a package's, and for a package's recipe the package and its
 version. The API, a recipe's page and `lr validate` show it. A recipe's digest
 is computed from what runs, as for any recipe (§6.3), and for a package's recipe from its
-namespace as well: a new version of a package re-evaluates the recipes it changed and no
-others, and a package given another namespace is evaluated anew.
+namespace as well: a new version of a package re-evaluates those of its recipes that are
+documents only where they changed — the ones written as code are evaluated again after any
+commit to the control repo (§6.3) — and a package given another namespace is evaluated anew.
 
 **Installed is not applied.** A package's recipe is evaluated only where a policy names it,
 or where a recipe that is applied depends on it (§7.2). The implicit policy of a control repo
@@ -992,7 +993,9 @@ A recipe declares what its result depends on. The engine tracks a version of eac
 The **fingerprint** of a (repository, recipe) pair is a hash of:
 
 - the recipe's digest — the code or document that runs, which includes the version of the
-  engine;
+  engine. For a recipe written as code that is its bundle as the catalog built it, and the
+  catalog is built again for every commit of the control repo: such a recipe has a new digest
+  with every catalog. A recipe that is a document has a new one when the document changed;
 - the parameters the policies resolve for the recipe on this repository;
 - the versions of the inputs the recipe declares, and only those;
 - what recipes see of the repository itself: name, visibility, topics, languages, attributes;
@@ -1006,9 +1009,13 @@ A result is evaluated again exactly when its fingerprint changed, or its last st
   declare `settings`.
 - A repository whose stale recipes read no files is evaluated without being downloaded.
 - A change to a recipe re-evaluates that recipe and its dependents, everywhere it applies.
+- **A commit to the control repo, whatever it changes, re-evaluates every recipe written as
+  code**, and its dependents, everywhere they apply: a new catalog is taken as new code. A run
+  that finds the control repo at the commit the run before it read builds nothing, and
+  evaluates nothing for it.
 - After an upgrade of the engine every result is evaluated again by the next run.
-- A change of enforcement, weight, priority, selector, exemption or scoring evaluates nothing
-  (§7.7).
+- A change of enforcement, weight, priority, selector, exemption or scoring adds nothing to
+  that: no recipe that is a document is evaluated for it (§7.7).
 
 ### 6.4 Full runs and cache inconsistencies
 
@@ -1289,7 +1296,8 @@ score = 100 × Σ weight(passed) ÷ Σ weight(passed + failed)
 
 | Change in the control repo | What the next run does |
 |---|---|
-| Enforcement, weight, priority or selector of a policy; an exemption added, extended or removed; anything in `scoring` | Evaluates nothing. Effective statuses, findings and scores are derived again from the stored results. |
+| Any commit — a policy, an exemption, `lanterna-rubra.yml`, a file nothing reads | Builds the catalog again, and evaluates every recipe written as code, and its dependents, everywhere they apply (§6.3). What the rows below say comes on top of it, and is all that a recipe that is a document costs. |
+| Enforcement, weight, priority or selector of a policy; an exemption added, extended or removed; anything in `scoring` | Evaluates nothing more. Effective statuses, findings and scores are derived again from the stored results. |
 | Parameters of a recipe in a policy | Evaluates that recipe again, on the repositories whose resolved parameters changed. |
 | A policy starts applying a recipe to repositories it was not evaluated on | Evaluates it there. |
 | A recipe stops applying to a repository | Removes its result there; the history keeps a transition to `retired`. |
@@ -2777,7 +2785,7 @@ this version, not a defect.
 | D9 | Recipes are treated as the organization's own reviewed code: a separate process is the default, and the operating system's sandbox is a hardening an installation asks for — never a silent fallback. | Organizations run their recipes as they run their CI. A sandbox that every containerized installation must first make room for costs more than it protects by default; where it is asked for, a boundary that is quietly absent is worse than none. |
 | D10 | Content is fetched as an archive of one commit, not cloned. | One request, no Git history, no credentials on disk; nothing to configure about depth. |
 | D11 | A job re-evaluates the dependency closure of its stale recipes instead of storing what a dependency handed over. | Dependency data is never stored, and a dependency's cached result is checked for free. |
-| D12 | Policies, exemptions, findings and scores are derived from stored results in a stage of their own. | Changing what counts costs seconds and evaluates nothing. The rules exist once, in the code `lr` shares. |
+| D12 | Policies, exemptions, findings and scores are derived from stored results in a stage of their own. | Changing what counts is derived in seconds from what is stored, and is no reason of its own to evaluate. The rules exist once, in the code `lr` shares. |
 | D13 | Trends are read from daily snapshots. | A trend cannot change after the fact, and reading one does not depend on how many results there are. |
 | D14 | Fixes are pull requests, verified before delivery, one per recipe and repository. | People decide; a fix that does not fix is never shown to them; the unit of review is one standard. |
 | D15 | Writing needs the provider's grant, the installation's declaration and a role of its own. | No single mistake makes an installation write. |

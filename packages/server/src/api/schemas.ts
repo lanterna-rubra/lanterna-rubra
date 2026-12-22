@@ -317,7 +317,7 @@ export const auditEntry = z.object({
 });
 
 export const badge = z.object({
-  enabled: z.boolean().describe("Whether this installation serves score badges (LR_BADGES)."),
+  enabled: z.boolean().describe("Whether this installation serves score badges (access.badges in the control repo)."),
   path: z.string().nullable().describe("The address of the badge on this server, served to anyone who has it. Null when badges are off."),
 });
 

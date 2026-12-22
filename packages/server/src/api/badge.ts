@@ -54,12 +54,15 @@ export function badgeSvg(score: { grade: string | null; score: number | null }):
 }
 
 /** `GET /badges/<key>.svg`, answered to anyone who has the address — when badges are switched on. */
-export function registerBadges(register: Register, options: { db: Db; enabled: boolean; fail: (error: ApiError) => Response }): void {
+export function registerBadges(
+  register: Register,
+  options: { db: Db; enabled: () => Promise<boolean>; fail: (error: ApiError) => Response },
+): void {
   register("GET", "/badges/:file", async (request) => {
     const missing = () => options.fail(new ApiError(404, "not_found", `${pathOf(request)} does not exist`));
     const key = /^([0-9a-f]{32})\.svg$/.exec((request.params as { file: string }).file)?.[1];
     // Switched off, an address that was handed out answers like one that never was.
-    if (!options.enabled || key === undefined) return missing();
+    if (key === undefined || !(await options.enabled())) return missing();
     const row = await options.db
       .selectFrom("repository")
       .leftJoin("repository_score", "repository_score.repository_id", "repository.id")
@@ -93,7 +96,8 @@ export const badgeRoutes: Route[] = [
     async handler({ db, badges, params }) {
       const row = await db.selectFrom("repository").select("badge_key").where("id", "=", params.id).executeTakeFirst();
       if (!row) throw new ApiError(404, "not_found", `Repository ${params.id} does not exist`);
-      return { enabled: badges, path: badges ? badgePath(row.badge_key) : null };
+      const enabled = await badges();
+      return { enabled, path: enabled ? badgePath(row.badge_key) : null };
     },
   }),
 ];

@@ -194,6 +194,18 @@ export async function activeCatalogVersionId(db: Db): Promise<number | undefined
   return row?.catalog_version_id ?? undefined;
 }
 
+/**
+ * The catalog version of the latest run that read the control repo, whatever became of the run
+ * afterwards: what the control repo said when it was last read. A version that was built earlier
+ * and found again counts — a control repo that is put back as it was is read as it was — and
+ * one of a preview never does. `beforeRun` leaves that run and the later ones out.
+ */
+export async function lastReadCatalogVersionId(db: Querier, beforeRun?: number): Promise<number | undefined> {
+  let query = db.selectFrom("run").select("catalog_version_id").where("catalog_version_id", "is not", null).where("kind", "<>", "preview");
+  if (beforeRun !== undefined) query = query.where("id", "<", beforeRun);
+  return (await query.orderBy("id", "desc").limit(1).executeTakeFirst())?.catalog_version_id ?? undefined;
+}
+
 /** The newest version of the catalog: what the control repo says now. Not one that was built for a preview. */
 export async function newestCatalogVersionId(db: Querier): Promise<number | undefined> {
   return (

@@ -1,6 +1,7 @@
 import { secretMask } from "@lanterna-rubra/core";
 import { migrate, openDatabase, pendingMigrations, poolStats } from "@lanterna-rubra/store";
 
+import { followAccess } from "./api/access.ts";
 import { type ApiToken, createApp } from "./api/app.ts";
 import type { SignInSettings } from "./api/auth.ts";
 import { openApiDocument } from "./api/openapi.ts";
@@ -149,19 +150,25 @@ export async function startServer(settings: ServerSettings, options: StartOption
     }
 
     const tokens: ApiToken[] = settings.apiTokens;
+    // Who signs in, for how long, and whether badges are served follow the control repo, with no
+    // restart. What the process was started with holds for a field the file does not have.
+    const access = followAccess(db, {
+      users: settings.signInUsers,
+      organizationMembers: settings.signInOrganizationMembers,
+      idleMinutes: settings.sessionIdleMinutes,
+      maxHours: settings.sessionMaxHours,
+      badges: settings.badges,
+    });
     const signIn: SignInSettings = {
       providers: signInProvidersFor(settings),
       ...(settings.publicUrl === undefined ? {} : { publicUrl: settings.publicUrl }),
-      users: settings.signInUsers,
-      organizationMembers: settings.signInOrganizationMembers,
-      idleMs: settings.sessionIdleMinutes * 60_000,
-      maxMs: settings.sessionMaxHours * 3_600_000,
+      access,
     };
     const app = createApp({
       db,
       log,
       telemetry,
-      ...(serves ? { api: { tokens, signIn, badges: settings.badges }, ui: embeddedUi } : {}),
+      ...(serves ? { api: { tokens, signIn, badges: async () => (await access()).badges }, ui: embeddedUi } : {}),
       ...(schedules && settings.role !== "all" && settings.internalToken !== undefined
         ? { broker: { kit, internalToken: settings.internalToken, pacer } }
         : {}),

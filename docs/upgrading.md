@@ -170,6 +170,34 @@ Nothing else needs doing. Also new, for whoever wants them:
 - **`lr preview`** asks the server what a change to the control repo would do, before it is
   merged ([Reference](reference.md)).
 
+## To 0.7
+
+`migrate` adds one column and changes nothing that is stored. One thing needs doing, and it is
+in the control repo: **the packages of the community library are needed at 0.3**, the first of
+them that works with 0.7. A package of 0.2 says it was written for versions before 0.7, and a
+catalog that holds one is refused: the run ends in its first stage with the message
+`lr validate` gives, and the results of the previous run stay in place.
+
+Move the library's packages the control repo names to 0.3, and commit `package.json` and the
+lockfile:
+
+```console
+$ bun add @lanterna-rubra/recipes-contents@^0.3.0 @lanterna-rubra/recipes-docs@^0.3.0 @lanterna-rubra/recipes-ownership@^0.3.0 @lanterna-rubra/recipes-settings@^0.3.0
+```
+
+No id changes, and 0.3 of the library says it works with 0.6 as well: the control repo can be
+changed before the installation is upgraded. A package of recipes of your own needs the same
+only if the range of `@lanterna-rubra/sdk` it names stops before 0.7.
+
+**What else is new.**
+
+- **Azure DevOps is a second provider**, beside GitHub: a connection to one project of an
+  organization, read with a personal access token or a service principal. An installation
+  that has no such connection behaves as it did. [Azure DevOps](azure-devops.md) says how one
+  is set up and what is different there.
+- **In the API**, each connection in the answer of `/api/v1/remediation` says which
+  `provider` it is at.
+
 ## To 0.6
 
 `migrate` changes nothing that is stored. One thing needs doing, and it is in the control repo:

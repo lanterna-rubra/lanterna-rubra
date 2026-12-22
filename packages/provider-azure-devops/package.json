@@ -1,6 +1,6 @@
 {
   "name": "@lanterna-rubra/provider-azure-devops",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Lanterna Rubra Azure DevOps provider: inventory, settings, directory and content of the repositories of a project, and fixes as pull requests",
   "license": "MIT",
   "repository": {

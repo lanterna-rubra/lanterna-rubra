@@ -182,7 +182,7 @@ existingSecret: lanterna-rubra
 ```
 
 ```bash
-helm install lanterna oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra --version 0.6.1 \
+helm install lanterna oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra --version 0.7.0 \
   --namespace lanterna-rubra --values values.yaml
 ```
 
@@ -704,10 +704,10 @@ release workflow, from the commit of the release.
 
 ```bash
 # The container image, by tag or by digest:
-gh attestation verify oci://ghcr.io/lanterna-rubra/lanterna-rubra:0.6.1 --repo lanterna-rubra/lanterna-rubra
+gh attestation verify oci://ghcr.io/lanterna-rubra/lanterna-rubra:0.7.0 --repo lanterna-rubra/lanterna-rubra
 
 # The Helm chart:
-gh attestation verify oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra:0.6.1 --repo lanterna-rubra/lanterna-rubra
+gh attestation verify oci://ghcr.io/lanterna-rubra/charts/lanterna-rubra:0.7.0 --repo lanterna-rubra/lanterna-rubra
 
 # A file downloaded from the release — the chart, a package, the bill of materials:
 gh attestation verify lanterna-rubra.cdx.json --repo lanterna-rubra/lanterna-rubra
@@ -719,7 +719,7 @@ vulnerability scanner is given the bill of materials beside the image. That it i
 workflow's own account of that image is attested too:
 
 ```bash
-gh attestation verify oci://ghcr.io/lanterna-rubra/lanterna-rubra:0.6.1 --repo lanterna-rubra/lanterna-rubra \
+gh attestation verify oci://ghcr.io/lanterna-rubra/lanterna-rubra:0.7.0 --repo lanterna-rubra/lanterna-rubra \
   --predicate-type https://cyclonedx.org/bom
 ```
 

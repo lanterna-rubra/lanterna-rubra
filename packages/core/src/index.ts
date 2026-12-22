@@ -58,6 +58,7 @@ export { createHost, type HostOptions, hostAllowed, type OrgDirectory } from "./
 export { readLocalRepoInfo } from "./local.ts";
 export * from "./model/index.ts";
 export { isGlob, matchGlob, normalizeRepoDir, normalizeRepoPath, withoutTrailingSlashes } from "./paths.ts";
+export { type Placement, placeEntry, safeRelativePath } from "./archive.ts";
 export * from "./policy.ts";
 export * from "./provider.ts";
 export { MemoryProvider, type MemoryRepository } from "./provider-memory.ts";

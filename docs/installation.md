@@ -58,6 +58,10 @@ the first run. The server installs them from the registry the lockfile points to
 
 Follow [GitHub App](github-app.md). You come back with an **App ID** and a **private key file**.
 
+For repositories at Azure DevOps — instead of GitHub's, or beside them — follow
+[Azure DevOps](azure-devops.md): you come back with two tokens, and the connection names a
+project.
+
 ## 3. Configure
 
 Get the Compose files — they are in [`deploy/compose`](../deploy/compose) of this repository —
@@ -145,6 +149,6 @@ the time in `lanterna-rubra.yml` ([Configuration](configuration.md)).
 |---|---|
 | `the configuration is not valid`, followed by a list | A variable in `.env` is missing or malformed. The list names each one. |
 | The run fails in stage `catalog` | The control repo could not be fetched or is not valid. The run's `error` is what `lr validate` would print; fix it in the control repo and push. The server tries again every five minutes until its first run completes. |
-| The run fails in stage `inventory`, with `401` or `403` | The App is not installed on the organization, lacks a permission, or the key does not belong to the App ID. See [GitHub App](github-app.md). |
+| The run fails in stage `inventory`, with `401` or `403` | The App is not installed on the organization, lacks a permission, or the key does not belong to the App ID. See [GitHub App](github-app.md). At Azure DevOps: the token ran out, lacks a scope, or its account is not in the project. See [Azure DevOps](azure-devops.md). |
 | `Isolation level "sandbox" is not available here` | See [isolation levels](operations.md#isolation-levels). |
 | `lr server status` shows no workers | The process is not running, or cannot reach the database. `docker compose ps`. |

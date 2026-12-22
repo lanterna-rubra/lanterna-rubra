@@ -250,7 +250,14 @@ export function RemediationPage() {
                         <span class="row-note">Missing: {connection.missing.join(", ")}</span>
                       </Show>
                     </td>
-                    <td>{connection.workflows ? "May be changed" : "Never changed"}</td>
+                    {/* Workflow files are set apart at GitHub alone: elsewhere a pipeline's file is a file. */}
+                    <td>
+                      {connection.provider !== "github"
+                        ? "Changed as any other file"
+                        : connection.workflows
+                          ? "May be changed"
+                          : "Never changed"}
+                    </td>
                     <td>{connection.checkedAt === null ? <span class="muted">Not yet</span> : relativeTime(connection.checkedAt)}</td>
                   </tr>
                 )}

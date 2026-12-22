@@ -12,7 +12,15 @@ const connection = z.strictObject({
     .describe("Name of the connection. Never reused for a different organization."),
   provider: z.enum(PROVIDER_IDS),
   organization: z.string().min(1).describe("The organization (or user) whose repositories are evaluated."),
-  apiUrl: z.url().optional().describe("API base URL. Set for GitHub Enterprise Server; defaults to https://api.github.com."),
+  project: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Azure DevOps: the project of the organization whose repositories are evaluated. Required there; GitHub has none."),
+  apiUrl: z
+    .url()
+    .optional()
+    .describe("API base URL. Set for GitHub Enterprise Server; defaults to https://api.github.com. Azure DevOps takes none."),
   mode: z
     .enum(["read-only", "read-write"])
     .default("read-only")
@@ -22,7 +30,9 @@ const connection = z.strictObject({
   allowWorkflows: z
     .boolean()
     .default(false)
-    .describe("Whether a fix may change a workflow file (.github/workflows/). Needs the provider's permission for it as well."),
+    .describe(
+      "GitHub: whether a fix may change a workflow file (.github/workflows/). Needs the provider's permission for it as well. Azure DevOps has no such permission, and takes no such setting.",
+    ),
 });
 
 const remediation = z.strictObject({
@@ -302,6 +312,34 @@ export function parseConfiguration(text: string, file = "lanterna-rubra.yml"): C
   parsed.data.connections.forEach((item, index) => {
     if (ids.has(item.id)) issues.push({ path: `connections[${index}].id`, message: `connection "${item.id}" is defined twice` });
     ids.add(item.id);
+    const at = (field: string) => `connections[${index}].${field}`;
+    if (item.provider === "azure-devops") {
+      if (item.project === undefined)
+        issues.push({
+          path: at("project"),
+          message:
+            "an Azure DevOps connection is an organization and one project of it: name the project (one connection for each project)",
+        });
+      else if (item.project.includes("/")) issues.push({ path: at("project"), message: "is the name of a project, which has no / in it" });
+      if (item.organization.includes("/"))
+        issues.push({
+          path: at("organization"),
+          message: "is the name of the organization alone, as in https://dev.azure.com/<organization>",
+        });
+      if (item.apiUrl !== undefined)
+        issues.push({
+          path: at("apiUrl"),
+          message: "is not taken for Azure DevOps: the provider is Azure DevOps Services, at dev.azure.com",
+        });
+      if (item.allowWorkflows)
+        issues.push({
+          path: at("allowWorkflows"),
+          message:
+            "is GitHub's: at Azure DevOps a pipeline's file needs no permission of its own, and a fix may change one as any other file",
+        });
+    } else if (item.project !== undefined) {
+      issues.push({ path: at("project"), message: "is Azure DevOps': a GitHub connection covers the organization, which has no projects" });
+    }
   });
   if (!isValidTimeZone(parsed.data.schedule.timezone)) {
     issues.push({ path: "schedule.timezone", message: `"${parsed.data.schedule.timezone}" is not a known time zone` });

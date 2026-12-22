@@ -46,7 +46,15 @@ interface Stored extends MemoryRepository {
  */
 export class MemoryProvider implements ScmProvider {
   readonly id: ProviderId;
-  readonly capabilities: ProviderCapabilities = { scopedTokens: false, customProperties: true, pullRequests: false };
+  readonly capabilities: ProviderCapabilities = {
+    scopedTokens: false,
+    customProperties: true,
+    pullRequests: false,
+    guardedPaths: [".github/workflows/"],
+    pullRequestBodyLimit: 60_000,
+    fileModes: true,
+    labels: "listed",
+  };
   readonly requests: Record<string, number> = {};
   directory: OrgDirectory;
   /** Repository names whose content cannot be fetched, to play a provider outage. */

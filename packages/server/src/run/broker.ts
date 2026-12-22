@@ -34,11 +34,15 @@ export class Pacer {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Spend `points` for a connection. When the budget does not allow it yet, returns when it will. */
-  take(connectionId: string, points: number): Date | undefined {
-    if (this.pointsPerMinute <= 0) return undefined;
-    const capacity = Math.max(points, this.pointsPerMinute / 4);
-    const perMs = this.pointsPerMinute / 60_000;
+  /**
+   * Spend `points` for a connection. When the budget does not allow it yet, returns when it will.
+   * `perMinute` is the connection's own budget, where its provider counts in another unit than
+   * the installation's default.
+   */
+  take(connectionId: string, points: number, perMinute: number = this.pointsPerMinute): Date | undefined {
+    if (perMinute <= 0) return undefined;
+    const capacity = Math.max(points, perMinute / 4);
+    const perMs = perMinute / 60_000;
     const at = this.now();
     const bucket = this.buckets.get(connectionId) ?? { points: capacity, at };
     bucket.points = Math.min(capacity, bucket.points + (at - bucket.at) * perMs);
@@ -69,7 +73,14 @@ export async function issueToken(db: Db, kit: ProviderKit, job: TokenRequest, pa
           .selectFrom("fix_attempt")
           .innerJoin("repository", "repository.id", "fix_attempt.repository_id")
           .innerJoin("connection", "connection.id", "fix_attempt.connection_id")
-          .select(["repository.full_name", "connection.id", "connection.provider", "connection.organization", "connection.api_url"])
+          .select([
+            "repository.full_name",
+            "connection.id",
+            "connection.provider",
+            "connection.organization",
+            "connection.project",
+            "connection.api_url",
+          ])
           .where("fix_attempt.id", "=", job.id)
           .where("fix_attempt.worker_id", "=", job.workerId)
           .where("fix_attempt.state", "=", "generating")
@@ -79,16 +90,23 @@ export async function issueToken(db: Db, kit: ProviderKit, job: TokenRequest, pa
           .selectFrom("job")
           .innerJoin("repository", "repository.id", "job.repository_id")
           .innerJoin("connection", "connection.id", "job.connection_id")
-          .select(["repository.full_name", "connection.id", "connection.provider", "connection.organization", "connection.api_url"])
+          .select([
+            "repository.full_name",
+            "connection.id",
+            "connection.provider",
+            "connection.organization",
+            "connection.project",
+            "connection.api_url",
+          ])
           .where("job.id", "=", job.id)
           .where("job.worker_id", "=", job.workerId)
           .where("job.status", "=", "active")
           .where("job.leased_until", ">", new Date())
           .executeTakeFirst();
   if (!row) throw new BrokerRefusedError(`${job.kind === "fix" ? "Fix" : "Job"} ${job.id} is not held by worker ${job.workerId}`);
-  const connection = { id: row.id, provider: row.provider, organization: row.organization, apiUrl: row.api_url };
+  const connection = { id: row.id, provider: row.provider, organization: row.organization, project: row.project, apiUrl: row.api_url };
   // The worker puts the job aside until then, and holds the connection's other jobs back too.
-  const wait = pacer?.take(row.id, kit.contentCost?.(connection) ?? 1);
+  const wait = pacer?.take(row.id, kit.contentCost?.(connection) ?? 1, kit.contentBudget?.(connection));
   if (wait !== undefined) throw new RateLimitedError(PACED, wait);
   return kit.provider(connection).mintToken(row.full_name);
 }

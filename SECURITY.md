@@ -66,3 +66,8 @@ welcome as an issue:
 What the engine trusts and what it does not, the threats it was designed against, where each
 credential lives, and what each isolation level confines are in
 [the specification, §12](docs/SPEC.md#12-security-model).
+
+What a credential reaches differs by provider. On GitHub a worker is handed a token for one
+repository that lasts an hour. Azure DevOps has no such token: a worker there is handed the
+personal access token the installation reads with, which reaches whatever its account does.
+[The guide](docs/azure-devops.md#what-a-token-reaches) says how to bound it.

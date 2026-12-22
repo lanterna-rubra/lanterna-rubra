@@ -38,14 +38,22 @@ const TARGET_OPTIONS: Options = {
 
 const SERVER_OPTIONS: Options = { server: { type: "string" }, format: { type: "string" } };
 
+/** For the commands that name a repository. */
+const REPOSITORY_HELP = `A repository is named as the server lists it: <owner>/<name>, which at Azure DevOps is
+"<project>/<repository>" — in quotes when a name has a space. Its name alone will do when
+only one repository has it.
+
+`;
+
 const SERVER_HELP = `      --server <url>         The server. Default: the LR_SERVER_URL environment variable.
       --format <human|json>  Output format. Default: human.
 
 The token is read from the LR_API_TOKEN environment variable.`;
 
-const TARGET_HELP = `      --repo <path|url>      The checkout to evaluate, or the URL of a repository at GitHub,
-                             which is read with the token in GITHUB_TOKEN: its files,
-                             settings and organization. Default: the current directory.
+const TARGET_HELP = `      --repo <path|url>      The checkout to evaluate, or the URL of a repository at GitHub
+                             or at Azure DevOps, which is read with the token in GITHUB_TOKEN
+                             or in AZURE_DEVOPS_EXT_PAT: its files, settings and organization.
+                             Default: the current directory.
       --control-repo <path>  The control repo, or a package of recipes. Default: found from
                              the current directory.
       --params <file>        YAML or JSON mapping recipe ids to parameter overrides.
@@ -184,7 +192,7 @@ ${SERVER_HELP}`,
     usage: "lr server rescan <owner>/<name> [--wait] [--server <url>]",
     help: `Evaluates every recipe on one repository, ignoring fingerprints.
 
-      --wait                 Wait for the run to end. Exit code 2 when it failed.
+${REPOSITORY_HELP}      --wait                 Wait for the run to end. Exit code 2 when it failed.
 ${SERVER_HELP}`,
     options: { ...SERVER_OPTIONS, wait: { type: "boolean" } },
     run: (values, positionals, _rest, io) => serverRescanCommand(values, positionals, io),
@@ -194,7 +202,7 @@ ${SERVER_HELP}`,
     usage: "lr server results <owner>/<name> [--status <status>]... [--server <url>]",
     help: `Prints the current result of every recipe for one repository.
 
-      --status <status>      Only results with this status. Repeatable.
+${REPOSITORY_HELP}      --status <status>      Only results with this status. Repeatable.
 ${SERVER_HELP}
 
 Exit code: 0 when nothing failed, 1 when a recipe failed, 2 when a recipe errored.`,
@@ -208,7 +216,7 @@ Exit code: 0 when nothing failed, 1 when a recipe failed, 2 when a recipe errore
 checks that it really fixes, and opens one pull request for it. Nothing is written unless the
 connection is declared read-write in the control repo and the provider grants it.
 
-      --preview              Only the change: generate it, check it, print its diff. Nothing is
+${REPOSITORY_HELP}      --preview              Only the change: generate it, check it, print its diff. Nothing is
                              delivered. Works on a read-only connection too.
       --wait                 Wait until the pull request is open, or the fix ended otherwise.
       --diff                 Print the diff of the change as well (with --wait).

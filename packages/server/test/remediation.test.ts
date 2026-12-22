@@ -25,6 +25,7 @@ describe("W1: nothing is written unless asked", () => {
     expect(status.connections).toEqual([
       {
         id: "main",
+        provider: "github",
         declared: "read-only",
         mode: "read-only",
         code: "not_declared",

@@ -6,6 +6,15 @@
   "definitions": {
     "id": { "type": ["string", "integer"] },
     "count": { "type": ["integer", "null"], "minimum": 1 },
+    "principal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tenantId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "certificate": { "type": "boolean" }
+      }
+    },
     "role": {
       "type": "object",
       "required": ["replicas"],
@@ -36,6 +45,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": { "url": { "type": "string" }, "ref": { "type": "string" } }
+    },
+    "azureDevOps": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "write": { "type": "boolean" },
+        "requestsPerMinute": { "$ref": "#/definitions/count" },
+        "principal": { "$ref": "#/definitions/principal" },
+        "writePrincipal": { "$ref": "#/definitions/principal" },
+        "loginUrl": { "type": "string" }
+      }
     },
     "github": {
       "type": "object",
@@ -82,6 +103,12 @@
         "internalToken": { "type": "string" },
         "apiTokens": { "type": "string" },
         "githubPrivateKey": { "type": "string" },
+        "azureDevOpsToken": { "type": "string" },
+        "azureDevOpsWriteToken": { "type": "string" },
+        "azureDevOpsClientSecret": { "type": "string" },
+        "azureDevOpsCertificate": { "type": "string" },
+        "azureDevOpsWriteClientSecret": { "type": "string" },
+        "azureDevOpsWriteCertificate": { "type": "string" },
         "githubWritePrivateKey": { "type": "string" },
         "signinGithubClientSecret": { "type": "string" },
         "otlpHeaders": { "type": "string" }

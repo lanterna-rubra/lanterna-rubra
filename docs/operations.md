@@ -195,6 +195,8 @@ address and the version. The chart runs the image of its own version unless `ima
 | `controlRepo.url`, `controlRepo.ref` | The control repo, and the branch, tag or commit to follow. |
 | `github.appId`, `github.installationId`, `github.apiUrl` | The GitHub App. |
 | `github.write.appId` | An App of its own for the remediator; its key is `github-write-private-key` in the Secret. |
+| `azureDevOps.principal.*`, `azureDevOps.writePrincipal.*`, `azureDevOps.loginUrl` | [A service principal](azure-devops.md#a-service-principal) in place of either token: its directory, its application id, and whether it signs in with a certificate. |
+| `azureDevOps.enabled`, `azureDevOps.write`, `azureDevOps.requestsPerMinute` | A connection at [Azure DevOps](azure-devops.md): the scheduler is given `azure-devops-token` of the Secret, and with `write` the remediator is given `azure-devops-write-token`. With `enabled`, `github.appId` is no longer required. |
 | `existingSecret` | The Secret above. Without it, the chart makes one from `secrets.*` — which puts the secrets in the values, and in what Helm stores of a release. |
 | `publicUrl`, `signIn.github.clientId`, `signIn.users`, `signIn.organizationMembers` | [Sign-in](sign-in.md) through GitHub, and who may. |
 | `worker.replicas`, `worker.concurrency` | How many workers, and how many repositories each evaluates at a time. |
@@ -576,6 +578,15 @@ Repositories whose stale recipes read only settings are never downloaded and cos
 
 With several schedulers, the pace applies to each; only the leading one hands out tokens in
 practice, since workers are pointed at one address.
+
+**Azure DevOps** counts its limit in units of its own, and shows nothing of it until a caller
+comes near. The server paces a connection there in requests — fetching a repository takes
+three — at `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE`, default 600: two hundred repositories a
+minute. Whatever is set, a delay the service asks for is waited out, and when it says nothing
+remains the connection pauses until it says otherwise, while the others go on. A run's
+`apiCalls` counts the requests by kind. In [the trial](validations/azure-devops.md) a run of
+17 repositories made 72, and 4,500 requests in a minute drew no word from the service; lower
+the pace if a run is told to wait.
 
 [^limits]: [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
     and [for the GraphQL API](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api),

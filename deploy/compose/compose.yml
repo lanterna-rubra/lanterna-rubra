@@ -39,6 +39,17 @@ services:
       LR_CONTROL_REPO: ${LR_CONTROL_REPO:?Set LR_CONTROL_REPO in .env}
       LR_GITHUB_APP_ID: ${LR_GITHUB_APP_ID:?Set LR_GITHUB_APP_ID in .env}
       LR_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github_private_key
+      # With a connection at Azure DevOps: the token that reads, and the one that writes
+      # (docs/azure-devops.md). Both empty leaves the installation with GitHub alone.
+      LR_AZURE_DEVOPS_TOKEN: ${LR_AZURE_DEVOPS_TOKEN:-}
+      LR_AZURE_DEVOPS_WRITE_TOKEN: ${LR_AZURE_DEVOPS_WRITE_TOKEN:-}
+      # Or service principals in place of them.
+      LR_AZURE_DEVOPS_TENANT_ID: ${LR_AZURE_DEVOPS_TENANT_ID:-}
+      LR_AZURE_DEVOPS_CLIENT_ID: ${LR_AZURE_DEVOPS_CLIENT_ID:-}
+      LR_AZURE_DEVOPS_CLIENT_SECRET: ${LR_AZURE_DEVOPS_CLIENT_SECRET:-}
+      LR_AZURE_DEVOPS_WRITE_TENANT_ID: ${LR_AZURE_DEVOPS_WRITE_TENANT_ID:-}
+      LR_AZURE_DEVOPS_WRITE_CLIENT_ID: ${LR_AZURE_DEVOPS_WRITE_CLIENT_ID:-}
+      LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET: ${LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET:-}
       LR_API_TOKENS: ${LR_API_TOKENS:?Set LR_API_TOKENS in .env}
       # Sign-in through GitHub; all empty leaves the API token as the only way in.
       LR_PUBLIC_URL: ${LR_PUBLIC_URL:-}

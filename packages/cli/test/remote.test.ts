@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { FakeAzureDevOps } from "@lanterna-rubra/provider-azure-devops/fake";
 import { FakeGitHub } from "@lanterna-rubra/provider-github/fake";
 
 import { controlRepoWithTestRecipes, lr, tempDir, testId, yamlRecipe } from "./helpers.ts";
@@ -171,5 +172,85 @@ describe("lr run --repo <url>", () => {
     const result = await lr(["run", "--repo", repo, "--recipe", testId("readme-exists")], root, env);
     expect(result.code).toBe(1);
     expect(fake.log.length).toBeGreaterThan(0);
+  });
+});
+
+describe("lr run --repo <url of a repository at Azure DevOps>", () => {
+  let fake: FakeAzureDevOps;
+  let env: Record<string, string>;
+  let root: string;
+  const address = (name: string) => `${fake.url}/contoso/Payments%20Platform/_git/${encodeURIComponent(name)}`;
+
+  beforeAll(() => {
+    fake = new FakeAzureDevOps({ organization: "contoso", project: "Payments Platform", tokens: { "fake-pat": { name: "me" } } }).start();
+    fake.members = ["ana@example.com", "ben@example.com"];
+    fake.teams = { platform: ["ana@example.com"] };
+    fake.addRepository({ name: "Billing API", files: { "README.md": "# billing\n", LICENSE: "MIT" } });
+    fake.protect("Billing API", 2);
+    fake.addRepository({ name: "tools.git", defaultBranch: "master", files: { "main.go": "package main\n" } });
+    env = { AZURE_DEVOPS_EXT_PAT: "fake-pat", LR_AZURE_DEVOPS_URL: fake.url };
+    root = controlRepoWithTestRecipes(
+      {
+        "recipes/in-payments.yml": yamlRecipe(
+          "in-payments",
+          "  appliesTo:\n    attributes: { project: Payments Platform }\n  check:\n    fileExists: README.md",
+        ),
+      },
+      ["in-payments"],
+    );
+  });
+  afterAll(async () => {
+    await fake.stop();
+  });
+
+  test("the host of the URL says which provider: files, settings, teams and the project come from Azure DevOps", async () => {
+    const before = leftovers();
+    const json = (await lr(["run", "--repo", address("Billing API"), "--format", "json"], root, env)).json();
+    expect(json.repository).toMatchObject({
+      provider: "azure-devops",
+      fullName: "Payments Platform/Billing API",
+      defaultBranch: "main",
+      headSha: fake.branches("Billing API").main,
+    });
+    expect(json.repository.attributes).toMatchObject({ org: "contoso", project: "Payments Platform", archived: false, fork: false });
+    expect(json.skipped).toEqual([]);
+    const status = Object.fromEntries(json.results.map((item: { recipeId: string; status: string }) => [item.recipeId, item.status]));
+    expect(status).toMatchObject({
+      [testId("readme-exists")]: "pass",
+      [testId("default-branch-protected")]: "pass",
+      [testId("default-branch-requires-review")]: "pass",
+      "in-payments": "pass",
+    });
+    // Read-only, and the download is gone.
+    expect(fake.writes).toEqual([]);
+    expect(leftovers()).toBe(before);
+  });
+
+  test("a name that ends in .git is the repository of that name, or the one without the ending", async () => {
+    const exact = (await lr(["run", "--repo", address("tools.git"), "--format", "json"], root, env)).json();
+    expect(exact.repository).toMatchObject({ fullName: "Payments Platform/tools.git", defaultBranch: "master" });
+    const cloned = (await lr(["run", "--repo", address("Billing API.git"), "--format", "json"], root, env)).json();
+    expect(cloned.repository.fullName).toBe("Payments Platform/Billing API");
+  });
+
+  test("problems are usage errors that say what to do", async () => {
+    const cases: Array<[string[], Record<string, string>, string]> = [
+      [["run", "--repo", "https://dev.azure.com/contoso/acme/_git/api"], {}, "set AZURE_DEVOPS_EXT_PAT"],
+      // The token of one provider is never what another is asked with.
+      [
+        ["run", "--repo", "https://dev.azure.com/contoso/acme/_git/api"],
+        { GITHUB_TOKEN: "fake-personal-token" },
+        "set AZURE_DEVOPS_EXT_PAT",
+      ],
+      [["run", "--repo", address("ghost")], env, "Payments Platform/ghost does not exist, or the token cannot read it"],
+      [["run", "--repo", "https://dev.azure.com/contoso/acme"], env, "is not the URL of a repository (https://dev.azure.com/"],
+      [["run", "--repo", address("Billing API")], { ...env, AZURE_DEVOPS_EXT_PAT: "not-a-token" }, "--repo: "],
+      [["fix", "--repo", address("Billing API"), "--recipe", "in-payments", "--apply"], env, "--apply needs a local checkout"],
+    ];
+    for (const [args, extra, message] of cases) {
+      const result = await lr(args, root, extra);
+      expect(result.code, args.join(" ")).toBe(3);
+      expect(result.stderr, args.join(" ")).toContain(message);
+    }
   });
 });

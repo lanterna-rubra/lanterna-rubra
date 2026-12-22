@@ -12,6 +12,22 @@ import { parsePairs } from "./telemetry/otlp.ts";
 export const ROLES = ["api", "scheduler", "worker", "remediator", "all", "migrate"] as const;
 export type Role = (typeof ROLES)[number];
 
+/**
+ * How Azure DevOps is asked: with a personal access token, which is somebody's, or as a service
+ * principal of Microsoft Entra ID, which is nobody's and whose tokens last about an hour.
+ */
+export type AzureDevOpsCredentials =
+  | { kind: "token"; token: string }
+  | {
+      kind: "principal";
+      tenantId: string;
+      clientId: string;
+      /** A client secret. This, or a certificate. */
+      clientSecret?: string;
+      /** A certificate with its private key, as PEM. */
+      certificate?: string;
+    };
+
 export type GitHubCredentials =
   { kind: "app"; appId: string; privateKey: string; installationId?: string } | { kind: "token"; token: string };
 
@@ -26,6 +42,14 @@ export interface ServerSettings {
   /** A second GitHub App, for writing alone. Read by the remediator and by nothing else. */
   githubWrite?: Extract<GitHubCredentials, { kind: "app" }>;
   githubApiUrl?: string;
+  /** What Azure DevOps is read with. */
+  azureDevOps?: AzureDevOpsCredentials;
+  /** What writes to Azure DevOps. Read by the remediator and by nothing else. */
+  azureDevOpsWrite?: AzureDevOpsCredentials;
+  /** Where Azure DevOps is, when it is not `https://dev.azure.com`: a stand-in, for a test. */
+  azureDevOpsUrl?: string;
+  /** Where Microsoft Entra ID is, when it is not `https://login.microsoftonline.com`: another cloud's, or a stand-in. */
+  azureDevOpsLoginUrl?: string;
   apiTokens: ApiToken[];
   /** The address people reach the server at, e.g. https://lanterna.example.com. */
   publicUrl?: string;
@@ -59,6 +83,8 @@ export interface ServerSettings {
   workerStopSeconds: number;
   /** Provider rate-limit points the installation may spend per minute and connection on repository content. 0: no pacing. */
   providerPointsPerMinute: number;
+  /** Requests for repository content the installation may make per minute and connection at Azure DevOps. 0: no pacing. */
+  azureDevOpsRequestsPerMinute: number;
   /** Requests that create content the remediator makes on one connection, at most: in a minute and in an hour. */
   writeRequestsPerMinute: number;
   writeRequestsPerHour: number;
@@ -87,6 +113,10 @@ type Env = Record<string, string | undefined>;
  * with a `_FILE` suffix, as the path of a file that holds them — which is how container
  * platforms mount them.
  */
+/** The variables a credential of Azure DevOps came from, for a message. */
+const azureNamed = (credentials: AzureDevOpsCredentials): string =>
+  credentials.kind === "token" ? "LR_AZURE_DEVOPS_TOKEN" : "LR_AZURE_DEVOPS_TENANT_ID, LR_AZURE_DEVOPS_CLIENT_ID";
+
 export function readSettings(role: Role, env: Env = process.env): ServerSettings {
   const problems: string[] = [];
   const plain = (name: string): string | undefined => {
@@ -144,6 +174,7 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     workerConcurrency: integer("LR_WORKER_CONCURRENCY", 4, 1, 256),
     workerStopSeconds: integer("LR_WORKER_STOP_SECONDS", 90, 1, 86_400),
     providerPointsPerMinute: integer("LR_PROVIDER_POINTS_PER_MINUTE", 700, 0, 100_000),
+    azureDevOpsRequestsPerMinute: integer("LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE", 600, 0, 100_000),
     // GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; the defaults stay under both.
     writeRequestsPerMinute: integer("LR_WRITE_REQUESTS_PER_MINUTE", 60, 5, 1_000_000),
     writeRequestsPerHour: integer("LR_WRITE_REQUESTS_PER_HOUR", 400, 5, 1_000_000),
@@ -237,9 +268,84 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
       if (installationId !== undefined) settings.githubWrite.installationId = installationId;
     }
   }
-  if (role === "remediator" && settings.githubWrite === undefined && settings.github?.kind !== "app")
+
+  // Azure DevOps: a token that reads, and one that writes, which the remediator alone is given.
+  // Each is a personal access token or a service principal of Microsoft Entra ID, never both.
+  const azureCredentials = (names: {
+    token: string;
+    tenantId: string;
+    clientId: string;
+    clientSecret: string;
+    certificate: string;
+  }): AzureDevOpsCredentials | undefined => {
+    const token = secret(names.token);
+    const tenantId = plain(names.tenantId);
+    const clientId = plain(names.clientId);
+    const clientSecret = secret(names.clientSecret);
+    const certificate = secret(names.certificate);
+    if ([tenantId, clientId, clientSecret, certificate].every((value) => value === undefined))
+      return token === undefined ? undefined : { kind: "token", token };
+    const before = problems.length;
+    if (token !== undefined)
+      problems.push(
+        `${names.token} and a service principal (${names.tenantId}, ${names.clientId}) are both given: one kind of credential at a time.`,
+      );
+    if (tenantId === undefined) problems.push(`${names.tenantId}: required for a service principal. The directory (tenant) it is of.`);
+    if (clientId === undefined) problems.push(`${names.clientId}: required for a service principal. Its application (client) id.`);
+    if ((clientSecret === undefined) === (certificate === undefined))
+      problems.push(
+        `A service principal signs in with ${names.clientSecret} or with ${names.certificate}_FILE: ${clientSecret === undefined ? "one of them is required" : "one of them, not both"}.`,
+      );
+    if (problems.length > before || tenantId === undefined || clientId === undefined) return undefined;
+    return {
+      kind: "principal",
+      tenantId,
+      clientId,
+      ...(clientSecret === undefined ? {} : { clientSecret }),
+      ...(certificate === undefined ? {} : { certificate: certificate.replaceAll("\\n", "\n") }),
+    };
+  };
+  const azureProblems = problems.length;
+  const azureReads = azureCredentials({
+    token: "LR_AZURE_DEVOPS_TOKEN",
+    tenantId: "LR_AZURE_DEVOPS_TENANT_ID",
+    clientId: "LR_AZURE_DEVOPS_CLIENT_ID",
+    clientSecret: "LR_AZURE_DEVOPS_CLIENT_SECRET",
+    certificate: "LR_AZURE_DEVOPS_CERTIFICATE",
+  });
+  if (azureReads !== undefined) settings.azureDevOps = azureReads;
+  const azureWrites = azureCredentials({
+    token: "LR_AZURE_DEVOPS_WRITE_TOKEN",
+    tenantId: "LR_AZURE_DEVOPS_WRITE_TENANT_ID",
+    clientId: "LR_AZURE_DEVOPS_WRITE_CLIENT_ID",
+    clientSecret: "LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET",
+    certificate: "LR_AZURE_DEVOPS_WRITE_CERTIFICATE",
+  });
+  if (azureWrites !== undefined) {
+    if (!remediates)
+      problems.push(
+        azureWrites.kind === "token"
+          ? `The ${role} role must not be given the token that writes to Azure DevOps (LR_AZURE_DEVOPS_WRITE_TOKEN): only the remediator writes.`
+          : `The ${role} role must not be given the service principal that writes to Azure DevOps (LR_AZURE_DEVOPS_WRITE_*): only the remediator writes.`,
+      );
+    else settings.azureDevOpsWrite = azureWrites;
+  }
+  // Credentials that were given and are not usable are one mistake, and said once.
+  const azureMistaken = problems.length > azureProblems;
+  const azureDevOpsUrl = plain("LR_AZURE_DEVOPS_URL");
+  if (azureDevOpsUrl !== undefined) settings.azureDevOpsUrl = withoutTrailingSlashes(azureDevOpsUrl);
+  const azureDevOpsLoginUrl = plain("LR_AZURE_DEVOPS_LOGIN_URL");
+  if (azureDevOpsLoginUrl !== undefined) settings.azureDevOpsLoginUrl = withoutTrailingSlashes(azureDevOpsLoginUrl);
+
+  if (
+    role === "remediator" &&
+    settings.githubWrite === undefined &&
+    settings.github?.kind !== "app" &&
+    settings.azureDevOpsWrite === undefined &&
+    !azureMistaken
+  )
     problems.push(
-      "The remediator needs a GitHub App that may write: LR_GITHUB_WRITE_APP_ID and LR_GITHUB_WRITE_PRIVATE_KEY, or LR_GITHUB_APP_ID and LR_GITHUB_PRIVATE_KEY. A personal token never writes.",
+      "The remediator needs a GitHub App that may write: LR_GITHUB_WRITE_APP_ID and LR_GITHUB_WRITE_PRIVATE_KEY, or LR_GITHUB_APP_ID and LR_GITHUB_PRIVATE_KEY. A personal token never writes. Or, where it writes to Azure DevOps alone, what writes there: LR_AZURE_DEVOPS_WRITE_TOKEN, or a service principal (LR_AZURE_DEVOPS_WRITE_TENANT_ID, LR_AZURE_DEVOPS_WRITE_CLIENT_ID and its secret or certificate).",
     );
 
   const tokens = secret("LR_API_TOKENS");
@@ -320,10 +426,18 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     if (internalToken === undefined) problems.push("LR_INTERNAL_TOKEN: required. The secret workers and schedulers share.");
     if (settings.github !== undefined)
       problems.push("A worker must not be given provider credentials (LR_GITHUB_*): it gets a token per job from the scheduler.");
+    if (settings.azureDevOps !== undefined)
+      problems.push(
+        `A worker must not be given provider credentials (${azureNamed(settings.azureDevOps)}): it gets a token per job from the scheduler.`,
+      );
   }
   if (role === "api" && settings.github !== undefined)
     problems.push(
       "The api role must not be given provider credentials (LR_GITHUB_*): it never reads from the provider. Sign-in has its own, LR_SIGNIN_GITHUB_*, which can read nothing.",
+    );
+  if (role === "api" && settings.azureDevOps !== undefined)
+    problems.push(
+      `The api role must not be given provider credentials (${azureNamed(settings.azureDevOps)}): it never reads from the provider.`,
     );
   if (role === "scheduler" && internalToken === undefined)
     problems.push("LR_INTERNAL_TOKEN: required. The secret workers and schedulers share.");

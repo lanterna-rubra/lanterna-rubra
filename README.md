@@ -97,6 +97,7 @@ It tracks the pull request until it is merged, declined, taken over by a person,
 - Operators can pause all fixes across the installation. You can also pause them in the control repository.
 
 See [Fixes and campaigns](docs/fixes.md) and [GitHub App permissions](docs/github-app.md).
+Repositories at Azure DevOps are read and fixed the same way: see [Azure DevOps](docs/azure-devops.md).
 
 ## Self-hosting
 

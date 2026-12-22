@@ -34,7 +34,11 @@ async function toUpsert(
   repository: ProviderRepository,
   exclusions: ScopeExclusions,
 ): Promise<RepositoryUpsert> {
-  const attributes = providerMetadataAttributes.resolve(repository, { id: connection.id, organization: connection.organization });
+  const attributes = providerMetadataAttributes.resolve(repository, {
+    id: connection.id,
+    organization: connection.organization,
+    project: connection.project,
+  });
   const info = repoInfoOf(provider.id, repository, attributes);
   const row: RepositoryUpsert = {
     providerId: repository.id,

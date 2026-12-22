@@ -68,7 +68,7 @@ export default defineRecipe({
 | `dependsOn` | no | Recipe ids that must pass first. See [Dependencies](#dependencies). |
 | `inputs` | no | What the result depends on: `content`, `settings`, `org`, `external`, `clock`. Default `["content"]`. See [What a result depends on](#what-a-result-depends-on). |
 | `ttl` | with `external` | How long a result that depends on the outside world stays valid: `"30m"`, `"12h"`, `"7d"`, `"2w"`. |
-| `providers` | no | Restrict to named providers, for example `github`. A local checkout is never excluded. |
+| `providers` | no | Restrict to named providers: `github`, `azure-devops`. A repository of another provider is `not_applicable`. A local checkout is never excluded. |
 | `params` | no | A schema for parameters. See [Parameters](#parameters). |
 | `network` | no | Hosts the recipe may call through `ctx.http`. Default: none. |
 | `secrets` | no | Secrets the recipe may ask for through `ctx.secrets`, by name. Default: none. See [Secrets](#secrets). |
@@ -257,6 +257,16 @@ provider. Every field is optional: a provider that has no such concept leaves it
 
 On GitHub, `defaultBranch` combines classic branch protection and rulesets: each field states
 what is actually enforced, whichever mechanism enforces it.
+
+At Azure DevOps it is read from the branch policies that are enabled, block, and apply to the
+default branch: with one the branch is `protected` and `requiresPullRequest`;
+`requiredApprovals` is the *minimum number of reviewers*; the required checks are the *build
+validation* and *status check* policies; `merge.*` is the *merge strategy*. What the service
+has no counterpart for is **absent**, not `false` — `description`, `homepage`, `lastPushAt`,
+`features`, `requiresCodeOwnerReview`, `allowsForcePush`, `allowsDeletion`,
+`requiresSignedCommits`, `allowAutoMerge`, `deleteBranchOnMerge` — so a recipe that reads one
+of them says what an absent value means, or declares `providers: [github]`. See
+[Azure DevOps](azure-devops.md#what-is-different-from-github).
 
 Settings are a snapshot taken when the repositories were listed. A recipe reads the snapshot
 its result is filed under, never a live value; a change of settings is seen by the next run.
@@ -677,7 +687,7 @@ Options shared by `run` and `fix`:
 | Option | Meaning |
 |---|---|
 | `--repo <path>` | The checkout. Default: the current directory. Files ignored by Git are not part of it. |
-| `--repo <url>` | A repository at GitHub, `https://github.com/<owner>/<name>`: the head commit of its default branch, its settings and its organization, read with the token in `GITHUB_TOKEN`. See [A checkout and a commit](#a-checkout-and-a-commit). |
+| `--repo <url>` | A repository at GitHub, `https://github.com/<owner>/<name>`, or at Azure DevOps, `https://dev.azure.com/<organization>/<project>/_git/<name>`: the head commit of its default branch, its settings and its organization, read with the token in `GITHUB_TOKEN`, or in `AZURE_DEVOPS_EXT_PAT` there. See [A checkout and a commit](#a-checkout-and-a-commit). |
 | `--control-repo <path>` | The control repo, when not found from the current directory. |
 | `--params <file>` | YAML or JSON mapping recipe ids to parameter values. |
 | `--context <file>` | YAML or JSON with `settings`, `org` (`members`, `teams`) and `attributes`. |
@@ -704,7 +714,9 @@ recipe, a catalog that is not valid. What exists only on a laptop is tried with 
 
 With `--repo <url>`, `GITHUB_TOKEN` (or `GH_TOKEN`) is sent to `github.com` only. For a GitHub
 Enterprise Server, name its API in `LR_GITHUB_API_URL`. A token that cannot read the
-organization's members leaves the recipes that need them skipped, and says so.
+organization's members leaves the recipes that need them skipped, and says so. A URL at
+`dev.azure.com` is read with `AZURE_DEVOPS_EXT_PAT` (or `LR_AZURE_DEVOPS_TOKEN`), which is
+sent there only.
 
 ### Exit codes
 
@@ -910,7 +922,7 @@ that is not committed, or not on the default branch.
   recipes on your own machine; it is not a security boundary, and the 60-second timeout cannot
   interrupt a recipe stuck in a synchronous loop. On the server every repository is evaluated
   in a separate process ([isolation levels](operations.md#isolation-levels)).
-- **GitHub only.**
+- **GitHub, and Azure DevOps Services.** No other provider, and no Azure DevOps Server.
 - **Policies and exemptions are files in the control repo.** They cannot be created through
   the API or the [web UI](ui.md); see the
   [limits of policies](policies.md#limits-of-this-version).

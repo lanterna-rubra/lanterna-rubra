@@ -12,6 +12,7 @@ export {
   apiUrlForHost,
   contentClient,
   downloadRepository,
+  GITHUB_TRAITS,
   GitHubProvider,
   type GitHubProviderOptions,
   parseRepositoryReference,

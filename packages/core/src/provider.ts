@@ -7,8 +7,16 @@ import type { AttributeValue, NormalizedSettings, ProviderId, RepoInfo } from ".
 export interface ProviderRepository {
   /** The provider's immutable identifier: it survives renames and transfers. */
   id: string;
+  /**
+   * What holds the repository at the provider: an organization or a user at GitHub, a project at
+   * Azure DevOps. It has no `/` in it; it may have spaces and upper case.
+   */
   owner: string;
   name: string;
+  /**
+   * `<owner>/<name>`: two parts, taken apart at the first `/`. It is how the repository is named
+   * in a policy's reference, in the API and on the command line, as the provider writes it.
+   */
   fullName: string;
   url: string;
   defaultBranch?: string;
@@ -28,8 +36,29 @@ export interface ProviderRepository {
   settings: NormalizedSettings;
 }
 
-export interface ProviderCapabilities {
-  /** Whether `mintToken` returns a token restricted to one repository. */
+/**
+ * What is true of a provider whatever credentials it is given: known to a process that holds
+ * none, such as a worker.
+ */
+export interface ProviderTraits {
+  /**
+   * Paths a fix may change only where the provider grants a permission of its own for them, as
+   * prefixes: workflow files at GitHub. None where the provider has no such permission.
+   */
+  guardedPaths: readonly string[];
+  /** The longest body a pull request is given, in characters. */
+  pullRequestBodyLimit: number;
+  /** Whether a commit made through the provider can make a file executable. */
+  fileModes: boolean;
+  /**
+   * `listed`: a repository keeps a list of labels, and only those on it are put on a pull request.
+   * `free`: a label exists by being put on, and every one asked for is.
+   */
+  labels: "listed" | "free";
+}
+
+export interface ProviderCapabilities extends ProviderTraits {
+  /** Whether `mintToken` returns a token restricted to one repository. Where it does not, a worker is handed whatever the provider reads with. */
   scopedTokens: boolean;
   customProperties: boolean;
   /** Whether the provider can deliver a fix as a pull request at all. Whether it may is `writeAccess`. */
@@ -65,6 +94,21 @@ export interface RateLimit {
   remaining: number;
   /** ISO timestamp at which `remaining` returns to `limit`. */
   resetAt: string;
+}
+
+/** One request as it was sent: what kind, when, how long, and what answered. Never its address, its body or its token. */
+export interface ObservedRequest {
+  kind: string;
+  method: string;
+  resource: string;
+  /** Milliseconds since the epoch. */
+  startedAt: number;
+  durationMs: number;
+  /** Absent when no answer came. */
+  status?: number;
+  /** What is left of the budget the answer reported, if it reported one. */
+  remaining?: number;
+  error?: string;
 }
 
 export interface ProviderUsage {
@@ -179,11 +223,16 @@ export interface RepositoryWriter {
   }): Promise<{ sha: string }>;
   /** The pull request of a branch: the open one, else the latest. Null when there never was one. */
   findPullRequest(branch: string): Promise<PullRequest | null>;
+  /** Refused with a `ProviderError` of status 422 when the branch has an open pull request already. */
   openPullRequest(input: { branch: string; base: string; title: string; body: string }): Promise<PullRequest>;
   updatePullRequest(number: number, changes: { title?: string; body?: string }): Promise<void>;
   closePullRequest(number: number): Promise<void>;
   comment(number: number, body: string): Promise<void>;
-  /** Put on those of `labels` that exist in the repository; none is created. Returns the ones put on. */
+  /**
+   * Put labels on a pull request, and return the ones put on. Where labels are a list the
+   * repository keeps (`labels: "listed"`), only those on the list, and none is created; where a
+   * label exists by being put on, all of them.
+   */
   label(number: number, labels: readonly string[]): Promise<string[]>;
   /** Remove a branch. Nothing happens when it is gone already. */
   deleteBranch(branch: string): Promise<void>;
@@ -234,7 +283,10 @@ export class RateLimitedError extends EngineError {
 
 /** Where repository attributes come from (SPEC §5.4, §15). */
 export interface AttributeSource {
-  resolve(repository: ProviderRepository, connection: { id: string; organization?: string }): Record<string, AttributeValue>;
+  resolve(
+    repository: ProviderRepository,
+    connection: { id: string; organization?: string; project?: string | null },
+  ): Record<string, AttributeValue>;
 }
 
 /**
@@ -246,6 +298,8 @@ export const providerMetadataAttributes: AttributeSource = {
     const attributes: Record<string, AttributeValue> = { ...repository.properties };
     attributes.connection = connection.id;
     attributes.org = connection.organization ?? repository.owner;
+    // Where a connection covers one project of an organization, as at Azure DevOps.
+    if (connection.project !== undefined && connection.project !== null) attributes.project = connection.project;
     attributes.archived = repository.archived;
     attributes.fork = repository.fork;
     // The moment of creation never changes; the moment of the last push is not an attribute a

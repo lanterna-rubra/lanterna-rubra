@@ -2,16 +2,17 @@
  * The dependency direction between packages (M0 task A1, extended in M1), checked from the source:
  *
  *   cli → sdk → declarative → core
- *   cli → provider-github → core
- *   server → store → core,  server → provider-github, declarative
+ *   cli → provider-github, provider-azure-devops → core
+ *   server → store → core,  server → provider-github, provider-azure-devops, declarative
  *
  * `standard-catalog` holds the recipes that tests and trials run with. Tests and scripts may
  * import it; nothing the product is built from does.
  *
  * A package may import the packages to its right, by name. Nothing is imported by relative path
  * across a package boundary, and what recipes bundle (`core/src/model`) imports nothing at all
- * outside itself. Neither the engine nor the store knows a provider; the server names GitHub
- * in one file, and keeps its own source in folders by subject with a direction between them.
+ * outside itself. Neither the engine nor the store knows a provider; the server names each
+ * provider in one file of its own, and keeps its source in folders by subject with a direction
+ * between them.
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -24,9 +25,10 @@ const ALLOWED: Record<string, string[]> = {
   sdk: ["core", "declarative"],
   "standard-catalog": ["core", "declarative", "sdk"],
   "provider-github": ["core"],
+  "provider-azure-devops": ["core"],
   store: ["core"],
-  cli: ["core", "declarative", "sdk", "standard-catalog", "provider-github"],
-  server: ["core", "declarative", "standard-catalog", "provider-github", "store", "ui"],
+  cli: ["core", "declarative", "sdk", "standard-catalog", "provider-github", "provider-azure-devops"],
+  server: ["core", "declarative", "standard-catalog", "provider-github", "provider-azure-devops", "store", "ui"],
   // The web UI knows the server only by its API.
   ui: [],
 };
@@ -101,7 +103,8 @@ test("the server names a provider in one place only", () => {
   const users = sources(src).filter((file) =>
     imports(join(src, file)).some((specifier) => specifier.startsWith("@lanterna-rubra/provider-")),
   );
-  expect(users).toEqual(["wiring.ts"]);
+  // A module for each provider, and nothing else: `wiring.ts` chooses between them.
+  expect(users).toEqual(["wiring-azure-devops.ts", "wiring-github.ts"]);
 });
 
 test("inside the server, a folder imports the folders below it and never the ones above", () => {

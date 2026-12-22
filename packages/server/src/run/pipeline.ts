@@ -232,7 +232,14 @@ async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRo
         const target = await db
           .selectFrom("repository")
           .innerJoin("connection", "connection.id", "repository.connection_id")
-          .select(["repository.full_name", "connection.id", "connection.provider", "connection.organization", "connection.api_url"])
+          .select([
+            "repository.full_name",
+            "connection.id",
+            "connection.provider",
+            "connection.organization",
+            "connection.project",
+            "connection.api_url",
+          ])
           .where("repository.id", "=", run.params.repositoryId ?? -1)
           .executeTakeFirst();
         if (!target) throw new CatalogBuildError([`Repository ${run.params.repositoryId} is not in the inventory`]);
@@ -240,6 +247,7 @@ async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRo
           id: target.id,
           provider: target.provider,
           organization: target.organization,
+          project: target.project,
           apiUrl: target.api_url,
         };
         const found = await syncRepository(deps, deps.kit.provider(connection), connection, target.full_name, exclusions);
@@ -251,6 +259,7 @@ async function driveRun(deps: PipelineDeps, telemetry: Telemetry, started: RunRo
           id: item.id,
           provider: item.provider,
           organization: item.organization,
+          project: item.project ?? null,
           apiUrl: item.apiUrl ?? null,
         };
         try {

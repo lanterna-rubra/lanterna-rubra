@@ -1,24 +1,21 @@
 /**
- * Where the server meets the GitHub provider. This is the only module of the server that
- * imports one: everything else is written against `ProviderKit`.
+ * Where the server meets its providers. Each provider has a module of its own —
+ * `wiring-github.ts`, `wiring-azure-devops.ts` — which are the only modules of the server that
+ * import one; this one chooses between them, and everything else is written against `ProviderKit`.
  */
-import { ProviderError, type RateLimit, type ScmProvider, type SignInProvider } from "@lanterna-rubra/core";
-import {
-  apiUrlForHost,
-  contentClient,
-  downloadRepository,
-  type GitHubClient,
-  GitHubProvider,
-  githubSignIn,
-  type ObservedRequest,
-  parseRepositoryReference,
-} from "@lanterna-rubra/provider-github";
+import { ProviderError, type RateLimit, type SignInProvider } from "@lanterna-rubra/core";
 import { type Db, reportRateLimit } from "@lanterna-rubra/store";
 
-import { directoryControlSource, providerControlSource } from "./catalog/control.ts";
-import type { ConnectionRef, ControlSource, ProviderKit } from "./deps.ts";
-import type { GitHubCredentials, ServerSettings } from "./settings.ts";
+import { directoryControlSource } from "./catalog/control.ts";
+import { type ConnectionRef, type ControlSource, type ProviderKit, type ProviderObserver } from "./deps.ts";
+import type { AzureDevOpsCredentials, ServerSettings } from "./settings.ts";
 import { statusClass, type Telemetry } from "./telemetry/index.ts";
+import { azureDevOpsControlSource, azureDevOpsCredential, azureDevOpsKit, isAzureDevOpsControlRepo } from "./wiring-azure-devops.ts";
+import { githubControlSource, githubKit, githubSignInProviders } from "./wiring-github.ts";
+
+export { CONTROL_REQUESTS, type ProviderObserver } from "./deps.ts";
+export { azureDevOpsCredential, azureDevOpsKit, type AzureDevOpsKitOptions } from "./wiring-azure-devops.ts";
+export { githubKit, type GitHubKitOptions } from "./wiring-github.ts";
 
 /**
  * Pass on what a provider says about its limits to the database, where every process of the
@@ -37,12 +34,6 @@ export function rateLimitReporter(db: Db): (connectionId: string, limit: RateLim
       resetAt: limit.resetAt,
     }).catch(() => {});
   };
-}
-
-/** What is told of the requests a kit makes: each one, and each wait for a limit of the provider. */
-export interface ProviderObserver {
-  onRequest(connectionId: string, request: ObservedRequest): void;
-  onWait(connectionId: string, wait: { resource: string; ms: number }): void;
 }
 
 /**
@@ -81,123 +72,101 @@ export function providerObserver(telemetry: Telemetry): ProviderObserver {
   };
 }
 
-export interface GitHubKitOptions {
-  credentials?: GitHubCredentials;
-  /** Overrides the API URL of every connection. For GitHub Enterprise Server set it per connection instead. */
-  apiUrl?: string;
+/**
+ * One kit for an installation whose connections are at more than one provider: each is served by
+ * the kit of its provider, and a connection whose provider has none is refused where it is used.
+ */
+export function kitsByProvider(kits: Readonly<Record<string, ProviderKit>>): ProviderKit {
+  const of = (connection: ConnectionRef): ProviderKit => {
+    const kit = Object.hasOwn(kits, connection.provider) ? kits[connection.provider] : undefined;
+    if (!kit)
+      throw new ProviderError(`Connection "${connection.id}" uses provider "${connection.provider}", which this server does not support`);
+    return kit;
+  };
+  return {
+    provider: (connection) => of(connection).provider(connection),
+    fetchContent: (connection, request) => of(connection).fetchContent(connection, request),
+    contentCost: (connection) => of(connection).contentCost?.(connection) ?? 1,
+    contentRequests: (connection) => of(connection).contentRequests?.(connection) ?? { token: 1, "content.archive": 1 },
+    contentBudget: (connection) => of(connection).contentBudget?.(connection),
+    traits: (connection) => of(connection).traits(connection),
+  };
+}
+
+/** What the settings give a kit of each provider, and what every kit is told. */
+export interface KitsOptions {
   onRateLimit?(connectionId: string, limit: RateLimit): void;
   observe?: ProviderObserver;
   fetch?: typeof fetch;
 }
 
-export function githubKit(options: GitHubKitOptions): ProviderKit {
-  const providers = new Map<string, ScmProvider>();
-  const clients = new Map<string, GitHubClient>();
-  const apiUrlOf = (connection: ConnectionRef) => options.apiUrl ?? connection.apiUrl ?? undefined;
-  const requireGitHub = (connection: ConnectionRef) => {
-    if (connection.provider !== "github")
-      throw new ProviderError(
-        `Connection "${connection.id}" uses provider "${connection.provider}", which this server does not support yet`,
-      );
-  };
-  return {
-    provider(connection) {
-      requireGitHub(connection);
-      if (!options.credentials)
-        throw new ProviderError(
-          "This process holds no GitHub credentials (LR_GITHUB_APP_ID and LR_GITHUB_PRIVATE_KEY, or LR_GITHUB_TOKEN)",
-        );
-      const key = `${connection.id}\n${connection.organization}\n${apiUrlOf(connection) ?? ""}`;
-      let provider = providers.get(key);
-      if (!provider) {
-        const apiUrl = apiUrlOf(connection);
-        provider = new GitHubProvider({
-          owner: connection.organization,
-          auth: options.credentials,
-          ...(apiUrl === undefined ? {} : { apiUrl }),
-          ...(options.fetch ? { fetch: options.fetch } : {}),
-          onRateLimit: (limit) => options.onRateLimit?.(connection.id, limit),
-          ...(options.observe
-            ? {
-                onRequest: (request: ObservedRequest) => options.observe?.onRequest(connection.id, request),
-                onWait: (wait: { resource: string; ms: number }) => options.observe?.onWait(connection.id, wait),
-              }
-            : {}),
-        });
-        providers.set(key, provider);
-      }
-      return provider;
-    },
-    // GitHub counts a read as one point and a write as five: creating an installation token is a
-    // write, the archive download a read. A personal token is not created per repository.
-    contentCost: () => (options.credentials?.kind === "app" ? 6 : 1),
-    fetchContent(connection, request) {
-      requireGitHub(connection);
-      const apiUrl = apiUrlOf(connection);
-      const key = `${connection.id}\n${apiUrl ?? ""}`;
-      let client = clients.get(key);
-      if (!client) {
-        // No credentials of its own, and it raises instead of waiting when a limit is reached:
-        // the worker puts the job aside and pauses the connection for everyone.
-        client = contentClient({
-          ...(apiUrl === undefined ? {} : { apiUrl }),
-          ...(options.fetch ? { fetch: options.fetch } : {}),
-          onRateLimit: (limit) => options.onRateLimit?.(connection.id, limit),
-          ...(options.observe
-            ? {
-                onRequest: (request: ObservedRequest) => options.observe?.onRequest(connection.id, request),
-                onWait: (wait: { resource: string; ms: number }) => options.observe?.onWait(connection.id, wait),
-              }
-            : {}),
-        });
-        clients.set(key, client);
-      }
-      const materialize: Parameters<typeof downloadRepository>[3] = { token: request.token };
-      if (request.limits !== undefined) materialize.limits = request.limits;
-      return downloadRepository(client, { fullName: request.fullName, sha: request.sha }, request.directory, materialize);
-    },
-  };
+/**
+ * The kit a scheduler reads with: every provider's, each with the credentials that read. A
+ * process that is given none — a worker, which is handed a token for each job — has the same
+ * kit without them, and can fetch content and nothing else.
+ */
+const azureCredential = (credentials: AzureDevOpsCredentials, settings: ServerSettings, options: KitsOptions) =>
+  azureDevOpsCredential(credentials, { loginUrl: settings.azureDevOpsLoginUrl, fetch: options.fetch });
+
+export function readKit(settings: ServerSettings, withCredentials: boolean, options: KitsOptions = {}): ProviderKit {
+  return kitsByProvider({
+    github: githubKit({
+      ...(withCredentials && settings.github ? { credentials: settings.github } : {}),
+      ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }),
+      ...options,
+    }),
+    "azure-devops": azureDevOpsKit({
+      ...(withCredentials && settings.azureDevOps ? { credential: azureCredential(settings.azureDevOps, settings, options) } : {}),
+      ...(settings.azureDevOpsUrl === undefined ? {} : { baseUrl: settings.azureDevOpsUrl }),
+      requestsPerMinute: settings.azureDevOpsRequestsPerMinute,
+      ...options,
+    }),
+  });
 }
 
 /**
- * What the requests for the control repo are counted under, where a connection's are counted
- * under its id: they are made before there is any connection, and this is no id a connection can have.
+ * The kit the remediator writes with, and nothing else holds: GitHub as the App that writes,
+ * Azure DevOps with the token that writes. Without that token an Azure DevOps connection is
+ * read-only, and says which variable is missing.
  */
-export const CONTROL_REQUESTS = "(control)";
+export function writeKit(settings: ServerSettings, options: KitsOptions = {}): ProviderKit {
+  const github = settings.githubWrite ?? settings.github;
+  const azure = settings.azureDevOpsWrite ?? settings.azureDevOps;
+  return kitsByProvider({
+    github: githubKit({
+      ...(github ? { credentials: github } : {}),
+      ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }),
+      ...options,
+    }),
+    "azure-devops": azureDevOpsKit({
+      ...(azure === undefined ? {} : { credential: azureCredential(azure, settings, options) }),
+      ...(settings.azureDevOpsWrite === undefined
+        ? { readOnly: "The remediator was given no token that writes to Azure DevOps (LR_AZURE_DEVOPS_WRITE_TOKEN)." }
+        : {}),
+      ...(settings.azureDevOpsUrl === undefined ? {} : { baseUrl: settings.azureDevOpsUrl }),
+      requestsPerMinute: settings.azureDevOpsRequestsPerMinute,
+      ...options,
+    }),
+  });
+}
 
-/** The control repo named by `LR_CONTROL_REPO`: a repository at the provider, or a directory. */
+/**
+ * The control repo named by `LR_CONTROL_REPO`: a directory, or a repository at a provider —
+ * which one, the host of its URL says.
+ */
 export function controlSourceFor(
-  settings: Pick<ServerSettings, "controlRepo" | "controlRef" | "github" | "githubApiUrl">,
+  settings: Pick<ServerSettings, "controlRepo" | "controlRef" | "github" | "githubApiUrl" | "azureDevOps" | "azureDevOpsUrl">,
   fetchImpl?: typeof fetch,
   observe?: ProviderObserver,
 ): ControlSource {
   const location = settings.controlRepo;
   if (location === undefined) throw new Error("LR_CONTROL_REPO is not set");
   if (!/^https?:\/\//i.test(location) && !/^git@/.test(location)) return directoryControlSource(location);
-  const reference = parseRepositoryReference(location);
-  if (!reference)
-    throw new Error(`LR_CONTROL_REPO: "${location}" is not the URL of a repository (https://github.com/<organization>/<repository>)`);
-  if (!settings.github)
-    throw new Error(
-      "LR_CONTROL_REPO names a repository, so GitHub credentials are required (LR_GITHUB_APP_ID and LR_GITHUB_PRIVATE_KEY, or LR_GITHUB_TOKEN)",
-    );
-  const provider = new GitHubProvider({
-    owner: reference.fullName.split("/")[0] as string,
-    auth: settings.github,
-    apiUrl: settings.githubApiUrl ?? apiUrlForHost(reference.host),
-    ...(fetchImpl ? { fetch: fetchImpl } : {}),
-    ...(observe
-      ? {
-          onRequest: (request: ObservedRequest) => observe.onRequest(CONTROL_REQUESTS, request),
-          onWait: (wait: { resource: string; ms: number }) => observe.onWait(CONTROL_REQUESTS, wait),
-        }
-      : {}),
-  });
-  return providerControlSource(provider, reference.fullName, settings.controlRef);
+  if (isAzureDevOpsControlRepo(location, settings)) return azureDevOpsControlSource(settings, fetchImpl, observe);
+  return githubControlSource(settings, fetchImpl, observe);
 }
 
 /** The ways to sign in that the settings ask for. */
 export function signInProvidersFor(settings: ServerSettings): SignInProvider[] {
-  if (!settings.githubSignIn) return [];
-  return [githubSignIn({ ...settings.githubSignIn, ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }) })];
+  return githubSignInProviders(settings);
 }

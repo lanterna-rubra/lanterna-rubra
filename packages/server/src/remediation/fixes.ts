@@ -50,17 +50,27 @@ export function fixBasis(plan: PlanCatalog, resolved: ResolvedPlan, recipeId: st
   return resolved.bases.get(recipeId) ?? plan.bases.get(recipeId) ?? plan.byId.get(recipeId)?.digest ?? "";
 }
 
-export const WORKFLOWS = ".github/workflows/";
+/**
+ * The paths a provider lets a fix change only with a permission of its own — workflow files, at
+ * GitHub — and whether the connection has it.
+ */
+export interface GuardedPaths {
+  paths: readonly string[];
+  allowed: boolean;
+}
+
+/** Whether a path is one the provider guards. */
+export const isGuarded = (path: string, guarded: readonly string[]): boolean => guarded.some((prefix) => path.startsWith(prefix));
 
 /** What a change set may not be, as the control repo says and as the connection allows. */
-export function changeSetLimits(remediation: Configuration["remediation"], workflowsAllowed: boolean): ChangeSetLimits {
+export function changeSetLimits(remediation: Configuration["remediation"], guarded: GuardedPaths): ChangeSetLimits {
   return {
     maxFiles: remediation.maxFiles,
     maxBytes: Math.floor(remediation.maxChangeSetMb * MB),
     forbidden(path) {
       // GitHub refuses a workflow file without a permission of its own, and does not say why.
       // So the engine says it, by name, before anything is sent.
-      if (path.startsWith(WORKFLOWS) && !workflowsAllowed)
+      if (!guarded.allowed && isGuarded(path, guarded.paths))
         return "a fix may not change workflow files here (the connection's allowWorkflows, and the provider's permission for it)";
       const pattern = remediation.forbiddenPaths.find((glob) => matchGlob(glob, [path]).length > 0);
       return pattern === undefined ? undefined : `remediation.forbiddenPaths forbids it ("${pattern}")`;
@@ -143,6 +153,8 @@ const MAX_EVIDENCE = 20;
 export interface PullRequestText {
   title: string;
   body: string;
+  /** What the provider's body had no room for: posted as a comment with the pull request. */
+  rest?: string;
 }
 
 /** The title and body of a fix's pull request (SPEC §8.6). */
@@ -154,6 +166,8 @@ export function pullRequestText(input: {
   files: readonly Pick<StoredChange, "path" | "action">[];
   recipe: { title: string; description?: string; docsUrl?: string };
   remediation: Pick<Configuration["remediation"], "titlePrefix" | "exemptionHelp">;
+  /** The longest body the provider takes. What does not fit is returned as `rest`, for a comment. */
+  maxBody?: number;
 }): PullRequestText {
   const { attempt, recipe, remediation } = input;
   const prefix = remediation.titlePrefix.trim();
@@ -195,6 +209,30 @@ export function pullRequestText(input: {
   const end = `---\nOpened by Lanterna Rubra. With this change applied, the check passes.\n\n<!-- lanterna-rubra: ${JSON.stringify(footer)} -->`;
   const body = parts.join("\n\n");
   // The footer is what the pull request is recognised by: whatever is cut, it is not the footer.
-  const room = MAX_BODY - end.length - 40;
-  return { title, body: `${body.length > room ? `${body.slice(0, room)}\n\n… (shortened)` : body}\n\n${end}` };
+  const limit = Math.min(MAX_BODY, input.maxBody ?? MAX_BODY);
+  if (limit >= MAX_BODY) {
+    const room = MAX_BODY - end.length - 40;
+    return { title, body: `${body.length > room ? `${body.slice(0, room)}\n\n… (shortened)` : body}\n\n${end}` };
+  }
+  // A provider with a short body: whole sections as long as they fit, in their order, and the
+  // rest in a comment, so that nothing is cut in the middle of a sentence and nothing is lost.
+  const more = "The rest is in the first comment.";
+  const room = limit - end.length - more.length - 8;
+  if (body.length <= room + more.length + 2) return { title, body: `${body}\n\n${end}` };
+  const kept: string[] = [];
+  let used = 0;
+  for (const part of parts) {
+    if (used + part.length + 2 > room) break;
+    kept.push(part);
+    used += part.length + 2;
+  }
+  // The first section alone may be too long: then as much of it as fits, and all of it again in the comment.
+  const whole = kept.length;
+  if (whole === 0) kept.push(`${(parts[0] as string).slice(0, Math.max(0, room - 20))}\n\n… (shortened)`);
+  const rest = parts.slice(whole).join("\n\n");
+  return {
+    title,
+    body: `${kept.join("\n\n")}\n\n${more}\n\n${end}`,
+    ...(rest === "" ? {} : { rest: cut(rest, MAX_BODY) }),
+  };
 }

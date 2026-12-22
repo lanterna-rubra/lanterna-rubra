@@ -1,4 +1,12 @@
-import type { MaterializeLimits, MaterializeResult, OwnershipResolver, RepositoryToken, ScmProvider } from "@lanterna-rubra/core";
+import type {
+  MaterializeLimits,
+  MaterializeResult,
+  ObservedRequest,
+  OwnershipResolver,
+  ProviderTraits,
+  RepositoryToken,
+  ScmProvider,
+} from "@lanterna-rubra/core";
 import type { Db } from "@lanterna-rubra/store";
 
 import type { Logger } from "./log.ts";
@@ -9,6 +17,8 @@ export interface ConnectionRef {
   id: string;
   provider: string;
   organization: string;
+  /** The project of the organization the connection covers, where the provider has projects. */
+  project?: string | null;
   apiUrl?: string | null;
 }
 
@@ -40,6 +50,18 @@ export interface ProviderKit {
    * token included, in the provider's own points. Default 1.
    */
   contentCost?(connection: ConnectionRef): number;
+  /**
+   * What fetching one repository's content is, in requests by kind, as a run counts them — where
+   * it is not GitHub's one token and one archive. Azure DevOps mints no token, and asks three times.
+   */
+  contentRequests?(connection: ConnectionRef): Record<string, number>;
+  /**
+   * How many of those points a minute may see for the connection, where the provider's own
+   * number is not the installation's `LR_PROVIDER_POINTS_PER_MINUTE`. 0: no pacing.
+   */
+  contentBudget?(connection: ConnectionRef): number | undefined;
+  /** What is true of the connection's provider whatever credentials this process holds. */
+  traits(connection: ConnectionRef): ProviderTraits;
 }
 
 /** What a worker holds when it asks for a token: a scan job, or a fix it is generating. */
@@ -95,3 +117,15 @@ export interface CoreDeps {
   /** What the process measures and traces. Nothing, unless it was handed something. */
   telemetry?: Telemetry;
 }
+
+/** What is told of the requests a kit makes: each one, and each wait for a limit of the provider. */
+export interface ProviderObserver {
+  onRequest(connectionId: string, request: ObservedRequest): void;
+  onWait(connectionId: string, wait: { resource: string; ms: number }): void;
+}
+
+/**
+ * What the requests for the control repo are counted under, where a connection's are counted
+ * under its id: they are made before there is any connection, and this is no id a connection can have.
+ */
+export const CONTROL_REQUESTS = "(control)";

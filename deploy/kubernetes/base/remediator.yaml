@@ -64,6 +64,19 @@ spec:
                 configMapKeyRef: { name: lanterna-rubra, key: LR_GITHUB_WRITE_APP_ID, optional: true }
             # - name: LR_GITHUB_WRITE_PRIVATE_KEY_FILE
             #   value: /run/secrets/lanterna-rubra/github-write-private-key
+            # The token that writes to Azure DevOps, `azure-devops-write-token` in the Secret:
+            # given to this pod and to no other. Without it every connection there is read-only.
+            - name: LR_AZURE_DEVOPS_WRITE_TOKEN
+              valueFrom:
+                secretKeyRef: { name: lanterna-rubra, key: azure-devops-write-token, optional: true }
+            # Or, in place of that token, the service principal that writes (docs/azure-devops.md):
+            # - name: LR_AZURE_DEVOPS_WRITE_TENANT_ID
+            #   value: "<the directory's id>"
+            # - name: LR_AZURE_DEVOPS_WRITE_CLIENT_ID
+            #   value: "<the application's id>"
+            # - name: LR_AZURE_DEVOPS_WRITE_CLIENT_SECRET
+            #   valueFrom:
+            #     secretKeyRef: { name: lanterna-rubra, key: azure-devops-write-client-secret }
             # Metrics and traces, where the ConfigMap switches them on (docs/operations.md).
             - name: LR_METRICS_PORT
               valueFrom:

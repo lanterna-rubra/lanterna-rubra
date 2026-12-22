@@ -1,4 +1,6 @@
-import { ProviderError, type RateLimit, RateLimitedError, withoutTrailingSlashes } from "@lanterna-rubra/core";
+import { type ObservedRequest, ProviderError, type RateLimit, RateLimitedError, withoutTrailingSlashes } from "@lanterna-rubra/core";
+
+export type { ObservedRequest };
 
 export interface GitHubClientOptions {
   /** API base URL, without a trailing slash. `https://api.github.com`, or `https://host/api/v3` on Enterprise Server. */
@@ -22,21 +24,6 @@ export interface GitHubClientOptions {
   maxRetries?: number;
   sleep?(ms: number): Promise<void>;
   userAgent?: string;
-}
-
-/** One request as it was sent: what kind, when, how long, and what answered. Never its address, its body or its token. */
-export interface ObservedRequest {
-  kind: string;
-  method: string;
-  resource: string;
-  /** Milliseconds since the epoch. */
-  startedAt: number;
-  durationMs: number;
-  /** Absent when no answer came. */
-  status?: number;
-  /** What is left of the budget the answer reported, if it reported one. */
-  remaining?: number;
-  error?: string;
 }
 
 export interface GitHubResponse {

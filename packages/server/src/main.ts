@@ -17,7 +17,7 @@ import { Scheduler, type SchedulerOptions } from "./run/scheduler.ts";
 import { readSettings, type Role, ROLES, type ServerSettings, SettingsError } from "./settings.ts";
 import { createTelemetry, serveMetrics, type Telemetry } from "./telemetry/index.ts";
 import { ENGINE_VERSION } from "./version.ts";
-import { controlSourceFor, githubKit, providerObserver, rateLimitReporter, signInProvidersFor } from "./wiring.ts";
+import { controlSourceFor, providerObserver, rateLimitReporter, readKit, signInProvidersFor, writeKit } from "./wiring.ts";
 
 export interface RunningServer {
   /** Where the process listens, e.g. `http://127.0.0.1:8080`. */
@@ -99,12 +99,7 @@ export async function startServer(settings: ServerSettings, options: StartOption
     }
 
     // Provider credentials exist only where a scheduler runs.
-    const kit: ProviderKit = githubKit({
-      ...(schedules && settings.github ? { credentials: settings.github } : {}),
-      ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }),
-      onRateLimit: rateLimitReporter(db),
-      observe: providerObserver(telemetry),
-    });
+    const kit: ProviderKit = readKit(settings, schedules, { onRateLimit: rateLimitReporter(db), observe: providerObserver(telemetry) });
     const core = { db, log, workDir: settings.workDir, telemetry };
     const pacer = new Pacer(settings.providerPointsPerMinute);
 
@@ -124,15 +119,9 @@ export async function startServer(settings: ServerSettings, options: StartOption
     // its own kit, so that a scheduler in the same process cannot reach for them by mistake.
     let remediator: Remediator | undefined;
     if (remediates) {
-      const credentials = settings.githubWrite ?? settings.github;
-      const writeKit = githubKit({
-        ...(credentials ? { credentials } : {}),
-        ...(settings.githubApiUrl === undefined ? {} : { apiUrl: settings.githubApiUrl }),
-        onRateLimit: rateLimitReporter(db),
-        observe: providerObserver(telemetry),
-      });
+      const writes = writeKit(settings, { onRateLimit: rateLimitReporter(db), observe: providerObserver(telemetry) });
       remediator = new Remediator(
-        { ...core, kit: writeKit },
+        { ...core, kit: writes },
         { pace: { perMinute: settings.writeRequestsPerMinute, perHour: settings.writeRequestsPerHour }, ...options.remediator },
       );
       const started = remediator;

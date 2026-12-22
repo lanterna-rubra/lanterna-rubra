@@ -309,6 +309,7 @@ export const routes: Route[] = [
           id: row.id,
           provider: row.provider,
           organization: row.organization,
+          project: row.project,
           apiUrl: row.api_url,
           lastSyncedAt: row.last_synced_at,
           lastSyncError: row.last_sync_error,

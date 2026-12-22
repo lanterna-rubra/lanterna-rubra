@@ -459,6 +459,7 @@ export const fixRoutes: Route[] = [
           const mode = effectiveMode(connection, running);
           return {
             id: connection.id,
+            provider: connection.provider,
             declared: connection.mode,
             mode: mode.mode,
             code: mode.code ?? null,

@@ -27,7 +27,7 @@ controlRepo:
 # -- The GitHub App the server reads through (docs/github-app.md). Its private key is in the
 # Secret, as `github-private-key`.
 github:
-  # Required. The App's ID.
+  # Required, unless every connection is at Azure DevOps (`azureDevOps.enabled`). The App's ID.
   appId: ""
   # Optional. Skips looking the installation up.
   installationId: ""
@@ -39,6 +39,34 @@ github:
   write:
     appId: ""
     installationId: ""
+
+# -- Azure DevOps, for an installation with a connection there. Its tokens are in the Secret.
+azureDevOps:
+  # true: the scheduler is given the token that reads, `azure-devops-token` in the Secret.
+  # With it, `github.appId` is no longer required.
+  enabled: false
+  # true: the remediator is given the token that writes, `azure-devops-write-token` in the
+  # Secret, and no other pod is. false: every connection there is read-only.
+  write: false
+  # A service principal of Microsoft Entra ID in place of the token that reads
+  # (docs/azure-devops.md). With `clientId`, the Secret holds its client secret as
+  # `azure-devops-client-secret` — or, with `certificate: true`, its certificate and private
+  # key in one PEM as `azure-devops-certificate` — and no `azure-devops-token`.
+  principal:
+    tenantId: ""
+    clientId: ""
+    certificate: false
+  # The same for the remediator, in place of the token that writes: `azure-devops-write-client-secret`
+  # or `azure-devops-write-certificate` in the Secret.
+  writePrincipal:
+    tenantId: ""
+    clientId: ""
+    certificate: false
+  # Where Microsoft Entra ID is, for a directory of another cloud. Empty: https://login.microsoftonline.com.
+  loginUrl: ""
+  # The pace of fetching content there, in requests a minute for one connection. Empty: the
+  # server's default.
+  requestsPerMinute: null
 
 # -- The address people reach the server at, without a path: https://lanterna.example.com.
 # Required for sign-in through GitHub.
@@ -77,7 +105,9 @@ logLevel: ""
 #     --from-literal=api-tokens="admin:$(openssl rand -hex 24)" \
 #     --from-file=github-private-key=./github-app.pem
 #
-# Optional keys: `signin-github-client-secret`, `github-write-private-key`, `otlp-headers`.
+# Optional keys: `signin-github-client-secret`, `github-write-private-key`, `azure-devops-token`,
+# `azure-devops-write-token` (or, for service principals, `azure-devops-client-secret`,
+# `azure-devops-certificate` and the same two after `azure-devops-write-`), `otlp-headers`.
 existingSecret: ""
 
 # -- Or give them here, and the chart makes the Secret. Read only when `existingSecret` is empty.
@@ -88,8 +118,19 @@ secrets:
   internalToken: ""
   # Required. The tokens the API accepts: `name:token`, separated by commas or line breaks.
   apiTokens: ""
-  # Required. The App's private key, in PEM.
+  # Required with `github.appId`. The App's private key, in PEM.
   githubPrivateKey: ""
+  # With `azureDevOps.enabled`: the personal access token that reads.
+  azureDevOpsToken: ""
+  # With `azureDevOps.write`: the personal access token that writes.
+  azureDevOpsWriteToken: ""
+  # With `azureDevOps.principal.clientId`: its client secret, or with `certificate: true` its
+  # certificate and private key in one PEM.
+  azureDevOpsClientSecret: ""
+  azureDevOpsCertificate: ""
+  # With `azureDevOps.writePrincipal.clientId`: the same, for the principal that writes.
+  azureDevOpsWriteClientSecret: ""
+  azureDevOpsWriteCertificate: ""
   # With `github.write.appId`: the private key of that App.
   githubWritePrivateKey: ""
   # With `signIn.github.clientId`: a client secret of the App.

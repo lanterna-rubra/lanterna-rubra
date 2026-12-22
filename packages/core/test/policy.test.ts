@@ -319,3 +319,23 @@ describe("the score", () => {
     expect(score).toMatchObject({ score: null, enforced: { exempt: 1 }, advisory: { pass: 1 } });
   });
 });
+
+describe("a reference to a repository whose name is not GitHub's kind", () => {
+  // At Azure DevOps the owner is a project: its name and a repository's may hold spaces and upper case.
+  const repo = { provider: "azure-devops" as const, fullName: "Payments Platform/Billing API" };
+
+  test("the name is written as the provider writes it, and compared without regard to case", () => {
+    expect(referenceMatches("azure-devops:Payments Platform/Billing API", repo)).toBe(true);
+    expect(referenceMatches("azure-devops:payments platform/billing api", repo)).toBe(true);
+    expect(referenceMatches("  azure-devops:Payments Platform/Billing API  ", repo)).toBe(true);
+    expect(referenceMatches("azure-devops:Payments Platform/Billing", repo)).toBe(false);
+    expect(referenceMatches("github:Payments Platform/Billing API", repo)).toBe(false);
+  });
+
+  test("globs take a project whole, or part of a name", () => {
+    expect(referenceMatches("azure-devops:Payments Platform/*", repo)).toBe(true);
+    expect(referenceMatches("azure-devops:*/Billing*", repo)).toBe(true);
+    expect(referenceMatches("azure-devops:Payments*/* API", repo)).toBe(true);
+    expect(referenceMatches("azure-devops:Other Project/*", repo)).toBe(false);
+  });
+});

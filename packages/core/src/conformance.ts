@@ -32,6 +32,14 @@ export interface ConformanceEstate {
 
 export interface ConformanceHarness {
   provider: ScmProvider;
+  /**
+   * What the estate cannot be given at this provider, because the provider has no such thing:
+   * topics, a repository's description, an archive. A repository that would be archived is
+   * disabled there instead. Custom properties and labels are asked about through `capabilities`.
+   */
+  lacks?: ReadonlyArray<"topics" | "description" | "archive">;
+  /** Teams the provider has besides the estate's, because it makes them itself: a project's own team at Azure DevOps. */
+  ownTeams?: Record<string, string[]>;
   /** A new commit on the default branch. Returns its SHA. */
   push(name: string, changes: Record<string, string | null>): Promise<string> | string;
   rename(from: string, to: string): Promise<void> | void;
@@ -82,6 +90,7 @@ export function providerConformance(name: string, setup: (estate: ConformanceEst
     let provider: ScmProvider;
     let scratch: string;
     const fullName = (repository: string) => `${CONFORMANCE_ESTATE.owner}/${repository}`;
+    const lacks = (what: NonNullable<ConformanceHarness["lacks"]>[number]) => harness.lacks?.includes(what) ?? false;
 
     beforeAll(async () => {
       harness = await setup(CONFORMANCE_ESTATE);
@@ -106,15 +115,15 @@ export function providerConformance(name: string, setup: (estate: ConformanceEst
         archived: false,
         fork: false,
         empty: false,
-        topics: ["backend", "payments"],
+        topics: lacks("topics") ? [] : ["backend", "payments"],
       });
       expect(by.api?.headSha).toMatch(/^[0-9a-f]{40,64}$/);
       expect(by.api?.defaultBranch).toBeString();
-      expect(by.api?.properties).toEqual({ tier: "1" });
+      expect(by.api?.properties).toEqual(provider.capabilities.customProperties ? { tier: "1" } : {});
       expect(
         Object.fromEntries(all.map((repository) => [repository.name, exclusionReason(repository)]).filter(([, reason]) => reason !== null)),
       ).toEqual({
-        old: "archived",
+        old: lacks("archive") ? "disabled" : "archived",
         mirror: "fork",
         blank: "empty",
       });
@@ -125,7 +134,8 @@ export function providerConformance(name: string, setup: (estate: ConformanceEst
       const first = Object.fromEntries((await collect(provider)).map((repository) => [repository.name, repository]));
       const second = Object.fromEntries((await collect(provider)).map((repository) => [repository.name, repository]));
       expect(first.api?.settings.defaultBranch).toMatchObject({ protected: true, requiredApprovals: 1 });
-      expect(first.api?.settings.description).toBe("The API");
+      if (lacks("description")) expect(first.api?.settings.description).toBeUndefined();
+      else expect(first.api?.settings.description).toBe("The API");
       expect(first.web?.settings.defaultBranch?.protected ?? false).toBe(false);
       expect(first.web?.settings.description).toBeUndefined();
       for (const repository of Object.values(first)) {
@@ -145,7 +155,7 @@ export function providerConformance(name: string, setup: (estate: ConformanceEst
     test("the directory snapshot has members and teams, and a stable hash", async () => {
       const directory = await provider.getDirectorySnapshot();
       expect([...directory.members].sort()).toEqual(["alice", "bob"]);
-      expect(directory.teams).toEqual({ platform: ["alice"] });
+      expect(directory.teams).toEqual({ ...harness.ownTeams, platform: ["alice"] });
       expect(directoryHash(directory)).toBe(directoryHash(await provider.getDirectorySnapshot()));
     });
 
@@ -275,7 +285,12 @@ export function writeConformance(name: string, setup: () => Promise<WriteConform
       expect(await writer.readBranch(name)).toBeNull();
       const changes = [
         { path: "lanterna-rubra-test/new.txt", content: "new\n" },
-        { path: "lanterna-rubra-test/run.sh", content: "#!/bin/sh\n", mode: "100755" as const },
+        // Executable, where a commit made through the provider can say so.
+        {
+          path: "lanterna-rubra-test/run.sh",
+          content: "#!/bin/sh\n",
+          ...(provider.capabilities.fileModes ? { mode: "100755" as const } : {}),
+        },
         { path: "README.md", content: `${readme}\nA line added by a test.\n` },
         { path: harness.removable, content: null },
       ];
@@ -345,9 +360,14 @@ export function writeConformance(name: string, setup: () => Promise<WriteConform
         [harness.removable]: null,
       });
 
-      // Labels that exist are put on; one that does not is not created.
+      // Labels that exist are put on; one that does not is not created — where there is a list
+      // of them. Where a label exists by being put on, both are.
       const labels = await writer.label(opened.number, [harness.existingLabel ?? "documentation", "lanterna-rubra-no-such-label"]);
-      expect(labels).toEqual([harness.existingLabel ?? "documentation"]);
+      expect(labels).toEqual(
+        provider.capabilities.labels === "listed"
+          ? [harness.existingLabel ?? "documentation"]
+          : [harness.existingLabel ?? "documentation", "lanterna-rubra-no-such-label"],
+      );
       await writer.comment(opened.number, "A comment by the same test.");
       await writer.updatePullRequest(opened.number, { title: "[lanterna-rubra] A test of fix delivery — please ignore (updated)" });
 

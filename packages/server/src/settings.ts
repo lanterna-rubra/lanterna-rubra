@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { readSecrets, SECRET_ENV_PREFIX, type Secrets, withoutTrailingSlashes } from "@lanterna-rubra/core";
+import { EXTRA_CERTIFICATES_VARIABLE, readSecrets, SECRET_ENV_PREFIX, type Secrets, withoutTrailingSlashes } from "@lanterna-rubra/core";
 
 import type { ApiToken } from "./api/app.ts";
 import type { IsolationLevel } from "./evaluation/isolation.ts";
@@ -99,6 +99,11 @@ export interface ServerSettings {
   recipeSecrets: Secrets;
   /** The variables this process was given whose setting is now a field of the control repo's file. */
   moved: MovedVariable[];
+  /**
+   * Certificate authorities besides the ones the runtime carries: the file it was told to read
+   * them from when it started, and how many certificates the file holds.
+   */
+  extraCertificates?: { file: string; count: number };
 }
 
 /** The start-up settings are wrong. `problems` are complete sentences for the operator. */
@@ -162,6 +167,25 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
   if (databaseUrl === undefined)
     problems.push("LR_DATABASE_URL: required. The PostgreSQL database, as postgres://user:password@host:5432/database.");
   else if (!/^postgres(ql)?:\/\//.test(databaseUrl)) problems.push("LR_DATABASE_URL: must start with postgres:// or postgresql://.");
+
+  // The runtime reads this file itself, when it starts, and says nothing of one it cannot read:
+  // every request would then fail on a certificate, with nothing to say why. So it is checked here.
+  const certificatesFile = plain(EXTRA_CERTIFICATES_VARIABLE);
+  let extraCertificates: ServerSettings["extraCertificates"];
+  if (certificatesFile !== undefined) {
+    try {
+      const count = readFileSync(certificatesFile, "utf8").split("-----BEGIN CERTIFICATE-----").length - 1;
+      if (count === 0)
+        problems.push(
+          `${EXTRA_CERTIFICATES_VARIABLE}: ${certificatesFile} holds no certificate. It must be a PEM file: one or more blocks that begin with -----BEGIN CERTIFICATE-----.`,
+        );
+      else extraCertificates = { file: certificatesFile, count };
+    } catch (error) {
+      problems.push(
+        `${EXTRA_CERTIFICATES_VARIABLE}: ${certificatesFile} cannot be read (${(error as NodeJS.ErrnoException).code ?? "error"}). It names the PEM file of the certificate authorities to trust besides the public ones.`,
+      );
+    }
+  }
 
   const settings: ServerSettings = {
     role,
@@ -445,6 +469,8 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     );
   if (role === "scheduler" && internalToken === undefined)
     problems.push("LR_INTERNAL_TOKEN: required. The secret workers and schedulers share.");
+
+  if (extraCertificates !== undefined) settings.extraCertificates = extraCertificates;
 
   if (problems.length > 0) throw new SettingsError(problems);
   return settings;

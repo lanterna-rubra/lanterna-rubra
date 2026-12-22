@@ -874,6 +874,7 @@ given as `<NAME>_FILE`, the path of a file holding the value.
 | `LR_ISOLATION` | `all`, `worker` | `process` (default) or `sandbox` (§12.3). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn`, `error`. |
+| `NODE_EXTRA_CA_CERTS` | any | A PEM file of certificate authorities trusted besides the public ones (§13.1). Read once, at start. |
 | `LR_METRICS_PORT` | any | Serves metrics on this port (§9.5). Unset: no metrics. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` *(secret)* | any | The collector traces are sent to, and the headers it asks for (§9.5). Unset: no traces. |
 | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | any | The name spans carry — default `lanterna-rubra` — and more to say of each. |
@@ -2305,6 +2306,24 @@ installation from recipes, not recipes from each other.
   without a container builds it from the source.
 - PostgreSQL.
 
+**Certificate authorities.** A process trusts the public certificate authorities the image
+carries, and besides them the certificates of the PEM file `NODE_EXTRA_CA_CERTS` names — for
+a network that inspects TLS, and for a server whose certificate is of the installation's own
+authority.
+
+- The file is read once, when the process starts. A file that is named and is not there,
+  cannot be read or holds no certificate is a problem of the settings: the process lists it
+  and exits with code 2. One that was read is named in the log at start, with the number of
+  certificates it holds.
+- A request to a provider, to GitHub's sign-in or to the directory of a service principal
+  that fails because the certificate is not trusted is not tried again, and its error names
+  the host and the variable. It is not a transient failure.
+- Every form of deployment has a place for the file and gives it to every role: a path in
+  the environment file of Docker Compose, a component of the Kubernetes manifests that
+  mounts a ConfigMap, and values of the chart — the certificates themselves, which the
+  chart keeps in a ConfigMap and whose change starts the pods again, or the name of a
+  ConfigMap that holds them.
+
 **What a release carries.** Beside the image, the Helm chart and the npm packages:
 
 | | |
@@ -2334,6 +2353,10 @@ Two Compose deployments are provided:
 Both run at the default isolation level, `process` (§12.3). Where recipe code is to be kept
 away from every credential at that level, deploy by roles: there the process that runs recipes
 holds no key.
+
+Both take GitHub's credentials as an App and its key or as a token in the App's place, and
+neither where every connection is at Azure DevOps. A token never writes: by roles, a
+deployment with one runs without its remediator.
 
 For Kubernetes, manifests deploy the same roles: a Deployment each for `scheduler`, `worker`,
 `remediator` and `api`, a Service in front of the scheduler for the workers, and one in front

@@ -721,3 +721,23 @@ describe("writing", () => {
     expect(fake.branches("api")).toEqual({ main: base });
   });
 });
+
+test("a certificate that is not trusted ends the request at once, and says what the process needs", async () => {
+  const waits: number[] = [];
+  let asked = 0;
+  const client = new AzureDevOpsClient({
+    organization: "contoso",
+    credential: personalAccessToken("read-token"),
+    sleep: async (ms) => void waits.push(ms),
+    fetch: (async () => {
+      asked += 1;
+      throw Object.assign(new Error("self signed certificate in certificate chain"), { code: "SELF_SIGNED_CERT_IN_CHAIN" });
+    }) as unknown as typeof fetch,
+  });
+  const error = await client.request("inventory", "/_apis/projects").catch((caught) => caught);
+  expect(error).toMatchObject({ name: "ProviderError", transient: false });
+  expect(error.message).toContain("the certificate of dev.azure.com is not trusted");
+  expect(error.message).toContain("NODE_EXTRA_CA_CERTS");
+  expect(asked).toBe(1);
+  expect(waits).toEqual([]);
+});

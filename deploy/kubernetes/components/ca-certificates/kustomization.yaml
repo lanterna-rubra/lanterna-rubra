@@ -1,0 +1,32 @@
+# Certificate authorities of your own, for every role: where TLS is inspected on the way out,
+# or a server — a GitHub Enterprise Server, a package registry — has a certificate of an
+# authority of your own (docs/operations.md, "A certificate authority of your own").
+#
+# The certificates are one PEM file in a ConfigMap you make:
+#
+#   kubectl -n lanterna-rubra create configmap lanterna-rubra-ca --from-file=ca.pem=./your-authority.pem
+#
+# and the component is named by a kustomization of yours, beside `resources`:
+#
+#   components:
+#     - ../components/ca-certificates
+#
+# A process reads the file once, when it starts: after the ConfigMap changes, start the pods
+# again (`kubectl -n lanterna-rubra rollout restart deployment`).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+patches:
+  - target: { kind: Deployment, name: "scheduler|worker|remediator|api" }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: ca-certificates
+          configMap: { name: lanterna-rubra-ca }
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: ca-certificates, mountPath: /etc/lanterna-rubra/ca, readOnly: true }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: NODE_EXTRA_CA_CERTS, value: /etc/lanterna-rubra/ca/ca.pem }

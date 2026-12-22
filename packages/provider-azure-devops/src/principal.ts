@@ -1,6 +1,6 @@
 import { constants, createHash, sign, X509Certificate } from "node:crypto";
 
-import { ProviderError, withoutTrailingSlashes } from "@lanterna-rubra/core";
+import { ProviderError, untrustedCertificate, withoutTrailingSlashes } from "@lanterna-rubra/core";
 
 import type { AzureDevOpsCredential } from "./client.ts";
 
@@ -122,7 +122,7 @@ export function servicePrincipal(options: ServicePrincipalOptions): ServicePrinc
       });
     } catch (error) {
       throw new ProviderError(
-        `Microsoft Entra ID could not be reached for the token of the Azure DevOps service principal: ${(error as Error).message}`,
+        `Microsoft Entra ID could not be reached for the token of the Azure DevOps service principal: ${untrustedCertificate(error, endpoint) ?? (error as Error).message}`,
       );
     }
     const answer = (await response.json().catch(() => ({}))) as {

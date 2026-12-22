@@ -51,6 +51,7 @@ value — the way container platforms mount secrets.
 | `LR_ISOLATION` | `all`, `worker` | How recipe code is confined: `process` (default) or `sandbox`, which adds the operating system's sandbox. See [isolation levels](operations.md#isolation-levels). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. Default: a directory under the system's temporary directory. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn` or `error`. |
+| `NODE_EXTRA_CA_CERTS` | any | A PEM file of certificate authorities to trust besides the public ones: for a network that inspects TLS, or a server with a certificate of your own authority. Read once, when the process starts; one that cannot be read or holds no certificate stops the start. See [a certificate authority of your own](operations.md#a-certificate-authority-of-your-own). |
 | `LR_METRICS_PORT` | any | Switches [metrics](operations.md#metrics) on: the process serves `GET /metrics` on this port, apart from `LR_PORT`, without a token. Unset: no such port, and nothing is counted. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | any | Switches [traces](operations.md#traces) on: the address of a collector that takes OTLP over HTTP, such as `http://collector:4318`. Unset: nothing is traced, and nothing is sent anywhere. |
 | `OTEL_EXPORTER_OTLP_HEADERS` *(secret)* | any | Headers for that collector, where it asks for a key: `name=value`, separated by commas. |

@@ -38,6 +38,11 @@ a Prometheus that reads the metrics, it can follow the work there is instead —
 between runs, more during one: `--set worker.autoscaling.enabled=true` and
 `--set worker.autoscaling.prometheus.serverAddress=http://prometheus-operated.monitoring:9090`.
 
+Where TLS is inspected on the way out of the cluster, or a server the installation talks to
+has a certificate of an authority of your own, every role is given that authority's
+certificates: `--set-file caCertificates.pem=./your-authority.pem`, or
+`--set caCertificates.existingConfigMap=<name>` for a ConfigMap that already holds them.
+
 `values.yaml` says what every value is. The guide is
 [Operations](https://github.com/lanterna-rubra/lanterna-rubra/blob/main/docs/operations.md#kubernetes):
 what each role does and holds, upgrading, and what must be reachable from the pods.

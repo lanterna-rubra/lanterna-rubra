@@ -202,7 +202,10 @@ describe("the server's guides", () => {
       Object.entries(value).flatMap(([key, child]) =>
         typeof child === "object" && child !== null && !Array.isArray(child) ? mentioned(child, [...path, key]) : [key],
       );
-    for (const key of [...mentioned(actual), "isolation", "apiUrl"]) expect(sample?.code, key).toContain(`${key}:`);
+    // The ones that have no default of their own are shown commented out, with what holds without them.
+    const unset = ["isolation", "apiUrl", "pacePerMinute", "requestsPerMinute", "requestsPerHour"];
+    const access = ["organizationMembers", "users", "idleMinutes", "maxHours", "badges"];
+    for (const key of [...mentioned(actual), ...unset, ...access]) expect(sample?.code, key).toContain(`${key}:`);
   });
 
   test("every environment variable the server reads is documented, and no other", async () => {

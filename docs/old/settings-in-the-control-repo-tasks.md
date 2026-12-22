@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Roadmap entry** | None yet. DO6 adds *Settings in the control repo* to [§1](../ROADMAP.md#1-toward-a-first-stable-version), and takes it out when this is built. |
+| **Roadmap entry** | What is left is in [§1](../ROADMAP.md#1-toward-a-first-stable-version): the variables that are no longer read in 1.0, and the trial on a cluster. |
 | **Builds on** | `main` after 0.7.0 |
 | **Date** | 2026-12-22 |
-| **Status** | A plan. Nothing of it is built. §2 holds proposals the owner has not confirmed. |
+| **Status** | Built, but for VR3 — which is for 1.0 — and the trial, TE6. The owner confirmed §2 as proposed. [§8](#8-as-built) says where what was built differs from what was planned. |
 
 Identifiers do not collide with those of the earlier task documents: decisions are **SD**,
 exit conditions are **SE**, and the task groups have their own prefixes.
@@ -24,7 +24,7 @@ They are decisions, and they are the subject of this document.
 | Variable | Read by | What it decides | Default |
 |---|---|---|---|
 | `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace of downloads, for every connection at GitHub | 700 |
-| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | The same for every connection at Azure DevOps; the provider's client keeps to it as well | 600 |
+| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | The same for every connection at Azure DevOps | 600 |
 | `LR_WRITE_REQUESTS_PER_MINUTE` | `all`, `remediator` | The most requests that create content, on one connection | 60 |
 | `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The same, in an hour | 400 |
 | `LR_SIGNIN_USERS` | `all`, `api` | Logins that may sign in, members or not | none |
@@ -124,35 +124,35 @@ access:
 
 ## 3. Exit conditions
 
-- [ ] **SE1 — The file.** `lr validate` accepts the fields of §2.1 and refuses, naming the
+- [x] **SE1 — The file.** `lr validate` accepts the fields of §2.1 and refuses, naming the
   field: a login that is not one, an idle time longer than the longest, a number out of the
   range its variable had. The published JSON Schema has the fields.
-- [ ] **SE2 — Reading, per connection.** Two connections with two paces are each held to its
+- [x] **SE2 — Reading, per connection.** Two connections with two paces are each held to its
   own. A connection without the field is held to its provider's default. A change applies
   from the run that picks it up, with no process restarted.
-- [ ] **SE3 — Writing.** The remediator keeps to `remediation.requestsPerMinute` and
+- [x] **SE3 — Writing.** The remediator keeps to `remediation.requestsPerMinute` and
   `requestsPerHour` of the newest version, with no restart.
-- [ ] **SE4 — Who signs in.** With no restart of the API: a login added to `users` signs in
+- [x] **SE4 — Who signs in.** With no restart of the API: a login added to `users` signs in
   after the version that has it; one taken out is refused at its next sign-in; with
   `organizationMembers: false` a member who is not named is refused.
-- [ ] **SE5 — Sessions and badges** follow the newest version as SD6 says, with no restart.
-- [ ] **SE6 — A preview changes nothing** (SD8): a preview of a branch that adds a login
+- [x] **SE5 — Sessions and badges** follow the newest version as SD6 says, with no restart.
+- [x] **SE6 — A preview changes nothing** (SD8): a preview of a branch that adds a login
   admits nobody.
-- [ ] **SE7 — No version yet.** A new installation behaves by the defaults, and a token opens
+- [x] **SE7 — No version yet.** A new installation behaves by the defaults, and a token opens
   the API.
-- [ ] **SE8 — An invalid file.** The run fails in its first stage, and all nine stay as the
+- [x] **SE8 — An invalid file.** The run fails in its first stage, and all nine stay as the
   last valid version had them.
-- [ ] **SE9 — The version between** (SD3). A variable alone behaves as in 0.7, with one
+- [x] **SE9 — The version between** (SD3). A variable alone behaves as in 0.7, with one
   warning at start. A variable and its field: the field holds, and the warning says the
   variable is not used. Neither: the default.
-- [ ] **SE10 — The audit log** has an entry when `access` changes between two versions, and
+- [x] **SE10 — The audit log** has an entry when `access` changes between two versions, and
   none when it does not (SD9).
-- [ ] **SE11 — Deployment.** The chart, the Compose files and the Kubernetes files work with
+- [x] **SE11 — Deployment.** The chart, the Compose files and the Kubernetes files work with
   none of the nine set, and render each of them as before when it is set. The chart's notes
   name the values that are going.
-- [ ] **SE12 — The guides** say where each of the nine is set, in every place that names its
+- [x] **SE12 — The guides** say where each of the nine is set, in every place that names its
   variable today, and "Upgrading" has the steps.
-- [ ] **SE13 — The checks.** `bun run check` and `bun run e2e` pass. No test of this work
+- [x] **SE13 — The checks.** `bun run check` and `bun run e2e` pass. No test of this work
   waits on real time.
 - [ ] **SE14 — The trial.** On the owner's cluster: the nine are set in the control repo and
   taken out of the environment, a run picks them up, and sign-in, a badge and the pace behave
@@ -162,83 +162,84 @@ access:
 
 ### The schema (CS)
 
-- [ ] **CS1 — The fields** of §2.1 in `packages/declarative/src/config.ts`, with the ranges
+- [x] **CS1 — The fields** of §2.1 in `packages/declarative/src/config.ts`, with the ranges
   and the messages the variables have in `settings.ts`, and the rule between the two times of
   a session.
-- [ ] **CS2 — Absent stays absent.** In the version between, a field the file does not have
+- [x] **CS2 — Absent stays absent.** In the version between, a field the file does not have
   must be told apart from one written with its default (SD3): these fields take no default
   when the file is parsed, and get theirs where they are used.
-- [ ] **CS3 — The published schema** (`config.schema.json`) and the file `lr init` writes.
-- [ ] **CS4 — A stored configuration of 0.7** — without the fields — is read as it is.
+- [x] **CS3 — The published schema** (`config.schema.json`) and the file `lr init` writes.
+- [x] **CS4 — A stored configuration of 0.7** — without the fields — is read as it is.
 
 ### The pace of reading (PA)
 
-- [ ] **PA1 — The row.** Migration `0012`: a column for the pace on `connection`, written by
+- [x] **PA1 — The row.** Migration `0012`: a column for the pace on `connection`, written by
   `syncConnections` with the other fields. Empty: the provider's default.
-- [ ] **PA2 — The broker** takes a connection's budget from its row, in place of the one
+- [x] **PA2 — The broker** takes a connection's budget from its row, in place of the one
   number the process was started with.
-- [ ] **PA3 — Azure DevOps.** The provider's client paces its own requests by the same number;
-  it is given the connection's, in place of the installation's.
-- [ ] **PA4 — The message** of a refusal that comes from pacing names the field, not the
+- [x] **PA3 — Azure DevOps.** ~~The provider's client paces its own requests by the same
+  number; it is given the connection's, in place of the installation's.~~ Nothing to do: the
+  client does not pace itself. The number is only ever used by the broker (PA2).
+- [x] **PA4 — The message** of a refusal that comes from pacing names the field, not the
   variable.
 
 ### The pace of writing (WP)
 
-- [ ] **WP1 — The remediator** reads the two numbers from the newest version at each round,
+- [x] **WP1 — The remediator** reads the two numbers from the newest version at each round,
   as it reads `paused`.
 
 ### Access (AC)
 
-- [ ] **AC1 — The newest configuration, for the API.** One place that answers "what does the
+- [x] **AC1 — The newest configuration, for the API.** One place that answers "what does the
   newest version that is not a preview's say", asked of the database when a newer version
   exists and held otherwise. Its clock is handed to it, so that a test moves it.
-- [ ] **AC2 — Sign-in** decides by it: `users` and `organizationMembers`. The reason written
+- [x] **AC2 — Sign-in** decides by it: `users` and `organizationMembers`. The reason written
   to the audit log for a refusal names the field.
-- [ ] **AC3 — Sessions.** The idle time is taken at each request, the longest at each opening.
+- [x] **AC3 — Sessions.** The idle time is taken at each request, the longest at each opening.
   What `GET /api/v1/session` says of the idle time follows.
-- [ ] **AC4 — Badges.** The address that serves them and the route that says where a badge is
+- [x] **AC4 — Badges.** The address that serves them and the route that says where a badge is
   decide at each request.
-- [ ] **AC5 — The audit entry** of SD9, written by the run that builds the version.
+- [x] **AC5 — The audit entry** of SD9, written by the run that builds the version.
 
 ### The variables (VR)
 
-- [ ] **VR1 — The fallback** of SD3, in one place: field, then variable, then default.
-- [ ] **VR2 — The warning** at start, once for each of the nine a process is given.
+- [x] **VR1 — The fallback** of SD3, in one place: field, then variable, then default.
+- [x] **VR2 — The warning** at start, once for each of the nine a process is given.
 - [ ] **VR3 — For 1.0, not for 0.8:** the nine are no longer read, and a process that is given
   one refuses to start and names the field. Listed here so that it is not forgotten; it is a
   change of its own.
 
 ### Deployment (DE)
 
-- [ ] **DE1 — The chart.** The values of the nine are marked as going, and the notes shown
+- [x] **DE1 — The chart.** The values of the nine are marked as going, and the notes shown
   after an install name the ones that are set.
-- [ ] **DE2 — Compose and the Kubernetes files.** The same, in their comments.
-- [ ] **DE3 — The example control repo** carries the section.
+- [x] **DE2 — Compose and the Kubernetes files.** The same, in their comments.
+- [x] **DE3 — The example control repo** carries the section.
 
 ### Documentation (DO)
 
-- [ ] **DO1 — The configuration guide.** The fields in the file; the nine rows of the table
+- [x] **DO1 — The configuration guide.** The fields in the file; the nine rows of the table
   say where the setting went and until when the variable is read.
-- [ ] **DO2 — The guides that name a variable**: signing in, the web UI, operations, fixes,
+- [x] **DO2 — The guides that name a variable**: signing in, the web UI, operations, fixes,
   Azure DevOps.
-- [ ] **DO3 — "Upgrading", to 0.8.** Upgrade first, then move the settings into the control
+- [x] **DO3 — "Upgrading", to 0.8.** Upgrade first, then move the settings into the control
   repo, then take the variables out. What an older version does with a file that has the
   fields.
-- [ ] **DO4 — The specification**: the file, the environment, when a change applies, who may
+- [x] **DO4 — The specification**: the file, the environment, when a change applies, who may
   change access.
-- [ ] **DO5 — The security policy**: access is decided in the control repo, and what protects
+- [x] **DO5 — The security policy**: access is decided in the control repo, and what protects
   it.
-- [ ] **DO6 — The roadmap.** The entry, when this plan is accepted; out, when it is built;
+- [x] **DO6 — The roadmap.** The entry, when this plan is accepted; out, when it is built;
   VR3 stays as what 1.0 owes.
 
 ### Tests (TE)
 
-- [ ] **TE1 — The schema** (SE1), and a stored configuration of 0.7 (CS4).
-- [ ] **TE2 — Pacing** (SE2, SE3), with the clock the pacer is already given.
-- [ ] **TE3 — Access** (SE4 to SE8, SE10), through the API over a database, with versions
+- [x] **TE1 — The schema** (SE1), and a stored configuration of 0.7 (CS4).
+- [x] **TE2 — Pacing** (SE2, SE3), with the clock the pacer is already given.
+- [x] **TE3 — Access** (SE4 to SE8, SE10), through the API over a database, with versions
   built between requests.
-- [ ] **TE4 — The version between** (SE9), case by case, and the warning.
-- [ ] **TE5 — The chart and the documentation's own tests** (SE11, SE12).
+- [x] **TE4 — The version between** (SE9), case by case, and the warning.
+- [x] **TE5 — The chart and the documentation's own tests** (SE11, SE12).
 - [ ] **TE6 — The trial** (SE14), by hand, recorded under `docs/validations/`.
 
 ## 5. Suggested order
@@ -262,8 +263,46 @@ access:
 
 ## 7. What is not known yet
 
-- **How often the API should ask for a newer version** (AC1). Asking at every request is one
-  small query; holding the answer for some seconds is cheaper and makes a removal that much
-  slower. To be measured, not guessed.
+- ~~**How often the API should ask for a newer version** (AC1).~~ Settled as five seconds
+  (§8); not measured under load.
 - **Whether a pace per connection is wanted at GitHub at all**, where the limit is the App
   installation's and each organization has its own. It costs nothing to offer; SD5 offers it.
+
+## 8. As built
+
+Where what was built differs from the plan above, or adds to it.
+
+- **Access follows the last run that read the control repo, not the newest version** (SD6,
+  AC1). A control repo that is put back to what it said before is given the version it had
+  then — versions are found by their source — so the newest version would have gone on
+  admitting a login that was taken out again. The API asks which version the latest run that
+  is not a preview read, and takes `access` from that one. The audit entry (AC5) compares with
+  the version the run before read, for the same reason.
+- **The API asks at most every five seconds** (§7), and only reads the configuration when the
+  answer is another version. A login that is taken out can therefore still sign in for up to
+  five seconds after the run that read it. A session that is open is not ended by it.
+- **The Azure DevOps client never paced itself** (PA3, and the table of §1): only the broker
+  uses the number. Nothing was changed there.
+- **No refusal named a variable** (PA4): pacing makes a download wait and refuses nothing. The
+  one message that named `LR_SIGNIN_USERS` was the reason of a refused sign-in in the audit
+  log, which now names `access.signIn.users`.
+- **The warning looks at the stored configuration** (VR2): a process that is given one of the
+  nine reads what the last run read, and says of each variable whether the file has its
+  field. For the two paces of reading that means: every connection at that provider has
+  `pacePerMinute`. It is said once, at start, and not again when a later run changes the
+  answer.
+- **The fallback is field by field, where each is used** (VR1) — the broker for the pace of
+  reading, the remediator for the pace of writing, the API for `access` — over the values the
+  process was started with, which are the variables or the defaults. `moved.ts` holds the
+  list of the nine and the fields they became.
+- **The chart gives none of the nine unless its value is set** (DE1). `signIn.organizationMembers`
+  and `badges` had defaults of their own, `true` and `false`, and were always given; they are
+  empty now, so that an installation that sets nothing has nothing to be warned of. The same
+  for `LR_BADGES` in the Compose and Kubernetes files.
+- **Not built: VR3.** It is for 1.0, and is in the roadmap as committed.
+- **Not done: the trial** (SE14, TE6). It needs a change to the owner's control repo and to
+  the environment of the owner's cluster. It is in the roadmap as owed.
+- **Not tested by itself:** that the two paces stay as they were when a file is invalid (SE8).
+  It follows from where they are read — the row of the connection is written only by a run
+  that got past its first stage, and the remediator reads only a version that was built — and
+  the test of an invalid file is of `access`.

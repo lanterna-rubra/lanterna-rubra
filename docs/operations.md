@@ -196,9 +196,10 @@ address and the version. The chart runs the image of its own version unless `ima
 | `github.appId`, `github.installationId`, `github.apiUrl` | The GitHub App. |
 | `github.write.appId` | An App of its own for the remediator; its key is `github-write-private-key` in the Secret. |
 | `azureDevOps.principal.*`, `azureDevOps.writePrincipal.*`, `azureDevOps.loginUrl` | [A service principal](azure-devops.md#a-service-principal) in place of either token: its directory, its application id, and whether it signs in with a certificate. |
-| `azureDevOps.enabled`, `azureDevOps.write`, `azureDevOps.requestsPerMinute` | A connection at [Azure DevOps](azure-devops.md): the scheduler is given `azure-devops-token` of the Secret, and with `write` the remediator is given `azure-devops-write-token`. With `enabled`, `github.appId` is no longer required. |
+| `azureDevOps.enabled`, `azureDevOps.write` | A connection at [Azure DevOps](azure-devops.md): the scheduler is given `azure-devops-token` of the Secret, and with `write` the remediator is given `azure-devops-write-token`. With `enabled`, `github.appId` is no longer required. |
 | `existingSecret` | The Secret above. Without it, the chart makes one from `secrets.*` — which puts the secrets in the values, and in what Helm stores of a release. |
-| `publicUrl`, `signIn.github.clientId`, `signIn.users`, `signIn.organizationMembers` | [Sign-in](sign-in.md) through GitHub, and who may. |
+| `publicUrl`, `signIn.github.clientId` | [Sign-in](sign-in.md) through GitHub. Who may sign in is written in the control repo. |
+| `signIn.users`, `signIn.organizationMembers`, `signIn.sessionIdleMinutes`, `signIn.sessionMaxHours`, `badges`, `scheduler.providerPointsPerMinute`, `azureDevOps.requestsPerMinute`, `remediator.writeRequestsPerMinute`, `remediator.writeRequestsPerHour` | Going: each is now a field of the control repo's `lanterna-rubra.yml` ([Configuration](configuration.md#settings-that-are-now-in-the-control-repo)). A value that is set still holds where the file does not have the field, the notes of an install name it, and from 1.0 none is read. |
 | `worker.replicas`, `worker.concurrency` | How many workers, and how many repositories each evaluates at a time. |
 | `worker.autoscaling.*` | The number of workers follows the work there is, between a floor and a ceiling. See [scaling workers](#scaling-workers). |
 | `remediator.enabled` | `false`: no remediator, and nothing can be written to a repository. |
@@ -444,9 +445,10 @@ is what the breaker is for: a recipe whose auto mode was suspended needs its fix
 description looked at before it is resumed. **Fixes**, with *Pull requests open longest*, is
 the other list worth a look now and then: pull requests nobody decided.
 
-**The pace of writing.** The remediator makes at most `LR_WRITE_REQUESTS_PER_MINUTE` (60) and
-`LR_WRITE_REQUESTS_PER_HOUR` (400) requests that create content on one connection — GitHub
-refuses more than 80 and 500. A delivery is at least four, so the default limit of a run —
+**The pace of writing.** The remediator makes at most `remediation.requestsPerMinute` (60) and
+`requestsPerHour` (400) requests that create content on one connection — GitHub refuses more
+than 80 and 500. Both are fields of the control repo's `lanterna-rubra.yml`, read at every
+delivery: a change holds from the run that reads it. A delivery is at least four, so the default limit of a run —
 fifty new pull requests — takes three to four minutes of delivering, and a hundred an hour is
 what the hourly limit allows. What does not fit waits, and its fix says what for. Reading the
 state of the open pull requests costs one request per hundred of them: with 2,000 open, a
@@ -557,7 +559,7 @@ record shows the requests made, and the connection shows the state of its budget
 **Per minute.** GitHub also allows no more than 900 "points" a minute, where a read costs 1 and
 a write 5.[^limits] Evaluating a repository costs 6: creating its token (a write) and
 downloading its files (a read). The scheduler therefore hands out tokens at a measured pace —
-`LR_PROVIDER_POINTS_PER_MINUTE`, default 700, per connection. This is what bounds a large run:
+`pacePerMinute` of the connection in the control repo, 700 when it is not written. This is what bounds a large run:
 
 | | Requests | At the default pace |
 |---|---|---|
@@ -581,8 +583,8 @@ practice, since workers are pointed at one address.
 
 **Azure DevOps** counts its limit in units of its own, and shows nothing of it until a caller
 comes near. The server paces a connection there in requests — fetching a repository takes
-three — at `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE`, default 600: two hundred repositories a
-minute. Whatever is set, a delay the service asks for is waited out, and when it says nothing
+three — at the connection's `pacePerMinute`, 600 when it is not written: two hundred
+repositories a minute. Whatever is set, a delay the service asks for is waited out, and when it says nothing
 remains the connection pauses until it says otherwise, while the others go on. A run's
 `apiCalls` counts the requests by kind. In [the trial](validations/azure-devops.md) a run of
 17 repositories made 72, and 4,500 requests in a minute drew no word from the service; lower

@@ -41,11 +41,6 @@ value — the way container platforms mount secrets.
 | `LR_PUBLIC_URL` | `all`, `api` | The address people reach the server at, without a path: `https://lanterna.example.com`. **Required** for sign-in through GitHub. Behind a proxy it is also what tells the server which origin its own pages have. |
 | `LR_SIGNIN_GITHUB_CLIENT_ID` | `all`, `api` | Switches sign-in through GitHub on: the GitHub App's *Client ID* — not its App ID. See [Signing in](sign-in.md). |
 | `LR_SIGNIN_GITHUB_CLIENT_SECRET` *(secret)* | `all`, `api` | A client secret of the same App. Required together with the client id. |
-| `LR_SIGNIN_USERS` | `all`, `api` | Logins that may sign in whether or not they are members of a connected organization, separated by commas. |
-| `LR_SIGNIN_ORG_MEMBERS` | `all`, `api` | `true` (default): the members of every connected organization may sign in. `false`: only the logins of `LR_SIGNIN_USERS`. |
-| `LR_SESSION_IDLE_MINUTES` | `all`, `api` | How long a session lasts without a request. Default `720`, half a day. |
-| `LR_SESSION_MAX_HOURS` | `all`, `api` | How long a session lasts at most, whatever the activity. Default `168`, a week. |
-| `LR_BADGES` | `all`, `api` | `true`: a score badge is served for every repository, without sign-in, at an address that cannot be guessed ([the web UI](ui.md#the-score-badge)). Default `false`. |
 | `LR_INTERNAL_TOKEN` *(secret)* | `scheduler`, `worker` | **Required** for these roles. The secret a worker presents to the scheduler when it asks for a repository token. At least 16 characters. |
 | `LR_BROKER_URL` | `worker` | **Required.** Where a scheduler listens, for example `http://scheduler:8080`. |
 | `LR_SECRET_<NAME>` *(secret)* | `all`, `worker` | The secret `<NAME>`, for the recipes that declare it. Any number of them. See [secrets for recipes](operations.md#secrets-for-recipes). |
@@ -53,10 +48,6 @@ value — the way container platforms mount secrets.
 | `LR_PORT` | any | Port to listen on. Default `8080`. |
 | `LR_WORKER_CONCURRENCY` | `all`, `worker` | Repositories evaluated at a time by this process. Default `4`. |
 | `LR_WORKER_STOP_SECONDS` | `all`, `worker` | How long a worker that is asked to stop goes on with the repositories and fixes in its hands. What has not ended by then is given back, with its attempt, for another worker to take. Default `90`; set it some thirty seconds under the time the process is given before it is killed. See [scaling workers](operations.md#scaling-workers). |
-| `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | The pace at which repositories are fetched from the provider, per connection, in the provider's rate-limit points per minute. Default `700`; `0` turns pacing off. See [the provider's rate limits](operations.md#the-providers-rate-limits). |
-| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | The same pace for a connection at Azure DevOps, which counts in requests: fetching one repository takes three. Default `600`, which is two hundred repositories a minute; `0` turns pacing off. Whatever is set, a pause the service asks for is kept. |
-| `LR_WRITE_REQUESTS_PER_MINUTE` | `all`, `remediator` | The most requests that create content — a commit, a branch, a pull request, a comment — the remediator makes on one connection in a minute. Default `60`: GitHub refuses more than 80. See [Remediation](operations.md#remediation). |
-| `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | The same, in an hour. Default `400`: GitHub refuses more than 500. |
 | `LR_ISOLATION` | `all`, `worker` | How recipe code is confined: `process` (default) or `sandbox`, which adds the operating system's sandbox. See [isolation levels](operations.md#isolation-levels). |
 | `LR_WORK_DIR` | any | Directory for downloaded repositories and catalog builds. Default: a directory under the system's temporary directory. |
 | `LR_LOG_LEVEL` | any | `debug`, `info` (default), `warn` or `error`. |
@@ -81,6 +72,32 @@ the other services of a cluster sets them here too. No other variable of that fa
 A process checks all of its settings at start-up and, when any is wrong, lists every problem
 and exits with code 2.
 
+### Settings that are now in the control repo
+
+What an organization decides about its installation is written in `lanterna-rubra.yml`, and
+reviewed there as the rest of the control repo is. The environment of a process holds what
+cannot be there: a secret, what the process needs before it can reach the control repo, and
+what is a fact of one process or one installation.
+
+Nine settings were variables until 0.7 and are fields of the file now. Each variable is still
+read: it holds where the file does not have its field, and a process that is given one says so
+when it starts, with the field and with whether the variable still decides anything. **From
+1.0 they are not read, and a process that is given one does not start.**
+
+| Variable | Roles | Now |
+|---|---|---|
+| `LR_PROVIDER_POINTS_PER_MINUTE` | `all`, `scheduler` | `pacePerMinute` of a connection at GitHub. The variable gave one number to all of them. |
+| `LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE` | `all`, `scheduler` | `pacePerMinute` of a connection at Azure DevOps. |
+| `LR_WRITE_REQUESTS_PER_MINUTE` | `all`, `remediator` | `remediation.requestsPerMinute`. |
+| `LR_WRITE_REQUESTS_PER_HOUR` | `all`, `remediator` | `remediation.requestsPerHour`. |
+| `LR_SIGNIN_USERS` | `all`, `api` | `access.signIn.users`. |
+| `LR_SIGNIN_ORG_MEMBERS` | `all`, `api` | `access.signIn.organizationMembers`. |
+| `LR_SESSION_IDLE_MINUTES` | `all`, `api` | `access.session.idleMinutes`. |
+| `LR_SESSION_MAX_HOURS` | `all`, `api` | `access.session.maxHours`. |
+| `LR_BADGES` | `all`, `api` | `access.badges`. |
+
+[Upgrading](upgrading.md#to-08) has the order in which to move them.
+
 ## `lanterna-rubra.yml`
 
 Every field except the first two is optional; the values shown are the defaults.
@@ -98,6 +115,9 @@ connections:
     # mode: read-write             # let the engine open pull requests here; the default is
                                    # read-only, and nothing is ever written
     # allowWorkflows: true         # let a fix change files under .github/workflows/
+    # pacePerMinute: 700           # the pace of downloads, in the provider's unit: rate-limit
+                                   # points at GitHub (700 when not set), requests at Azure
+                                   # DevOps (600); 0 turns pacing off
   # A project at Azure DevOps is a connection too: an organization and one project of it.
   # See azure-devops.md.
   # - id: payments
@@ -156,6 +176,19 @@ remediation:
   exemptionHelp: ""                # your own words, in every pull request, on how to ask
                                    # for an exemption instead
   labels: true                     # label pull requests, with labels the repository has
+  # requestsPerMinute: 60          # the most requests that create content on one connection:
+  # requestsPerHour: 400           # GitHub refuses more than 80 in a minute and 500 in an hour
+
+# Who reaches the installation, and for how long. Each field is shown with what holds when
+# it is not written.
+# access:
+#   signIn:
+#     organizationMembers: true    # members of every connected organization may sign in
+#     users: []                    # logins that may sign in, members or not
+#   session:
+#     idleMinutes: 720             # how long a session lasts without a request: half a day
+#     maxHours: 168                # how long it lasts at most: a week
+#   badges: false                  # serve a score badge for every repository without sign-in
 
 circuitBreaker:
   errorRatio: 0.2                  # a recipe erroring on more than this share of its
@@ -208,6 +241,23 @@ Notes:
   `fix.mode: auto`, and for campaigns. A fix a person asks for is not counted against the
   limits of a run; `maxOpenPerRepository` holds for everybody. See
   [Auto mode](fixes.md#auto-mode).
+- **`connections[].pacePerMinute`** is the pace at which the scheduler hands out downloads of
+  that connection's repositories, in the unit its provider counts in: rate-limit points at
+  GitHub, where a repository costs six with an App, and requests at Azure DevOps, where it
+  costs three. See [the provider's rate limits](operations.md#the-providers-rate-limits).
+- **`remediation.requestsPerMinute` and `requestsPerHour`** are the most requests that create
+  content — a commit, a branch, a pull request, a comment — the remediator makes on one
+  connection. See [Remediation](operations.md#remediation).
+- **`access`** decides who reaches the installation. It applies from the run that reads it,
+  with no process restarted: who may sign in, from the next sign-in; the idle time of a
+  session, from its next request; the longest a session lasts, for sessions opened from then
+  on; badges, from the next request for one. The API asks whether a run has read a newer file
+  at most every five seconds. A preview (`lr preview`) never changes it — it is of a branch
+  nobody merged — and before the first run the defaults hold. See
+  [Signing in](sign-in.md) and [the score badge](ui.md#the-score-badge).
+- **Whoever may merge into the control repo decides who signs in.** Protect
+  `lanterna-rubra.yml` with owners, as the policies are. A run that reads a changed `access`
+  leaves an entry in the audit log, `access.changed`, with the commit and both values.
 - **`catalog.packages`** names packages of recipes, each a dependency in the control repo's
   `package.json`. An entry is a name, or a name with the namespace of its recipes and the part
   of the package to take. See [Recipes from packages](#recipes-from-packages).

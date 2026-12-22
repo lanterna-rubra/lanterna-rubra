@@ -348,7 +348,7 @@ such a fix is rejected before anything is sent.
 
 Requests that create content are paced per connection, under the limits GitHub documents for
 them and apart from the pace of reading: 60 a minute and 400 an hour by default
-(`LR_WRITE_REQUESTS_PER_MINUTE`, `LR_WRITE_REQUESTS_PER_HOUR`). A delivery is at least four of
+(`remediation.requestsPerMinute`, `requestsPerHour`). A delivery is at least four of
 them, so a run that opens fifty pull requests takes a few minutes for that alone.
 
 ## Who can write

@@ -31,7 +31,10 @@ UPG2; [the M3 scale measurement](m3-scale.md) the one for W13;
 [workers that follow the work](worker-autoscaling.md) the one for S7, S8 and S9 of the
 [worker autoscaling task list](../old/worker-autoscaling-tasks.md);
 [reading and writing a real project at Azure DevOps](azure-devops.md) the one for AX6, AX7
-and AX8 of the [Azure DevOps task list](../old/azure-devops-tasks.md).
+and AX8 of the [Azure DevOps task list](../old/azure-devops-tasks.md);
+[an installation that is changed while it runs](settings-in-the-control-repo.md) the one for
+TE6 and SE14 of the
+[task list of settings in the control repo](../old/settings-in-the-control-repo-tasks.md).
 
 Still open: V1 from inside a container, and the parts of V6 that need a GitHub App on a large
 organization. V9 (OIDC on Bun) is deferred with OIDC itself.

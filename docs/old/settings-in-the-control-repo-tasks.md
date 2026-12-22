@@ -5,7 +5,7 @@
 | **Roadmap entry** | What is left is in [§1](../ROADMAP.md#1-toward-a-first-stable-version): the variables that are no longer read in 1.0, and the trial on a cluster. |
 | **Builds on** | `main` after 0.7.0 |
 | **Date** | 2026-12-22 |
-| **Status** | Built, but for VR3 — which is for 1.0 — and the trial, TE6. The owner confirmed §2 as proposed. [§8](#8-as-built) says where what was built differs from what was planned. |
+| **Status** | Built, but for VR3, which is for 1.0. Tried on the owner's cluster, but for signing in ([the record](../validations/settings-in-the-control-repo.md)). The owner confirmed §2 as proposed. [§8](#8-as-built) says where what was built differs from what was planned. |
 
 Identifiers do not collide with those of the earlier task documents: decisions are **SD**,
 exit conditions are **SE**, and the task groups have their own prefixes.
@@ -300,8 +300,15 @@ Where what was built differs from the plan above, or adds to it.
   empty now, so that an installation that sets nothing has nothing to be warned of. The same
   for `LR_BADGES` in the Compose and Kubernetes files.
 - **Not built: VR3.** It is for 1.0, and is in the roadmap as committed.
-- **Not done: the trial** (SE14, TE6). It needs a change to the owner's control repo and to
-  the environment of the owner's cluster. It is in the roadmap as owed.
+- **The trial** (SE14, TE6) was run on the owner's cluster, and
+  [its record](../validations/settings-in-the-control-repo.md) says what it showed: badges
+  and the pace of reading follow the file with nothing started again, the audit log has the
+  changes, and the warnings say what they should. **Signing in was not tried there**, nor
+  session times, nor the pace of writing — which is why the two boxes are not ticked. They
+  are in the roadmap as owed.
+- **Found by the trial, and not of this work:** every commit to the control repo makes the
+  next run evaluate every recipe that is written as code again, because the digest of such a
+  recipe changes with the folder the catalog is built in. The record has the detail.
 - **Not tested by itself:** that the two paces stay as they were when a file is invalid (SE8).
   It follows from where they are read — the row of the connection is written only by a run
   that got past its first stage, and the remediator reads only a version that was built — and

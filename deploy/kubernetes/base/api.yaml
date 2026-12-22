@@ -60,12 +60,6 @@ spec:
             - name: LR_SIGNIN_GITHUB_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: { name: lanterna-rubra, key: signin-github-client-secret, optional: true }
-            - name: LR_SIGNIN_USERS
-              valueFrom:
-                configMapKeyRef: { name: lanterna-rubra, key: LR_SIGNIN_USERS, optional: true }
-            - name: LR_BADGES
-              valueFrom:
-                configMapKeyRef: { name: lanterna-rubra, key: LR_BADGES, optional: true }
             # Metrics and traces, where the ConfigMap switches them on (docs/operations.md).
             - name: LR_METRICS_PORT
               valueFrom:

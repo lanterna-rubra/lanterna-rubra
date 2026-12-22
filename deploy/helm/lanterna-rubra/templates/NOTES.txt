@@ -40,11 +40,3 @@ There is no remediator: nothing can be written to a repository.
 
 The database is the trial one. It keeps its data only as long as its pod lives.
 {{- end }}
-{{- with (include "lanterna-rubra.going" . | trim) }}
-
-These values are set, and each is now a field of the control repo's lanterna-rubra.yml. A
-value holds where the file does not have the field, and is not read from 1.0: write the field
-there, and take the value out.
-
-{{ . | indent 2 }}
-{{- end }}

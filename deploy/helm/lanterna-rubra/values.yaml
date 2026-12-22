@@ -64,36 +64,19 @@ azureDevOps:
     certificate: false
   # Where Microsoft Entra ID is, for a directory of another cloud. Empty: https://login.microsoftonline.com.
   loginUrl: ""
-  # Going: this setting is now a field of the control repo's lanterna-rubra.yml
-  # (`pacePerMinute` of a connection), and this value is not read from 1.0. Until then it holds
-  # for a connection the file gives no pace: requests a minute. Empty: the server's default.
-  requestsPerMinute: null
 
 # -- The address people reach the server at, without a path: https://lanterna.example.com.
 # Required for sign-in through GitHub.
 publicUrl: ""
 
-# -- Who may sign in to the web UI (docs/sign-in.md).
+# -- Sign-in to the web UI (docs/sign-in.md). Who may sign in, how long a session lasts and
+# whether badges are served are not values of the chart: they are `access` in the control
+# repo's lanterna-rubra.yml (docs/configuration.md).
 signIn:
   github:
     # Switches sign-in through GitHub on: the App's client ID — not its App ID. The client
     # secret is `signin-github-client-secret` in the Secret.
     clientId: ""
-  # Going: this setting is now a field of the control repo's lanterna-rubra.yml
-  # (`access.signIn` and `access.session`), and the four values below are not read from 1.0.
-  # Until then each holds where the file does not have its field.
-  # Logins that may sign in whether or not they are members of a connected organization.
-  users: []
-  # false: only the logins of `users` may sign in. Empty: the server's default, true.
-  organizationMembers: null
-  # How long a session lasts without a request, and at most. Empty: the server's defaults.
-  sessionIdleMinutes: null
-  sessionMaxHours: null
-
-# -- Score badges for READMEs, served without sign-in (docs/ui.md).
-# Going: this setting is now a field of the control repo's lanterna-rubra.yml
-# (`access.badges`), and this value is not read from 1.0. Empty: the server's default, false.
-badges: null
 
 # -- How recipe code is confined: "process" or "sandbox". "sandbox" does not work in a pod as
 # it is: see docs/operations.md before changing.
@@ -155,10 +138,6 @@ migration:
 # Two may run: one leads, the other takes over within about half a minute.
 scheduler:
   replicas: 1
-  # Going: this setting is now a field of the control repo's lanterna-rubra.yml
-  # (`pacePerMinute` of a connection), and this value is not read from 1.0. Until then it holds
-  # for a connection at GitHub the file gives no pace. Empty: the server's default.
-  providerPointsPerMinute: null
   resources:
     requests: { cpu: 100m, memory: 128Mi }
   extraEnv: []
@@ -208,12 +187,6 @@ remediator:
   # false: no remediator, and nothing can be written, whatever the control repo declares.
   enabled: true
   replicas: 1
-  # Going: this setting is now a field of the control repo's lanterna-rubra.yml
-  # (`remediation.requestsPerMinute` and `requestsPerHour`), and the two values below are not
-  # read from 1.0. The most requests that create content, in a minute and in an hour. Empty:
-  # the defaults.
-  writeRequestsPerMinute: null
-  writeRequestsPerHour: null
   resources:
     requests: { cpu: 100m, memory: 128Mi }
   extraEnv: []

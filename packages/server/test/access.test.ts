@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { parseConfiguration } from "@lanterna-rubra/declarative";
 import { githubSignIn } from "@lanterna-rubra/provider-github";
 
-import { type Access, accessOf, followAccess, type StartedAccess } from "../src/api/access.ts";
+import { type Access, accessOf, followAccess } from "../src/api/access.ts";
 import { updateControlRepo } from "../src/testing.ts";
 import { createApp } from "./app.ts";
 import { cleanup, config, type Json, TOKEN, type World, world } from "./world.ts";
@@ -71,12 +71,12 @@ class Browser {
 }
 
 /** An installation and its API as a deployment wires it: the API follows the configuration that runs store. */
-async function served(options: { access?: string; started?: StartedAccess; holdMs?: number; clock?: () => number } = {}) {
+async function served(options: { access?: string; holdMs?: number; clock?: () => number } = {}) {
   const w = await world({ config: file(options.access) });
   w.fake.members = ["alice"];
   w.fake.oauth.callbackUrls = [`${SITE}/auth/github/callback`];
   let now = new Date("2027-03-01T08:00:00Z");
-  const access = followAccess(w.installation.db, options.started ?? {}, {
+  const access = followAccess(w.installation.db, {
     holdMs: options.holdMs ?? 0,
     ...(options.clock ? { now: options.clock } : {}),
   });
@@ -293,50 +293,38 @@ describe("sessions and badges follow the control repo", () => {
   }, 180_000);
 });
 
-describe("a variable of the environment, until 1.0", () => {
-  const started: StartedAccess = { users: ["erin"], organizationMembers: false, idleMinutes: 15, maxHours: 1, badges: true };
+describe("what the file does not say", () => {
   const read = (access: string) => parseConfiguration(`apiVersion: lanterna-rubra/v1\nkind: Config\n${access}`);
 
-  test("field by field: what the file has, then what the process was started with, then the default", () => {
+  test("field by field: what the file has, then the default", () => {
     const defaults: Access = { users: [], organizationMembers: true, idleMs: 720 * 60_000, maxMs: 168 * 3_600_000, badges: false };
     expect(accessOf(undefined)).toEqual(defaults);
     expect(accessOf(read(""))).toEqual(defaults);
-    // The file says nothing: every field is the variable's.
-    expect(accessOf(read(""), started)).toEqual({
+    expect(accessOf(read("access:\n  signIn:\n    users: [erin]\n    organizationMembers: false\n  badges: true\n"))).toEqual({
+      ...defaults,
       users: ["erin"],
       organizationMembers: false,
-      idleMs: 15 * 60_000,
-      maxMs: 3_600_000,
       badges: true,
     });
-    // The file says some: those hold, and the others are still the variable's.
-    expect(accessOf(read("access:\n  signIn:\n    users: []\n  badges: false\n"), started)).toEqual({
-      users: [],
-      organizationMembers: false,
+    expect(accessOf(read("access:\n  session:\n    idleMinutes: 15\n    maxHours: 1\n"))).toEqual({
+      ...defaults,
       idleMs: 15 * 60_000,
       maxMs: 3_600_000,
-      badges: false,
     });
-    // A session is never idle for longer than it lasts, whichever place said which.
-    expect(accessOf(read("access:\n  session:\n    idleMinutes: 600\n"), started)).toMatchObject({ idleMs: 3_600_000, maxMs: 3_600_000 });
-    expect(accessOf(read("access:\n  session:\n    maxHours: 24\n"), { idleMinutes: 3000 })).toMatchObject({
-      idleMs: 24 * 3_600_000,
-      maxMs: 24 * 3_600_000,
+    // A session is never idle for longer than it lasts.
+    expect(accessOf(read("access:\n  session:\n    maxHours: 2\n    idleMinutes: 120\n"))).toMatchObject({
+      idleMs: 2 * 3_600_000,
+      maxMs: 2 * 3_600_000,
     });
   });
 
-  test("an installation started with variables keeps to them until the file says otherwise, and before any run", async () => {
-    const s = await served({ started });
-    expect(await s.access()).toMatchObject({ users: ["erin"], organizationMembers: false, badges: true });
+  test("before any run the defaults hold, and from the first run the file", async () => {
+    const s = await served({ access: "access:\n  signIn:\n    users: [erin]\n    organizationMembers: false\n  badges: true\n" });
+    expect(await s.access()).toMatchObject({ users: [], organizationMembers: true, badges: false });
     await s.w.night("full");
+    expect(await s.access()).toMatchObject({ users: ["erin"], organizationMembers: false, badges: true });
     expect(await s.browser().signIn("alice", 1)).toBe(REFUSED);
     expect(await s.browser().signIn("erin", 5)).toBe(ALLOWED);
-    await s.write("access:\n  signIn:\n    organizationMembers: true\n");
-    await s.w.night();
-    expect(await s.browser().signIn("alice", 1)).toBe(ALLOWED);
-    // The field the file does not have is still the variable's.
-    expect(await s.browser().signIn("erin", 5)).toBe(ALLOWED);
-    expect((await s.access()).badges).toBe(true);
   }, 180_000);
 
   test("the database is asked again only when the last answer is older than the hold", async () => {

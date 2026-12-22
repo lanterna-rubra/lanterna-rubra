@@ -448,7 +448,7 @@ describe("an installation with a connection at each provider", () => {
       "    project: Payments Platform\n    pacePerMinute: 0\n",
     );
     expect(paced).not.toBe(CONFIG);
-    // The process was started with six requests a minute for Azure DevOps; the file says none there, and twelve points at GitHub.
+    // Without the file, six requests a minute for Azure DevOps; the file says no pacing there, and twelve points at GitHub.
     const w = await both({ pacer: new Watched(700, () => now), requestsPerMinute: 6, config: paced });
     const run = await w.night("full");
     expect(run.health.repositories).toMatchObject({ planned: 6, evaluated: 6, failed: 0 });

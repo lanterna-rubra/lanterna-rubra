@@ -55,7 +55,8 @@ export interface RemediatorOptions {
   maxDeliveryAttempts?: number;
   /**
    * Requests that create content, per connection: the most in a minute and in an hour, where the
-   * control repo does not say (`remediation.requestsPerMinute`, `requestsPerHour`).
+   * control repo does not say (`remediation.requestsPerMinute`, `requestsPerHour`). For tests:
+   * a process uses the default.
    */
   pace?: { perMinute: number; perHour: number };
   now?: () => Date;
@@ -73,7 +74,7 @@ export interface WritePaceFields {
 /** GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; these stay under both. */
 export const DEFAULT_WRITE_PACE = { perMinute: 60, perHour: 400 } as const;
 
-/** The pace of writing: what the control repo says, then what the process was started with, then the default. */
+/** The pace of writing: what the control repo says, then the default. */
 export function writePace(
   configured: WritePaceFields,
   fallback: { perMinute: number; perHour: number } = DEFAULT_WRITE_PACE,

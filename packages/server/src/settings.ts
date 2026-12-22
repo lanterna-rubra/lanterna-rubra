@@ -7,7 +7,7 @@ import { EXTRA_CERTIFICATES_VARIABLE, readSecrets, SECRET_ENV_PREFIX, type Secre
 import type { ApiToken } from "./api/app.ts";
 import type { IsolationLevel } from "./evaluation/isolation.ts";
 import type { LogLevel } from "./log.ts";
-import { MOVED_SETTINGS, type MovedVariable } from "./moved.ts";
+import { MOVED_SETTINGS, movedProblem, type MovedVariable } from "./moved.ts";
 import { parsePairs } from "./telemetry/otlp.ts";
 
 export const ROLES = ["api", "scheduler", "worker", "remediator", "all", "migrate"] as const;
@@ -56,14 +56,6 @@ export interface ServerSettings {
   publicUrl?: string;
   /** Sign-in through GitHub: the client id and secret of the GitHub App. */
   githubSignIn?: { clientId: string; clientSecret: string };
-  /** Logins that may sign in whether or not they are members of a connected organization. */
-  signInUsers: string[];
-  /** Whether members of the connected organizations may sign in. */
-  signInOrganizationMembers: boolean;
-  sessionIdleMinutes: number;
-  sessionMaxHours: number;
-  /** Serve score badges without sign-in, at addresses that cannot be guessed. */
-  badges: boolean;
   internalToken?: string;
   brokerUrl?: string;
   host: string;
@@ -82,13 +74,6 @@ export interface ServerSettings {
   workerConcurrency: number;
   /** How long a worker that is asked to stop goes on with what it holds, before it gives the rest back. */
   workerStopSeconds: number;
-  /** Provider rate-limit points the installation may spend per minute and connection on repository content. 0: no pacing. */
-  providerPointsPerMinute: number;
-  /** Requests for repository content the installation may make per minute and connection at Azure DevOps. 0: no pacing. */
-  azureDevOpsRequestsPerMinute: number;
-  /** Requests that create content the remediator makes on one connection, at most: in a minute and in an hour. */
-  writeRequestsPerMinute: number;
-  writeRequestsPerHour: number;
   isolation: IsolationLevel;
   workDir: string;
   logLevel: LogLevel;
@@ -97,8 +82,6 @@ export interface ServerSettings {
    * recipes, and by nothing else; a recipe is handed the ones it declares.
    */
   recipeSecrets: Secrets;
-  /** The variables this process was given whose setting is now a field of the control repo's file. */
-  moved: MovedVariable[];
   /**
    * Certificate authorities besides the ones the runtime carries: the file it was told to read
    * them from when it started, and how many certificates the file holds.
@@ -191,21 +174,10 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
     role,
     databaseUrl: databaseUrl ?? "",
     apiTokens: [],
-    moved: (Object.keys(MOVED_SETTINGS) as MovedVariable[]).filter((name) => plain(name) !== undefined),
-    signInUsers: [],
-    signInOrganizationMembers: oneOf("LR_SIGNIN_ORG_MEMBERS", ["true", "false"] as const, "true") === "true",
-    sessionIdleMinutes: integer("LR_SESSION_IDLE_MINUTES", 720, 5, 43_200),
-    sessionMaxHours: integer("LR_SESSION_MAX_HOURS", 168, 1, 8_760),
-    badges: oneOf("LR_BADGES", ["true", "false"] as const, "false") === "true",
     host: plain("LR_HOST") ?? "0.0.0.0",
     port: integer("LR_PORT", 8080, 0, 65_535),
     workerConcurrency: integer("LR_WORKER_CONCURRENCY", 4, 1, 256),
     workerStopSeconds: integer("LR_WORKER_STOP_SECONDS", 90, 1, 86_400),
-    providerPointsPerMinute: integer("LR_PROVIDER_POINTS_PER_MINUTE", 700, 0, 100_000),
-    azureDevOpsRequestsPerMinute: integer("LR_AZURE_DEVOPS_REQUESTS_PER_MINUTE", 600, 0, 100_000),
-    // GitHub refuses more than 80 requests that create content in a minute and 500 in an hour; the defaults stay under both.
-    writeRequestsPerMinute: integer("LR_WRITE_REQUESTS_PER_MINUTE", 60, 5, 1_000_000),
-    writeRequestsPerHour: integer("LR_WRITE_REQUESTS_PER_HOUR", 400, 5, 1_000_000),
     // Recipes are an organization's own reviewed code: a separate process without credentials is the
     // ordinary level, and the operating system's sandbox is asked for where more is wanted.
     isolation: oneOf("LR_ISOLATION", ["process", "sandbox"] as const, "process"),
@@ -431,16 +403,9 @@ export function readSettings(role: Role, env: Env = process.env): ServerSettings
         );
     }
   }
-  for (const entry of (plain("LR_SIGNIN_USERS") ?? "").split(/[\s,]+/)) {
-    if (entry === "") continue;
-    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(entry)) {
-      problems.push(`LR_SIGNIN_USERS: "${entry}" is not a login. Give logins separated by commas.`);
-      break;
-    }
-    settings.signInUsers.push(entry);
-  }
-  if (settings.sessionIdleMinutes > settings.sessionMaxHours * 60)
-    problems.push("LR_SESSION_IDLE_MINUTES: cannot be longer than LR_SESSION_MAX_HOURS.");
+  // What an organization decides is in the control repo's file, and in one place only: a
+  // variable that used to say it is refused, so that nobody goes on believing it is read.
+  for (const name of Object.keys(MOVED_SETTINGS) as MovedVariable[]) if (plain(name) !== undefined) problems.push(movedProblem(name));
 
   const internalToken = secret("LR_INTERNAL_TOKEN");
   if (internalToken !== undefined) {

@@ -118,7 +118,6 @@ export function readKit(settings: ServerSettings, withCredentials: boolean, opti
     "azure-devops": azureDevOpsKit({
       ...(withCredentials && settings.azureDevOps ? { credential: azureCredential(settings.azureDevOps, settings, options) } : {}),
       ...(settings.azureDevOpsUrl === undefined ? {} : { baseUrl: settings.azureDevOpsUrl }),
-      requestsPerMinute: settings.azureDevOpsRequestsPerMinute,
       ...options,
     }),
   });
@@ -144,7 +143,6 @@ export function writeKit(settings: ServerSettings, options: KitsOptions = {}): P
         ? { readOnly: "The remediator was given no token that writes to Azure DevOps (LR_AZURE_DEVOPS_WRITE_TOKEN)." }
         : {}),
       ...(settings.azureDevOpsUrl === undefined ? {} : { baseUrl: settings.azureDevOpsUrl }),
-      requestsPerMinute: settings.azureDevOpsRequestsPerMinute,
       ...options,
     }),
   });

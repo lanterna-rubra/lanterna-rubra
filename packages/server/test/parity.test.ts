@@ -126,12 +126,16 @@ describe("the command line and the server agree", () => {
       LR_GITHUB_API_URL: fake.url,
       LR_API_TOKENS: `dev:${API_TOKEN}`,
       LR_PORT: "0",
-      LR_PROVIDER_POINTS_PER_MINUTE: "0",
       LR_HOST: "127.0.0.1",
       LR_WORK_DIR: workDir,
       LR_ISOLATION: TEST_ISOLATION,
     });
-    server = await startServer(settings, { log: silentLogger, scheduler: { tickMs: 50, pollMs: 25 }, worker: { pollMs: 25 } });
+    server = await startServer(settings, {
+      pointsPerMinute: 0,
+      log: silentLogger,
+      scheduler: { tickMs: 50, pollMs: 25 },
+      worker: { pollMs: 25 },
+    });
     cliEnv = { GITHUB_TOKEN: "fake-personal-token", LR_GITHUB_API_URL: fake.url };
   }, 180_000);
 

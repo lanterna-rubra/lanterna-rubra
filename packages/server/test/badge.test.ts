@@ -141,10 +141,9 @@ describe("the score badge", () => {
     expect((await asked(off, ids.good as number)).body).toEqual({ enabled: false, path: null });
     expect((await asked(off, 999_999)).status).toBe(404);
 
+    // Whether they are served is the control repo's to say, and no variable's.
     const env = { LR_DATABASE_URL: "postgres://u:p@localhost/db", LR_API_TOKENS: "ops:0123456789abcdef0123" };
-    expect(readSettings("api", env).badges).toBe(false);
-    expect(readSettings("api", { ...env, LR_BADGES: "true" }).badges).toBe(true);
-    expect(() => readSettings("api", { ...env, LR_BADGES: "yes" })).toThrow(/LR_BADGES/);
+    expect(() => readSettings("api", { ...env, LR_BADGES: "true" })).toThrow(/LR_BADGES: no longer read\. This setting is access\.badges/);
   });
 
   test("HTTP8: where the badge is, is told only to who may see the repository's score", async () => {

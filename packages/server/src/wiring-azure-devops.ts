@@ -49,7 +49,7 @@ export interface AzureDevOpsKitOptions {
   readOnly?: string;
   /** Where the service is. For tests. */
   baseUrl?: string;
-  /** Requests for content in a minute, for one connection. 0: no pacing. */
+  /** Requests for content in a minute, for a connection whose `pacePerMinute` the control repo does not give. 0: no pacing. For tests. */
   requestsPerMinute?: number;
   onRateLimit?(connectionId: string, limit: RateLimit): void;
   observe?: ProviderObserver;
@@ -58,6 +58,9 @@ export interface AzureDevOpsKitOptions {
 
 /** What fetching the content of one commit asks of the service: its commit, its tree, its archive. */
 const CONTENT_REQUESTS = 3;
+
+/** Azure DevOps slows an identity down by what it used in a sliding window; 600 requests a minute stay well inside it. */
+export const DEFAULT_REQUESTS_PER_MINUTE = 600;
 
 export function azureDevOpsKit(options: AzureDevOpsKitOptions): ProviderKit {
   const providers = new Map<string, ScmProvider>();
@@ -105,7 +108,7 @@ export function azureDevOpsKit(options: AzureDevOpsKitOptions): ProviderKit {
     contentCost: () => CONTENT_REQUESTS,
     // The token is the connection's own, handed over without asking the service anything.
     contentRequests: () => ({ "content.commit": 1, "content.tree": 1, "content.archive": 1 }),
-    contentBudget: () => options.requestsPerMinute,
+    contentBudget: () => options.requestsPerMinute ?? DEFAULT_REQUESTS_PER_MINUTE,
     fetchContent(connection, request) {
       requireAzureDevOps(connection);
       const key = `${connection.id}\n${connection.organization}`;

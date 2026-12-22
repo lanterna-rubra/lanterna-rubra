@@ -42,7 +42,7 @@ import { generateKeyPairSync } from "node:crypto";
  *   --bin <path>         A compiled server executable. Default: the sources.
  *   --out <file>         Also write the measurements as JSON.
  *
- * Requests to the provider are not paced (LR_PROVIDER_POINTS_PER_MINUTE=0): the numbers are what
+ * Requests to the provider are not paced (`pacePerMinute: 0` on the connection): the numbers are what
  * the engine can do, which the provider's per-minute limits then cap (docs/operations.md).
  *
  * The database is the embedded PostgreSQL of the test suite with durability left on. The numbers
@@ -376,17 +376,22 @@ if (POLICIES > 0 || EXEMPTIONS > 0) {
 }
 const control = await mkdtemp(join(tmpdir(), "lr-scale-control-"));
 const workDir = await mkdtemp(join(tmpdir(), "lr-scale-work-"));
-await Bun.write(
-  join(control, "lanterna-rubra.yml"),
-  `apiVersion: lanterna-rubra/v1\nkind: Config\nconnections:\n  - id: main\n    provider: github\n    organization: acme\n${
+/**
+ * The control repo's file. While the scene of the remediation is set, writing is not paced
+ * either: a month of nights is not what is measured there.
+ */
+const configuration = (scene: boolean) =>
+  `apiVersion: lanterna-rubra/v1\nkind: Config\nconnections:\n  - id: main\n    provider: github\n    organization: acme\n    pacePerMinute: 0\n${
     PULLS > 0 ? "    mode: read-write\n" : ""
   }${PACKAGED > 0 ? `catalog:\n  packages:\n    - "${PACKAGE}"\n` : ""}${POLICIES > 0 || EXEMPTIONS > 0 ? "rollups:\n  dimensions: [team, tier, topics]\n" : ""}${
     // The limits of a run are lifted for the campaigns that set the scene; their rate is what bounds each run.
     PULLS > 0
-      ? `remediation:\n  maxNewPerRun: ${Math.max(Math.min(PULLS, SCENE_BATCH), MAX_NEW)}\n  maxNewPerRecipePerRun: ${Math.max(Math.min(PULLS, SCENE_BATCH), MAX_NEW)}\n`
+      ? `remediation:\n  maxNewPerRun: ${Math.max(Math.min(PULLS, SCENE_BATCH), MAX_NEW)}\n  maxNewPerRecipePerRun: ${Math.max(Math.min(PULLS, SCENE_BATCH), MAX_NEW)}\n${
+          scene ? "  requestsPerMinute: 1000000\n  requestsPerHour: 1000000\n" : ""
+        }`
       : ""
-  }`,
-);
+  }`;
+await Bun.write(join(control, "lanterna-rubra.yml"), configuration(PULLS > 0));
 const generated = {
   ...generatedRecipes(Math.max(0, RECIPES - PACKAGED - (PULLS > 0 ? 1 : 0))),
   ...(PULLS > 0 ? { [`recipes/${FIX_RECIPE}.yml`]: fixRecipe[`recipes/${FIX_RECIPE}.yml`] as string } : {}),
@@ -452,7 +457,6 @@ try {
     LR_GITHUB_TOKEN: "fake-personal-token",
     LR_GITHUB_API_URL: fake.url,
     LR_INTERNAL_TOKEN: INTERNAL_TOKEN,
-    LR_PROVIDER_POINTS_PER_MINUTE: "0",
   });
   const schedulerUrl = await scheduler.url;
   for (let index = 0; index < WORKERS; index++) {
@@ -733,11 +737,11 @@ try {
     const remediation: Json = { pullRequestsAskedFor: PULLS, maxNew: MAX_NEW };
     measurements.remediation = remediation;
 
-    // The scene: a campaign opens the pull requests, by a remediator that is not paced — a month of
-    // nights is not what is measured here. The provider's hourly budget is refilled meanwhile.
-    const unpaced = start("remediator", { ...appEnv, LR_WRITE_REQUESTS_PER_MINUTE: "1000000", LR_WRITE_REQUESTS_PER_HOUR: "1000000" });
+    // The scene: a campaign opens the pull requests, by a remediator the control repo does not
+    // pace — a month of nights is not what is measured here. The provider's hourly budget is
+    // refilled meanwhile.
+    start("remediator", appEnv);
     await waitFor("a connection that can be written to", () => led());
-    const first = (await api("/remediation")).remediator.leader as string;
     const refill = setInterval(() => fake.resetRateLimit(), 1_000);
     // A campaign opens at most ${CAMPAIGN_RATE_LIMIT} in a run: the scene is set by as many campaigns as that takes, one run each.
     try {
@@ -761,11 +765,11 @@ try {
     note(`${remediation.open} pull requests are open`);
     await storage(`${remediation.open} pull requests`);
 
-    // From here on, the remediator of a deployment: paced as by default.
-    unpaced.process.kill("SIGTERM");
-    await unpaced.process.exited;
-    start("remediator", appEnv);
-    await waitFor("the remediator of the deployment", () => led(first));
+    // From here on, the remediator of a deployment: paced as by default. The control repo says
+    // so, and a run reads it — one that is not among the nights compared below, since a change
+    // to the control repo has recipes of packages evaluated again.
+    await Bun.write(join(control, "lanterna-rubra.yml"), configuration(false));
+    await trigger("the control repo leaves the pace of writing to the default", "incremental");
 
     const beyond = (run: Json) =>
       Object.fromEntries(

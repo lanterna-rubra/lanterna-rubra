@@ -29,19 +29,19 @@ export const SDK_RANGE = `^${releaseOf(VERSION)}`;
  */
 export const STARTER_PACKAGES: Readonly<Record<string, { range: string; recipes: readonly string[] }>> = {
   "@lanterna-rubra/recipes-contents": {
-    range: "^0.3.1",
+    range: "^0.3.2",
     recipes: ["ci-pipeline-exists", "gitignore-exists", "no-large-files"],
   },
   "@lanterna-rubra/recipes-docs": {
-    range: "^0.3.1",
+    range: "^0.3.2",
     recipes: ["license-exists", "readme-exists", "security-policy-exists"],
   },
   "@lanterna-rubra/recipes-ownership": {
-    range: "^0.3.1",
+    range: "^0.3.2",
     recipes: ["codeowners-exists", "codeowners-owners-exist", "codeowners-syntax-valid"],
   },
   "@lanterna-rubra/recipes-settings": {
-    range: "^0.3.1",
+    range: "^0.3.2",
     recipes: ["default-branch-name", "default-branch-protected", "default-branch-requires-review", "has-description", "recently-active"],
   },
 };

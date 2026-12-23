@@ -7,10 +7,10 @@
     "validate": "lr validate"
   },
   "dependencies": {
-    "@lanterna-rubra/recipes-ownership": "^0.3.1"
+    "@lanterna-rubra/recipes-ownership": "^0.3.2"
   },
   "devDependencies": {
-    "@lanterna-rubra/sdk": "^0.8.0",
+    "@lanterna-rubra/sdk": "^0.9.0",
     "@types/bun": "latest"
   }
 }

@@ -172,6 +172,25 @@ Nothing else needs doing. Also new, for whoever wants them:
 
 ## To 0.9
 
+Nothing is migrated. Two things may need doing before the upgrade: one in the control repo,
+and one in the environment of an installation that still sets a variable that moved in 0.8.
+
+**The packages of the community library are needed at 0.3.2**, the first of them that names
+0.9. A package of 0.3.1 says it was written for versions before 0.9, and a catalog that holds
+one is refused: the run ends in its first stage with the message `lr validate` gives, and the
+results of the previous run stay in place.
+
+A control repo that names `^0.3.0` or `^0.3.1` already allows 0.3.2; what holds it back is the
+lockfile. Update it, and commit it:
+
+```console
+$ bun update @lanterna-rubra/recipes-contents @lanterna-rubra/recipes-docs @lanterna-rubra/recipes-ownership @lanterna-rubra/recipes-settings
+```
+
+Nothing changes in 0.3.2 but the versions it names, and it works with 0.5 to 0.8 as well: the
+control repo can be changed before the installation is upgraded. A package of recipes of your
+own needs the same only if the range of `@lanterna-rubra/sdk` it names stops before 0.9.
+
 **The nine variables whose settings moved into the control repo in 0.8 are no longer read,
 and a process that is given one does not start.** 0.8 said this would come with 1.0; it comes
 now. Before upgrading, an installation that still sets any of them moves it, as
@@ -211,15 +230,9 @@ a day without a request, badges are not served, a connection is read at 700 poin
 at GitHub and 600 requests a minute at Azure DevOps, and at most 60 requests in a minute and
 400 in an hour create content.
 
-Nothing is migrated.
-
-## To 0.8.1
-
-Nothing is migrated, and nothing has to be done.
-
-An installation on a network that inspects TLS, or one that talks to a server with a
-certificate of its organization's own authority, can now be given that authority in every
-form of deployment: see
+**A certificate authority of your own.** An installation on a network that inspects TLS, or
+one that talks to a server with a certificate of its organization's own authority, can now be
+given that authority in every form of deployment: see
 [a certificate authority of your own](operations.md#a-certificate-authority-of-your-own).
 
 One thing changes for a process that is already given `NODE_EXTRA_CA_CERTS`: **the file it
@@ -228,9 +241,10 @@ used to be passed over without a word, and now stops the start with the reason. 
 that fails on a certificate that is not trusted is no longer tried again, and says what the
 process needs.
 
-The Compose files take `LR_GITHUB_TOKEN` now, [in place of an App](github-app.md#without-an-app),
-and no longer ask for `LR_GITHUB_APP_ID` before they start: a server that is given neither
-says so itself. An `.env` that names an App goes on as it was.
+**A token in place of an App, with Compose.** The Compose files take `LR_GITHUB_TOKEN` now,
+[in place of an App](github-app.md#without-an-app), and no longer ask for `LR_GITHUB_APP_ID`
+before they start: a server that is given neither says so itself. An `.env` that names an App
+goes on as it was.
 
 ## To 0.8
 
